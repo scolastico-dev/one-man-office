@@ -206,7 +206,8 @@ when their cause is resolved. A CEO you stopped stays stopped after upgrading.
 
 ## Docker
 
-The repository has a `Dockerfile` and a `compose.yml`. The image runs omo as
+The omo container files are `docker/omo/Dockerfile` and
+`docker/omo/compose.yml`. The image runs omo as
 a user `omo` (its uid and gid from `OMO_UID` and `OMO_GID`, default 1000), with
 your repositories mounted at `/workspace` and the user's home (agent logins
 and `~/.local/omo`) persisted in `./docker-data/home`. At each start the
@@ -214,23 +215,26 @@ container installs the agent programs named in `OMO_AGENT_CLIS` (default
 `claude,codex,agy,gemini`) that are missing, runs the optional `INIT_SCRIPT` or
 `INIT_SCRIPT_PATH`, sets `host` to `0.0.0.0` inside the container and starts
 omo on port 8090. The compose file publishes it on `127.0.0.1` of the host only
-and adds a separate Docker-in-Docker service for agents that need Docker.
+and adds a separate Docker-in-Docker service for agents that need Docker. Run
+the following commands from the repository root; the default workspace and
+`docker-data/home` remain relative to that root. Build locally with
+`docker build -f docker/omo/Dockerfile -t omo:local .`.
 
 ```bash
-OMO_UID=$(id -u) OMO_GID=$(id -g) OMO_WORKSPACE=~/code docker compose up -d
-docker compose logs omo        # the address with the login token
+OMO_UID=$(id -u) OMO_GID=$(id -g) OMO_WORKSPACE=~/code docker compose -f docker/omo/compose.yml up -d
+docker compose -f docker/omo/compose.yml logs omo        # the address with the login token
 ```
 
 When the persisted home still holds the files of omo 0.11, run
-`docker compose run --rm omo` once, choose, stop it, then `docker compose up -d`
+`docker compose -f docker/omo/compose.yml run --rm omo` once, choose, stop it, then `docker compose -f docker/omo/compose.yml up -d`
 (see [Upgrading from 0.11](upgrading-from-0.11.md#docker)). Without a terminal
-(`docker compose up -d` before the choice) omo explains and exits.
+(`docker compose -f docker/omo/compose.yml up -d` before the choice) omo explains and exits.
 
 Inside the container your repositories are below `/workspace`: add that folder
 on **Settings → Projects**.
 
 Sign the agent programs in once inside the container
-(`docker compose exec -u omo omo bash -l`, then `claude`, `codex` and so on);
+(`docker compose -f docker/omo/compose.yml exec -u omo omo bash -l`, then `claude`, `codex` and so on);
 their logins stay in the persisted home. Because omo listens on `0.0.0.0`
 inside the container, it prints the warning about plain HTTP; the port
 mapping is what keeps it on the host's loopback.

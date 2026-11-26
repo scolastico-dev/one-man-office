@@ -1,0 +1,179 @@
+name: Repository checks
+
+on:
+  workflow_call:
+    inputs:
+      code:
+        type: boolean
+        default: true
+      go:
+        type: boolean
+        default: true
+      version:
+        type: string
+        default: dev
+
+permissions:
+  contents: read
+
+jobs:
+  go-checks:
+    name: Go checks
+    if: inputs.code
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Prepare toolchain
+        uses: ./.github/actions/setup
+        with:
+          go: 'true'
+          node: 'true'
+          shells: 'true'
+
+      - name: Test CI helpers
+        run: node --test scripts/ci/*.test.mjs
+
+      - name: Test
+        if: ${{ !cancelled() }}
+        run: make check
+
+      # Runs even when the step above failed, so that one run reports every
+      # problem. The job fails when any step failed.
+      - name: Check the stress harness
+        if: ${{ !cancelled() }}
+        run: make stress-check
+
+  board-checks:
+    name: Board checks
+    if: inputs.code
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Prepare toolchain
+        uses: ./.github/actions/setup
+        with:
+          node: 'true'
+
+      - name: Test the board
+        run: make web-check
+
+  # The browser suite, split into parts that run side by side. Playwright
+  # deals every test to exactly one part (--shard), so the parts together
+  # are the whole suite.
+  browser-tests:
+    name: Browser tests (${{ matrix.shard }}/4)
+    if: inputs.code
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Prepare toolchain
+        uses: ./.github/actions/setup
+        with:
+          go: 'true'
+          web: 'true'
+          browser: 'true'
+
+      - name: Run the browser tests
+        run: make e2e E2E_ARGS="--shard=${{ matrix.shard }}/4"
+
+      - name: Keep the reports of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-${{ matrix.shard }}
+          path: |
+            web/playwright-report
+            web/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The Go test suite on Windows, in groups that run side by side: every
+  # program a test starts (git above all) is far slower to start there, and
+  # in one job the largest packages ran into their time limit.
+  #
+  # Each package is in exactly one group: the last group takes everything the
+  # others do not name. A group with shards is split further: part k of n runs
+  # every n-th test of each of its packages, counted in the order go test
+  # lists them, so the parts together run every test once.
+  # internal/archtest checks that the groups and their parts are complete.
+  windows-tests:
+    name: Test on Windows (${{ matrix.name }})
+    if: inputs.go
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: engine 1/4, only: internal/(engine), shard: 1, shards: 4 }
+          - { name: engine 2/4, only: internal/(engine), shard: 2, shards: 4 }
+          - { name: engine 3/4, only: internal/(engine), shard: 3, shards: 4 }
+          - { name: engine 4/4, only: internal/(engine), shard: 4, shards: 4 }
+          - { name: server 1/2, only: internal/(server), shard: 1, shards: 2 }
+          - { name: server 2/2, only: internal/(server), shard: 2, shards: 2 }
+          - { name: git 1/2, only: internal/(gitops), shard: 1, shards: 2 }
+          - { name: git 2/2, only: internal/(gitops), shard: 2, shards: 2 }
+          - { name: board, only: internal/(board) }
+          - { name: everything else, except: internal/(engine|server|gitops|board), vet: true }
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Prepare toolchain
+        uses: ./.github/actions/setup
+        with:
+          go: 'true'
+
+      - name: Vet Windows code
+        if: ${{ matrix.vet }}
+        run: go vet ./...
+
+      - name: Test on Windows
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $all = go list ./...
+          if ($LASTEXITCODE -ne 0) { throw "go list failed" }
+          if ("${{ matrix.only }}") {
+            $packages = @($all | Where-Object { $_ -match '/${{ matrix.only }}(/|$)' })
+          } else {
+            $packages = @($all | Where-Object { $_ -notmatch '/${{ matrix.except }}(/|$)' })
+          }
+          if ($packages.Count -eq 0) { throw "this group matches no package" }
+          Write-Host "testing $($packages.Count) packages"
+          if (-not "${{ matrix.shards }}") {
+            go test $packages -timeout 900s
+            exit $LASTEXITCODE
+          }
+          $shard = [int]"${{ matrix.shard }}"
+          $shards = [int]"${{ matrix.shards }}"
+          $failed = @()
+          foreach ($package in $packages) {
+            $listed = go test -list '^(Test|Fuzz|Example)' $package
+            if ($LASTEXITCODE -ne 0) { $listed | Write-Host; $failed += $package; continue }
+            $names = @($listed | Where-Object { $_ -match '^(Test|Fuzz|Example)\w*$' })
+            $mine = @(for ($i = 0; $i -lt $names.Count; $i++) { if ($i % $shards -eq $shard - 1) { $names[$i] } })
+            Write-Host "$package`: part $shard of $shards runs $($mine.Count) of $($names.Count) tests"
+            if ($mine.Count -eq 0) { continue }
+            go test $package -run ('^(' + ($mine -join '|') + ')$') -timeout 900s
+            if ($LASTEXITCODE -ne 0) { $failed += $package }
+          }
+          if ($failed.Count -gt 0) { Write-Host "failed: $failed"; exit 1 }
+
+  containers:
+    name: Container checks
+    if: inputs.code
+    uses: ./.github/workflows/containers.yml
+    with:
+      version: ${{ inputs.version }}

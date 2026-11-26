@@ -15,7 +15,7 @@ export CGO_ENABLED := 0
 
 # NO_WEB=1 builds the Go binary without the browser app (no Node.js needed).
 WEB_DEPS := $(if $(NO_WEB),,web)
-.PHONY: build relay relay-image notices cross cross-guard cross-linux cross-darwin cross-windows web web-check e2e stress stress-check readme-art readme-shots test install uninstall clean fmt vet lint tidy check help
+.PHONY: build relay relay-image relay-notices notices cross cross-guard cross-linux cross-darwin cross-windows web web-check e2e stress stress-check readme-art readme-shots test install uninstall clean fmt vet lint tidy check help
 
 ## web: build the browser app into web/dist (needs Node.js 24 and npm)
 web:
@@ -65,9 +65,14 @@ notices: $(WEB_DEPS)
 	go run ./tools/notices -o $(BUILD_DIR)/THIRD_PARTY_NOTICES $(if $(NO_WEB),-web '')
 
 ## relay: build standalone bin/omo-relay and its linked-code notices (no Node.js)
-relay:
+relay: relay-notices
 	@mkdir -p $(BUILD_DIR)
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/omo-relay$(if $(filter windows,$(GOOS)),.exe) ./cmd/omo-relay
+
+## relay-notices: write the standalone relay linked-code notices
+relay-notices:
+	@mkdir -p $(BUILD_DIR)
+	go mod download github.com/coder/websocket
 	@set -eu; { \
 		printf 'omo-relay includes the Go standard library and github.com/coder/websocket.\nSee LICENSE and NOTICE for omo-relay itself.\n\nGo standard library %s\n' "$$(go env GOVERSION)"; \
 		cat "$$(go env GOROOT)/LICENSE" "$$(go env GOROOT)/PATENTS"; \
@@ -78,9 +83,9 @@ relay:
 ## relay-image: build the separate standalone relay image (RELAY_IMAGE overrides tag)
 RELAY_IMAGE ?= omo-relay:local
 relay-image:
-	docker build -f docker/relay.Dockerfile --build-arg VERSION='$(VERSION)' -t $(RELAY_IMAGE) .
+	docker build -f docker/relay/Dockerfile --build-arg VERSION='$(VERSION)' -t $(RELAY_IMAGE) .
 
-## cross: build Linux, macOS and Windows for amd64 and arm64 (NO_WEB=1 skips the browser app)
+## cross: build core and relay for Linux, macOS and Windows on amd64 and arm64 (NO_WEB=1 skips the browser app)
 cross: cross-guard cross-linux cross-darwin cross-windows
 
 cross-guard: $(WEB_DEPS)
@@ -90,17 +95,23 @@ cross-guard: $(WEB_DEPS)
 cross-linux: cross-guard
 	@mkdir -p $(BUILD_DIR)
 	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/$(BINARY)-linux-amd64 $(PKG)
+	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/omo-relay-linux-amd64 ./cmd/omo-relay
 	GOOS=linux GOARCH=arm64 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/$(BINARY)-linux-arm64 $(PKG)
+	GOOS=linux GOARCH=arm64 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/omo-relay-linux-arm64 ./cmd/omo-relay
 
 cross-darwin: cross-guard
 	@mkdir -p $(BUILD_DIR)
 	GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/$(BINARY)-darwin-amd64 $(PKG)
+	GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/omo-relay-darwin-amd64 ./cmd/omo-relay
 	GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/$(BINARY)-darwin-arm64 $(PKG)
+	GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/omo-relay-darwin-arm64 ./cmd/omo-relay
 
 cross-windows: cross-guard
 	@mkdir -p $(BUILD_DIR)
 	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/$(BINARY)-windows-amd64.exe $(PKG)
+	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/omo-relay-windows-amd64.exe ./cmd/omo-relay
 	GOOS=windows GOARCH=arm64 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/$(BINARY)-windows-arm64.exe $(PKG)
+	GOOS=windows GOARCH=arm64 go build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/omo-relay-windows-arm64.exe ./cmd/omo-relay
 
 ## test: run the full suite (the smoke test builds omo and starts a real server)
 test:

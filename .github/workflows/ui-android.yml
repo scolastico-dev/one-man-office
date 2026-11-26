@@ -6,7 +6,7 @@ on:
       version:
         required: true
         type: string
-      publish:
+      signed:
         default: false
         type: boolean
     secrets:
@@ -35,15 +35,12 @@ jobs:
     steps:
       - name: Check out build source
         uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.publish && github.event.release.tag_name || github.ref }}
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      - name: Prepare Node.js and UI tools
+        uses: ./.github/actions/setup
         with:
-          node-version-file: web/.node-version
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
+          node: 'true'
+          npm-path: ui
 
       - name: Set up JDK 21
         uses: actions/setup-java@v6
@@ -73,11 +70,8 @@ jobs:
           rustup default stable
           rustup target add aarch64-linux-android
 
-      - name: Install UI build tools
-        run: npm ci
-
       - name: Build and verify installation-signed release APK
-        if: inputs.publish
+        if: inputs.signed
         env:
           OMO_UI_ANDROID_KEYSTORE_BASE64: ${{ secrets.OMO_UI_ANDROID_KEYSTORE_BASE64 }}
           OMO_UI_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.OMO_UI_ANDROID_KEYSTORE_PASSWORD }}
@@ -87,15 +81,17 @@ jobs:
         run: node scripts/release.mjs android "$RELEASE_TAG"
 
       - name: Build development APK without release secrets
-        if: ${{ !inputs.publish }}
-        run: npm run android:build -- --ci --debug --target aarch64 --apk --config "$(node scripts/release.mjs config "$RELEASE_TAG")"
+        if: ${{ !inputs.signed }}
+        run: node scripts/release.mjs android-development "$RELEASE_TAG"
 
       - name: Test native notification plugin
         run: ./gradlew --no-daemon :tauri-plugin-omo-notifications:testDebugUnitTest
         working-directory: ui/src-tauri/gen/android
 
-      - name: Attach signed APK to release
-        if: inputs.publish && github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE_TAG" dist/* --clobber
+      - name: Keep APK for final collection
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages-ui-android-arm64
+          path: ui/dist/*.apk
+          if-no-files-found: error
+          retention-days: 7

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // The shell fixture's environment boundary is a map of variables, so it is
@@ -70,28 +72,118 @@ func TestShellFixtureGatesStayNarrow(t *testing.T) {
 	}
 }
 
-// Every workflow job that runs the Go suite needs the shells the shell
-// fixtures drive, after a package index update (a stale index makes the
-// install itself nondeterministic).
+// Every Linux job running the Go suite needs the shells the shell fixtures
+// drive. Follow the shared setup action rather than accepting setup in an
+// unrelated job, or a setup step placed after the tests.
+type ciStep struct {
+	Uses string            `yaml:"uses"`
+	Run  string            `yaml:"run"`
+	If   string            `yaml:"if"`
+	With map[string]string `yaml:"with"`
+}
+
+func goSuite(run string) bool {
+	return strings.Contains(run, "make check") || strings.Contains(run, "go test ./...") || strings.Contains(run, "scripts/stress/ci.sh")
+}
+
+func shellsBeforeSuite(steps []ciStep, shared []ciStep) bool {
+	update, installed := false, false
+	for _, step := range steps {
+		if step.Uses == "./.github/actions/setup" && step.With["shells"] == "true" {
+			// This input is explicitly enabled by the caller. Other conditional
+			// action steps cannot establish this job's shell prerequisites.
+			var enabled []ciStep
+			for _, part := range shared {
+				if part.If == "" || part.If == "inputs.shells == 'true'" {
+					enabled = append(enabled, part)
+				}
+			}
+			if shellsBeforeSuite(append(enabled, ciStep{Run: "make check"}), nil) {
+				installed = true
+			}
+		}
+		if strings.Contains(step.Run, "sudo apt-get update") {
+			update = true
+		}
+		if strings.Contains(step.Run, "sudo apt-get install -y --no-install-recommends bash zsh") {
+			// When both occur in one run block their order still matters.
+			installAt := strings.Index(step.Run, "sudo apt-get install")
+			updateAt := strings.Index(step.Run, "sudo apt-get update")
+			if update && (updateAt < 0 || updateAt < installAt) {
+				installed = true
+			}
+		}
+		if goSuite(step.Run) && !installed {
+			return false
+		}
+	}
+	return installed
+}
+
 func TestWorkflowsThatRunTheGoSuiteInstallShells(t *testing.T) {
 	files, err := filepath.Glob(repoFile(t, ".github/workflows/*.yml"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no workflows found: %v", err)
+	}
+	raw, err := os.ReadFile(repoFile(t, ".github/actions/setup/action.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var action struct {
+		Runs struct {
+			Steps []ciStep `yaml:"steps"`
+		} `yaml:"runs"`
+	}
+	if err := yaml.Unmarshal(raw, &action); err != nil {
+		t.Fatal(err)
 	}
 	for _, file := range files {
 		raw, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		text := string(raw)
-		runsGo := strings.Contains(text, "make check") || strings.Contains(text, "go test ./...") || strings.Contains(text, "scripts/stress/ci.sh")
-		if !runsGo {
-			continue
+		var workflow struct {
+			Jobs map[string]struct {
+				RunsOn string   `yaml:"runs-on"`
+				Steps  []ciStep `yaml:"steps"`
+			} `yaml:"jobs"`
 		}
-		update := strings.Index(text, "sudo apt-get update")
-		install := strings.Index(text, "sudo apt-get install -y --no-install-recommends bash zsh")
-		if update < 0 || install < update {
-			t.Errorf("%s runs the Go suite without 'apt-get update' followed by installing bash and zsh", filepath.Base(file))
+		if err := yaml.Unmarshal(raw, &workflow); err != nil {
+			t.Fatal(err)
 		}
+		for name, job := range workflow.Jobs {
+			// The real shell consumers are Unix-only; Windows tests exercise their
+			// platform-independent environment boundary without starting POSIX shells.
+			if strings.HasPrefix(job.RunsOn, "windows-") {
+				continue
+			}
+			for _, step := range job.Steps {
+				if goSuite(step.Run) && !shellsBeforeSuite(job.Steps, action.Runs.Steps) {
+					t.Errorf("%s job %s runs the Go suite without updating apt and installing bash/zsh first", filepath.Base(file), name)
+					break
+				}
+			}
+		}
+	}
+}
+
+func TestShellSetupGuardRejectsMissingLateOrDisabledSetup(t *testing.T) {
+	shared := []ciStep{{If: "inputs.shells == 'true'", Run: "sudo apt-get update\nsudo apt-get install -y --no-install-recommends bash zsh"}}
+	setup := ciStep{Uses: "./.github/actions/setup", With: map[string]string{"shells": "true"}}
+	suite := ciStep{Run: "make check"}
+	if !shellsBeforeSuite([]ciStep{setup, suite}, shared) {
+		t.Fatal("shared setup was not followed")
+	}
+	for name, steps := range map[string][]ciStep{
+		"missing":  {suite},
+		"late":     {suite, setup},
+		"disabled": {{Uses: setup.Uses, With: map[string]string{"shells": "false"}}, suite},
+	} {
+		if shellsBeforeSuite(steps, shared) {
+			t.Errorf("%s shell preparation was accepted", name)
+		}
+	}
+	if shellsBeforeSuite([]ciStep{setup, suite}, []ciStep{{Run: "sudo apt-get install -y --no-install-recommends bash zsh\nsudo apt-get update"}}) {
+		t.Fatal("stale apt index accepted")
 	}
 }

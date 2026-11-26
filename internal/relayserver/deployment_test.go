@@ -12,7 +12,7 @@ import (
 )
 
 // TestDeploymentProbe also runs against the actual executable/image from
-// docker/relay_test.sh. Normal Go tests use an isolated in-process relay.
+// docker/relay/container_test.sh. Normal Go tests use an isolated in-process relay.
 func TestDeploymentProbe(t *testing.T) {
 	addr := os.Getenv("RELAY_TEST_URL")
 	secretFile := os.Getenv("RELAY_TEST_PASSWORD_FILE")

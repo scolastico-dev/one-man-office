@@ -2,10 +2,12 @@
 # Exercise the actual executable and separate image with admission off and on.
 set -Eeuo pipefail
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_root"
-work_dir="$(mktemp -d "${TMPDIR:-/tmp}/omo-relay-test.XXXXXX")"
-image="omo-relay-test:$$"
+work_parent="$(cd "${TMPDIR:-/tmp}" && pwd)"
+[[ "$work_parent" == /* ]] || { printf 'test temporary root must be absolute\n' >&2; exit 1; }
+work_dir="$(mktemp -d "$work_parent/omo-relay-test.XXXXXX")"
+image="${1:-omo-relay-test:$$}"
 app_pid=""
 logs_pid=""
 container_id=""
@@ -17,7 +19,11 @@ cleanup() {
     if [[ -n "$app_pid" ]]; then kill -TERM "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true; fi
     if [[ -n "$container_id" ]]; then docker rm -fv "$container_id" >/dev/null 2>&1 || true; fi
     if [[ -n "$image_created" ]]; then docker image rm "$image" >/dev/null 2>&1 || true; fi
-    rm -rf "$work_dir"
+    # Only this invocation's private directory may be removed.
+    case "$work_dir" in
+        "$work_parent"/omo-relay-test.?*) [[ "$work_dir" != "$work_parent" ]] && rm -rf -- "$work_dir" ;;
+        *) printf 'refusing to remove unexpected test directory: %s\n' "$work_dir" >&2 ;;
+    esac
     exit "$status"
 }
 trap cleanup EXIT
@@ -49,8 +55,12 @@ for mode in open protected; do
     app_pid=""
 done
 
-image_created=yes
-make relay-image RELAY_IMAGE="$image"
+if [[ $# -eq 0 ]]; then
+    image_created=yes
+    make relay-image RELAY_IMAGE="$image"
+else
+    docker image inspect "$image" >/dev/null
+fi
 
 for mode in open protected; do
     password_file=""
@@ -81,5 +91,5 @@ for mode in open protected; do
     container_id=""
 done
 
-docker compose -f docker/relay-compose.yaml config --quiet
+docker compose -f docker/relay/compose.yml config --quiet
 printf 'relay executable and container tests passed (open and protected)\n'

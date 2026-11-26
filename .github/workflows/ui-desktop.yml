@@ -6,9 +6,6 @@ on:
       version:
         required: true
         type: string
-      publish:
-        default: false
-        type: boolean
 
 jobs:
   desktop:
@@ -33,15 +30,12 @@ jobs:
     steps:
       - name: Check out build source
         uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.publish && github.event.release.tag_name || github.ref }}
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      - name: Prepare Node.js and UI tools
+        uses: ./.github/actions/setup
         with:
-          node-version-file: web/.node-version
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
+          node: 'true'
+          npm-path: ui
 
       - name: Set up Rust
         run: |
@@ -54,9 +48,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
-
-      - name: Install UI build tools
-        run: npm ci
 
       - name: Check native core and setup/release boundaries
         if: matrix.platform == 'linux' && matrix.arch == 'amd64'
@@ -78,8 +69,13 @@ jobs:
       - name: Stage installer and its checksum
         run: node scripts/release.mjs desktop "target/${{ matrix.target }}/release/bundle" dist "${{ matrix.platform }}" "${{ matrix.arch }}" "$RELEASE_TAG"
 
-      - name: Attach installer to release
-        if: inputs.publish && github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE_TAG" dist/* --clobber
+      - name: Keep installer for final collection
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages-ui-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            ui/dist/*.deb
+            ui/dist/*.exe
+            ui/dist/*.dmg
+          if-no-files-found: error
+          retention-days: 7

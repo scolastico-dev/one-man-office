@@ -28,7 +28,7 @@ type windowsGroup struct {
 // (shard k of shards n), each of which runs every n-th test: a missing part
 // would leave those tests out, a repeated one would run them twice.
 func TestWindowsTestGroupsCoverEveryPackageOnce(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "pull-request.yml"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "checks.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}

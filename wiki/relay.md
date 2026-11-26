@@ -33,7 +33,8 @@ that password in the Authorization header. Missing or wrong credentials get
 in URLs and are never forwarded to omo. Admission grants access to the relay;
 endpoint authentication and encryption still happen between host and UI.
 
-Build the separate container:
+Build the separate container from `docker/relay/Dockerfile` (repository-root
+build context):
 
 ```sh
 make relay-image
@@ -54,7 +55,7 @@ docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid,size=1m \
   -password-file /run/secrets/relay_password
 ```
 
-For Compose, `docker compose -f docker/relay-compose.yaml up --build -d`
+For Compose, `docker compose -f docker/relay/compose.yml up --build -d`
 starts the relay on loopback port 8091. `RELAY_BIND` and `RELAY_PORT` change
 the published address and port. To enable admission, add a Compose override
 that mounts a secret and set `RELAY_PASSWORD_FILE` to its **container** path:
@@ -71,7 +72,7 @@ secrets:
 
 ```sh
 RELAY_PASSWORD_FILE=/run/secrets/relay_password \
-  docker compose -f docker/relay-compose.yaml -f relay-secret.yaml up --build -d
+  docker compose -f docker/relay/compose.yml -f relay-secret.yaml up --build -d
 ```
 
 Ensure the secret file is readable by UID 65532; local Compose secrets are
@@ -97,21 +98,35 @@ consumes notifications.
 
 The binary build writes `bin/RELAY_THIRD_PARTY_NOTICES`. The image includes
 `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES` under `/usr/share/doc/omo-relay/`.
-This deployment does not publish a release image.
+Nightly and release cycles publish this image at
+`ghcr.io/scolastico-dev/one-man-office-relay` for Linux amd64 and arm64. Use
+`:nightly` for the nightly channel or `:<version>` / `:latest` for stable
+releases. The cycle tests the executable and image with admission disabled and
+enabled before any registry push.
+
+Releases include `omo-relay-{linux,darwin}-{amd64,arm64}.tar.gz` and
+`omo-relay-windows-{amd64,arm64}.zip`, with `LICENSE`, `NOTICE` and
+`THIRD_PARTY_NOTICES` beside the executable at the archive root. Their hashes
+share the release's `SHA256SUMS` with the core and UI packages. Nightly archives
+are in the complete nightly workflow artifact. `make cross` builds both programs
+for every supported target; `make relay-notices` collects the relay's licences
+separately.
 
 Focused verification:
 
 ```sh
 go test ./cmd/omo-relay ./internal/relayserver ./internal/relayproto -count=1
 CGO_ENABLED=1 go test -race ./cmd/omo-relay ./internal/relayserver -count=1
-bash docker/relay_test.sh
+bash docker/relay/container_test.sh
 ```
 
 The deployment test builds and runs the actual executable and image with and
 without admission, verifies routing, wrong-password refusal, notification
 forwarding and host loss, and removes its processes, containers, test image and
 temporary files on exit. Containers use `--rm`, read-only roots and tmpfs;
-only the individual read-only test secret is mounted from the host.
+only the individual read-only test secret is mounted from the host. Pass an
+already-built image as the first argument to test it without rebuilding or
+removing that image: `bash docker/relay/container_test.sh omo-relay:local`.
 
 ## Outbound relay host
 
