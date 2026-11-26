@@ -1,0 +1,76 @@
+name: Repository toolchain
+description: Shared Go, Node, shell, board and browser preparation
+inputs:
+  go:
+    default: 'false'
+    description: Install the Go version from go.mod
+  node:
+    default: 'false'
+    description: Install Node and the selected npm packages
+  packages:
+    default: 'true'
+    description: Install npm dependencies and cache them
+  npm-path:
+    default: web
+    description: npm package directory
+  shells:
+    default: 'false'
+    description: Install Linux shell-isolation prerequisites
+  web:
+    default: 'false'
+    description: Build the embedded board (also enables Node)
+  browser:
+    default: 'false'
+    description: Install Playwright Chromium and its system libraries
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      if: inputs.go == 'true'
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+        cache: true
+    - name: Set up Node.js
+      if: inputs.node == 'true' || inputs.web == 'true' || inputs.browser == 'true'
+      uses: actions/setup-node@v7
+      with:
+        node-version-file: web/.node-version
+        cache: ${{ inputs.packages == 'true' && 'npm' || '' }}
+        cache-dependency-path: ${{ inputs.npm-path }}/package-lock.json
+    - name: Install npm packages
+      if: inputs.packages == 'true' && (inputs.node == 'true' || inputs.web == 'true' || inputs.browser == 'true')
+      shell: bash
+      env:
+        NPM_PATH: ${{ inputs.npm-path }}
+      run: npm --prefix "$NPM_PATH" ci
+    - name: Install shell-isolation prerequisites
+      if: inputs.shells == 'true'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends bash zsh
+    - name: Build the board
+      if: inputs.web == 'true'
+      shell: bash
+      run: make web
+    - name: Get the Playwright version
+      if: inputs.browser == 'true'
+      id: playwright
+      shell: bash
+      run: echo "version=$(node -p "require('./web/node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+    - name: Cache the browser download
+      if: inputs.browser == 'true'
+      id: browser-cache
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+    - name: Install the browser
+      if: inputs.browser == 'true' && steps.browser-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: npx --prefix web playwright install --with-deps chromium
+    - name: Install the browser's system libraries
+      if: inputs.browser == 'true' && steps.browser-cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: npx --prefix web playwright install-deps chromium

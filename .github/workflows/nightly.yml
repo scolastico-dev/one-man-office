@@ -34,62 +34,15 @@ jobs:
             });
             core.setOutput('should_run', String(commits.data.length > 0));
 
-  test-and-build:
-    name: Test and build nightly
+  cycle:
+    name: Nightly cycle
     needs: check-for-recent-changes
     if: needs.check-for-recent-changes.outputs.should_run == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: web/.node-version
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Install the shells the shell-isolation tests drive
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bash zsh
-
-      - name: Build the board
-        run: make web
-
-      - name: Test
-        run: make check
-
-      - name: Build all platforms
-        run: make cross VERSION="nightly-${{ github.sha }}"
-
-      - name: Upload nightly build
-        uses: actions/upload-artifact@v7
-        with:
-          name: omo-nightly-${{ github.run_number }}
-          path: bin/*
-          if-no-files-found: error
-          retention-days: 7
-
-
-  publish-container:
-    name: Publish nightly container
-    needs:
-      - check-for-recent-changes
-      - test-and-build
-    if: needs.check-for-recent-changes.outputs.should_run == 'true'
     permissions:
-      contents: read
+      contents: write
       packages: write
-    uses: ./.github/workflows/publish-container.yml
+    uses: ./.github/workflows/cycle.yml
     with:
       channel: nightly
-      version: nightly-${{ github.sha }}
+      version: ${{ github.sha }}
     secrets: inherit

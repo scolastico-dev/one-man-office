@@ -387,14 +387,21 @@ execution remain unverified on hardware. JVM tests do not replace that evidence.
 
 ## Release installers and CI
 
-Publishing a GitHub release starts the existing CLI release flow and the native
-UI jobs in parallel. All check out that release's tag. UI jobs pass its version
-through `scripts/release.mjs config`; no manifest needs a version bump. Supported
-tags are `MAJOR.MINOR.PATCH` with an optional `v` prefix, matching the existing
-stable tags. Minor/patch components must be at most 999 and the derived Android
-version code (`major * 1000000 + minor * 1000 + patch`) must be 1–2100000000.
-The checked-in `0.1.0` versions are development defaults; PR builds use a fixed
-test version and never upload release assets.
+Publishing a GitHub release starts the shared release cycle. It checks and
+builds the core, relay, containers and native UI from the same release tag, then
+publishes only after all required jobs succeed. UI jobs pass its version through
+`scripts/release.mjs config`; no manifest needs a version bump. Stable tags are
+`MAJOR.MINOR.PATCH` with an optional `v` prefix. Minor/patch components must be at
+most 999 and the derived Android version code
+(`major * 1000000 + minor * 1000 + patch`) must be 1–2100000000.
+
+The nightly cycle runs the same checks and builds. Its UI packages use
+`0.0.0-nightly.<sha>`; PR packages use `0.0.0-pr.<number>.<sha>` (a numeric-only
+SHA gains a `g` prefix for valid SemVer). The core and relay retain their
+`nightly-<sha>` and `pr-<number>-<sha>` identities. The checked-in `0.1.0`
+versions remain development defaults. Nightly and PR Android builds use a debug
+key and versionCode 1; they do not use the stable installation identity and
+cannot update a stable installation in place.
 
 For version `0.9.2`, the additional release assets are:
 
@@ -410,19 +417,27 @@ Apple notarization. The APK alone is signed with the persistent installation
 key. These packages bundle only the native shell, setup/connection assets and
 branding, with no board web files or dedicated omo server executable.
 
-Each target uploads its own `omo-ui-<platform>-<arch>-SHA256SUMS` beside the
-installer. Download both and run `sha256sum -c omo-ui-linux-amd64-SHA256SUMS`
-(or the matching target file). No UI job writes the CLI's `SHA256SUMS`; its six
-archive names, contents and checksums remain the contract used by installers
-and `omo update`. Plugin-branch syncing and container publishing still depend
-on the existing CLI release job.
+The final cycle job collects all installers, the APK, and both programs' six
+archives into one flat bundle and writes a single `SHA256SUMS`. Download that
+file alongside an installer and run `sha256sum --ignore-missing -c SHA256SUMS`.
+The core archive names and contents remain the contract used by installers and
+`omo update`. Nightly bundles are workflow artifacts; stable bundles are also
+attached to the GitHub release. Plugin-branch syncing waits for the complete
+release cycle, and both container images wait for every cycle check and build.
+Local UI staging still writes a per-target checksum file for standalone use.
 
 `.github/workflows/ui-desktop.yml` builds real packages on native Linux,
 Windows and macOS runners for both architectures. `ui-android.yml` installs
 JDK 21, SDK 36/build-tools 36.0.0/NDK 29.0.14206865 and Rust's Android arm64
-target. PRs call the same workflows: all desktop packages, focused core/Node
-checks, an Android debug APK, and the native notification JVM tests. Release
-APK output is zipaligned (including 16 KiB native alignment), signed with
+target. PRs call these workflows when UI sources, server/protocol code,
+dependencies or shared build tooling change; independent board, plugin, relay
+executable and container changes retain the existing repository checks without
+rebuilding native installers. Unknown paths, empty/truncated file lists and
+renames conservatively include every affected side. Every nightly and release
+builds all native packages and runs the focused core/Node checks and native
+notification JVM tests.
+
+Release APK output is zipaligned (including 16 KiB native alignment), signed with
 `apksigner`, verified, and checked against the configured certificate before
 staging. Missing signing inputs fail with the exact secret name; they never
 produce an unsigned release upload. The unsigned intermediate stays in Gradle's

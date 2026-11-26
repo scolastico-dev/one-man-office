@@ -1,0 +1,113 @@
+name: Build, test and publish a cycle
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        type: string
+        required: true
+      version:
+        description: Release tag or nightly commit SHA
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  metadata:
+    name: Prepare versions
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      ui-version: ${{ steps.version.outputs.ui-version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          node: 'true'
+          packages: 'false'
+      - id: version
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          SOURCE_VERSION: ${{ inputs.version }}
+        run: node scripts/ci/version.mjs "$CHANNEL" "$SOURCE_VERSION" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: metadata
+    uses: ./.github/workflows/checks.yml
+    with:
+      version: ${{ needs.metadata.outputs.version }}
+
+  binaries:
+    needs: metadata
+    uses: ./.github/workflows/build-binaries.yml
+    with:
+      version: ${{ needs.metadata.outputs.version }}
+
+  ui-desktop:
+    needs: metadata
+    uses: ./.github/workflows/ui-desktop.yml
+    with:
+      version: ${{ needs.metadata.outputs.ui-version }}
+
+  ui-android:
+    needs: metadata
+    uses: ./.github/workflows/ui-android.yml
+    with:
+      version: ${{ needs.metadata.outputs.ui-version }}
+      signed: ${{ inputs.channel == 'release' }}
+    secrets: inherit
+
+  ready:
+    name: Require every check and shipped build
+    needs: [checks, binaries, ui-desktop, ui-android]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Every check and shipped build passed.'
+
+  assets:
+    name: Collect and publish cycle assets
+    needs: [metadata, ready]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          node: 'true'
+          packages: 'false'
+      - name: Collect core, relay and native UI packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          path: dist
+          merge-multiple: true
+      - name: Generate shared checksums
+        run: node scripts/ci/checksums.mjs dist
+      - name: Keep the complete cycle bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: omo-${{ inputs.channel }}-${{ github.run_number }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Attach all assets to the release
+        if: inputs.channel == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.version }}
+        run: gh release upload "$RELEASE_TAG" dist/* --clobber
+
+  publish-container:
+    name: Publish tested core and relay images
+    needs: [metadata, ready]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish-container.yml
+    with:
+      channel: ${{ inputs.channel }}
+      version: ${{ needs.metadata.outputs.version }}
+    secrets: inherit

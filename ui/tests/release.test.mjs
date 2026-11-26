@@ -2,12 +2,84 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 // These exercise the release boundary: wrong tag, identity or bundle selection
 // must fail before a release upload can publish an unusable installer.
 import * as release from '../scripts/release.mjs';
+
+async function cleanup(root) {
+  const parent = resolve(tmpdir());
+  assert.ok(root && resolve(root) === root && root.startsWith(parent + sep) && root !== parent);
+  await rm(root, { recursive: true, force: true });
+}
+
+test('development channel SemVer supplies safe installer versions and a valid Android code', () => {
+  for (const version of ['0.0.0-nightly.abc1234', '0.0.0-pr.42.abc1234', '0.0.0-nightly.g0012345']) {
+    const config = release.releaseConfig(version);
+    assert.equal(config.version, version);
+    assert.equal(config.bundle.android.versionCode, 1);
+  }
+  for (const version of ['0.0.0-nightly.0012345', '0.0.0-pr.0.abc1234', '0.0.0-pr.01.abc1234',
+    '0.0.0-nightly.bad', '0.0.0-pr.42.abc1234\nother=x', '1.2.3-nightly.abc1234']) {
+    assert.throws(() => release.releaseConfig(version), /release tag/i);
+  }
+});
+
+test('development Android command stages only its completed debug build without installation secrets', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'omo-ui-development-'));
+  try {
+    const apkDir = join(root, 'src-tauri/gen/android/app/build/outputs/apk/universal/debug');
+    await mkdir(apkDir, { recursive: true });
+    await writeFile(join(apkDir, 'stale.apk'), 'old artifact');
+    const version = '0.0.0-nightly.abc1234';
+    await release.androidDevelopment(version, { ANDROID_HOME: '/android', OMO_UI_ANDROID_KEYSTORE_PASSWORD: 'private' }, {
+      root,
+      async execute(command, args, options) {
+        assert.equal(command, process.execPath);
+        assert.deepEqual(args.slice(1, -1), ['android', 'build', '--ci', '--debug', '--target', 'aarch64', '--apk', '--config']);
+        assert.equal(JSON.parse(args.at(-1)).version, version);
+        assert.equal(options.env.ANDROID_HOME, '/android');
+        assert.equal(options.env.OMO_UI_ANDROID_KEYSTORE_PASSWORD, undefined);
+        assert.deepEqual(await readdir(apkDir), [], 'stale APKs removed before building');
+        await writeFile(join(apkDir, 'app-debug.apk'), 'new debug APK');
+      },
+    });
+    const name = 'omo-ui-0.0.0-nightly.abc1234-android-arm64.apk';
+    assert.equal(await readFile(join(root, 'dist', name), 'utf8'), 'new debug APK');
+    const digest = createHash('sha256').update('new debug APK').digest('hex');
+    assert.equal(await readFile(join(root, 'dist', 'omo-ui-android-arm64-SHA256SUMS'), 'utf8'), `${digest}  ${name}\n`);
+    await assert.rejects(release.androidDevelopment(version, {}, { root, execute() { throw new Error('build failed'); } }), /build failed/);
+    await assert.rejects(release.androidDevelopment(version, {}, { root, execute() {} }), /exactly one development APK/);
+    await assert.rejects(release.androidDevelopment(version, {}, { root, async execute() {
+      await writeFile(join(apkDir, 'first.apk'), 'first');
+      await writeFile(join(apkDir, 'second.apk'), 'second');
+    } }), /exactly one development APK/);
+  } finally { await cleanup(root); }
+});
+
+test('Android CLI routes development builds and requires installation identity for stable releases', () => {
+  const helper = fileURLToPath(new URL('../scripts/release.mjs', import.meta.url));
+  const development = spawnSync(process.execPath, [helper, 'android-development', 'malformed'], { encoding: 'utf8' });
+  assert.notEqual(development.status, 0);
+  assert.match(development.stderr, /release tag/i);
+  const signed = spawnSync(process.execPath, [helper, 'android', 'v1.2.3'], { encoding: 'utf8', env: {} });
+  assert.notEqual(signed.status, 0);
+  assert.match(signed.stderr, /Missing OMO_UI_ANDROID_KEYSTORE_BASE64/);
+});
+
+test('desktop prerelease staging retains the channel and commit identity', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'omo-ui-development-desktop-'));
+  try {
+    await mkdir(join(root, 'bundle', 'deb'), { recursive: true });
+    await writeFile(join(root, 'bundle', 'deb', 'installer.deb'), 'development installer');
+    await release.stageDesktop(join(root, 'bundle'), join(root, 'out'), 'linux', 'amd64', '0.0.0-pr.42.abc1234');
+    assert.equal(await readFile(join(root, 'out', 'omo-ui-0.0.0-pr.42.abc1234-linux-amd64.deb'), 'utf8'), 'development installer');
+  } finally { await cleanup(root); }
+});
 
 test('release tag supplies the installer version and unsigned desktop config', () => {
   for (const tag of ['0.9.2', 'v0.9.2']) {
@@ -65,7 +137,7 @@ test('desktop collection selects one installer and writes an independent verifia
     await assert.rejects(release.stageDesktop(bundle, out, '../bad', 'amd64', '0.9.2'), /platform/i);
     await assert.rejects(release.stageDesktop(bundle, out, 'linux', '../bad', '0.9.2'), /architecture/i);
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await cleanup(root);
   }
 });
 
@@ -96,7 +168,7 @@ test('each desktop architecture stages the documented installer format', async (
       assert.equal(await readFile(join(out, expected), 'utf8'), 'package');
     }
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await cleanup(root);
   }
 });
 
@@ -118,7 +190,7 @@ test('the macOS disk image is packed from a folder, never from a mounted writabl
     await mkdir(join(root, 'macos'), { recursive: true });
     await assert.rejects(release.buildDiskImage(root), /exactly one \.app/i);
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await cleanup(root);
   }
   const workflow = await readFile(new URL('../../.github/workflows/ui-desktop.yml', import.meta.url), 'utf8');
   for (const line of workflow.split('\n').filter(line => /platform: darwin/.test(line))) {

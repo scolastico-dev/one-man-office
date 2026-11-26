@@ -1,0 +1,64 @@
+name: Container checks
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  container:
+    name: Test ${{ matrix.component }} container (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [omo, relay]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare relay test toolchain
+        if: matrix.component == 'relay'
+        uses: ./.github/actions/setup
+        with:
+          go: 'true'
+      - name: Build container
+        env:
+          BUILD_VERSION: ${{ inputs.version }}
+          COMPONENT: ${{ matrix.component }}
+          PLATFORM: ${{ matrix.platform }}
+        run: docker build --platform "$PLATFORM" -f "docker/$COMPONENT/Dockerfile" --build-arg VERSION="$BUILD_VERSION" --tag "omo-$COMPONENT:ci" .
+      - name: Test core entrypoint
+        if: matrix.component == 'omo'
+        run: ./docker/omo/container_test.sh omo-omo:ci
+      - name: Test core Compose example
+        if: ${{ !cancelled() && matrix.component == 'omo' }}
+        run: ./docker/omo/compose_test.sh
+      - name: Test relay runtime
+        if: matrix.component == 'relay'
+        run: ./docker/relay/container_test.sh omo-relay:ci
+      - name: Save tested image for gated publishing
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          mkdir -p bin/container
+          docker save "omo-$COMPONENT:ci" -o bin/container/image.tar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: container-image-${{ matrix.component }}-${{ matrix.arch }}
+          path: bin/container/image.tar
+          if-no-files-found: error
+          retention-days: 1

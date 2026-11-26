@@ -35,29 +35,13 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up Go
-        uses: actions/setup-go@v7
+      - name: Prepare stress toolchain
+        uses: ./.github/actions/setup
         with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: web/.node-version
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Install the shells the shell-isolation tests drive
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bash zsh
-
-      - name: Install browser test dependencies
-        if: matrix.suite == 'browser'
-        run: |
-          npm --prefix web ci
-          npx --prefix web playwright install --with-deps chromium
+          go: 'true'
+          node: 'true'
+          shells: 'true'
+          browser: ${{ matrix.suite == 'browser' }}
 
       - name: Check the harness
         run: make stress-check

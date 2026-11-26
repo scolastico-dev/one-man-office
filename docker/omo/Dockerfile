@@ -65,7 +65,7 @@ RUN apk add --no-cache \
 COPY --from=builder /usr/local/go /usr/local/go
 COPY --from=builder /out/omo /usr/local/bin/omo
 COPY --from=builder /src/LICENSE /src/NOTICE /out/THIRD_PARTY_NOTICES /usr/share/doc/omo/
-COPY docker/entrypoint.sh /usr/local/bin/docker-entrypoint
+COPY docker/omo/entrypoint.sh /usr/local/bin/docker-entrypoint
 
 ENV PATH="/usr/local/go/bin:/home/omo/.local/bin:/home/omo/.local/share/pnpm:$PATH"
 

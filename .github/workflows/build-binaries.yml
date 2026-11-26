@@ -1,0 +1,35 @@
+name: Build Go packages
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  binaries:
+    name: Build and package core and relay on all platforms
+    runs-on: ubuntu-latest
+    env:
+      BUILD_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          go: 'true'
+          web: 'true'
+      - name: Cross-build both programs and collect linked-code notices
+        run: make cross notices relay-notices VERSION="$BUILD_VERSION"
+      - name: Package both programs
+        run: node scripts/ci/package.mjs bin dist
+      - name: Keep binary packages for final collection
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages-binaries
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7

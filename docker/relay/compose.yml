@@ -2,8 +2,8 @@ services:
   relay:
     image: omo-relay:local
     build:
-      context: ..
-      dockerfile: docker/relay.Dockerfile
+      context: ../..
+      dockerfile: docker/relay/Dockerfile
     command: ["-listen", ":8091", "-password-file", "${RELAY_PASSWORD_FILE:-}"]
     ports:
       - "${RELAY_BIND:-127.0.0.1}:${RELAY_PORT:-8091}:8091"

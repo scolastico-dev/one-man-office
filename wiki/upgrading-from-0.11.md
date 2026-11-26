@@ -90,8 +90,8 @@ set `OMO_HOME` to an empty folder.
 Run the choice once, interactively, then start the service:
 
 ```bash
-docker compose run --rm omo      # answer 1, 2 or 3 in the terminal
-docker compose up -d
+docker compose -f docker/omo/compose.yml run --rm omo      # answer 1, 2 or 3 in the terminal
+docker compose -f docker/omo/compose.yml up -d
 ```
 
 ## Commands that are gone

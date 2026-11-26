@@ -8,16 +8,13 @@ on:
         required: true
         type: string
       version:
-        description: Version stamped into the omo binary
+        description: Version stamped into the tested binaries
         required: true
         type: string
 
 permissions:
   contents: read
   packages: write
-
-env:
-  IMAGE_NAME: ghcr.io/${{ github.repository }}
 
 jobs:
   prepare:
@@ -53,11 +50,13 @@ jobs:
           esac
 
   build-platform:
-    name: Build container (${{ matrix.arch }})
+    name: Push tested ${{ matrix.component }} image (${{ matrix.arch }})
     needs: prepare
     strategy:
       fail-fast: false
       matrix:
+        component: [omo, relay]
+        arch: [amd64, arm64]
         include:
           - arch: amd64
             platform: linux/amd64
@@ -67,11 +66,11 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+      - name: Download tested image
+        uses: actions/download-artifact@v8
+        with:
+          name: container-image-${{ matrix.component }}-${{ matrix.arch }}
+          path: image
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v4
@@ -80,15 +79,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push platform digest
+      - name: Push the image that passed the container checks
         id: build
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          platforms: ${{ matrix.platform }}
-          provenance: false
-          build-args: VERSION=${{ inputs.version }}
-          outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
+        shell: bash
+        env:
+          COMPONENT: ${{ matrix.component }}
+          ARCH: ${{ matrix.arch }}
+          IMAGE_NAME: ghcr.io/${{ github.repository }}${{ matrix.component == 'relay' && '-relay' || '' }}
+        run: |
+          set -euo pipefail
+          docker load -i image/image.tar
+          tag="$IMAGE_NAME:build-${{ github.run_id }}-${{ github.run_attempt }}-$ARCH"
+          docker tag "omo-$COMPONENT:ci" "$tag"
+          docker push "$tag"
+          canonical=$(docker image inspect "$tag" --format '{{index .RepoDigests 0}}')
+          digest="${canonical##*@}"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
       - name: Export digest
         shell: bash
@@ -102,13 +109,19 @@ jobs:
       - name: Upload digest
         uses: actions/upload-artifact@v7
         with:
-          name: container-digest-${{ matrix.arch }}
+          name: container-digest-${{ matrix.component }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
           retention-days: 1
 
   publish-manifest:
-    name: Publish container manifest
+    name: Publish ${{ matrix.component }} manifest
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [omo, relay]
+    env:
+      IMAGE_NAME: ghcr.io/${{ github.repository }}${{ matrix.component == 'relay' && '-relay' || '' }}
     needs:
       - prepare
       - build-platform
@@ -117,7 +130,7 @@ jobs:
       - name: Download platform digests
         uses: actions/download-artifact@v8
         with:
-          pattern: container-digest-*
+          pattern: container-digest-${{ matrix.component }}-*
           path: ${{ runner.temp }}/digests
           merge-multiple: true
 

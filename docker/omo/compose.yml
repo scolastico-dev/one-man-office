@@ -11,7 +11,7 @@ services:
       - docker-certs-client:/certs/client
       - docker-data:/var/lib/docker
       # DinD resolves bind mounts in its own filesystem namespace.
-      - ${OMO_WORKSPACE:-.}:/workspace
+      - ${OMO_WORKSPACE:-../..}:/workspace
     healthcheck:
       test: [CMD, docker, info]
       interval: 5s
@@ -39,14 +39,14 @@ services:
       # INIT_SCRIPT_PATH: /config/init.sh
       # INIT_SCRIPT: apk add --no-cache your-extra-package
     volumes:
-      - ${OMO_WORKSPACE:-.}:/workspace
+      - ${OMO_WORKSPACE:-../..}:/workspace
       # Persists CLI credentials, NVM/npm/pnpm state, and ~/.local/omo.
-      - ${OMO_USER_DIR:-./docker-data/home}:/home/omo
+      - ${OMO_USER_DIR:-../../docker-data/home}:/home/omo
       - docker-certs-client:/certs/client:ro
       # Example read-only SSH identity for Git (also enable GIT_SSH_COMMAND above).
       # - ${OMO_SSH_KEY}:/run/secrets/git-key:ro
       # Mount a path initializer when INIT_SCRIPT_PATH is enabled above.
-      # - ./init.sh:/config/init.sh:ro
+      # - ../../init.sh:/config/init.sh:ro
       # Less secure (gives exec level rights to agents on the host through exploiting docker)
       # but can be sometimes needed, direct docker access: (remove dind above)
       # - /var/run/docker.sock:/var/run/docker.sock

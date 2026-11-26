@@ -1,6 +1,6 @@
 import { mkdtemp, mkdir, readdir, readFile, writeFile, copyFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve, dirname } from 'node:path';
+import { join, resolve, dirname, isAbsolute, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -11,14 +11,19 @@ export function releaseConfig(tag) {
   // Match the existing stable release tags, optionally prefixed with v. Bounds
   // prevent collisions in Tauri's major*1000000 + minor*1000 + patch versionCode.
   const match = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag ?? '');
-  if (!match) throw new Error('Release tag must be [v]MAJOR.MINOR.PATCH');
-  const [major, minor, patch] = match.slice(1).map(Number);
-  const versionCode = major * 1000000 + minor * 1000 + patch;
+  const development = /^0\.0\.0-(?:nightly|pr\.[1-9]\d*)\.([a-f0-9]{7,40}|g\d{7,40})$/.exec(tag ?? '');
+  if (!match && (!development || /^\d+$/.test(development[1]))) {
+    throw new Error('Release tag must be [v]MAJOR.MINOR.PATCH or a normalized nightly/PR version');
+  }
+  const [major, minor, patch] = match ? match.slice(1).map(Number) : [0, 0, 0];
+  // Development APKs use Android's debug identity; their nonzero code is
+  // independent of installation-signed stable APK update ordering.
+  const versionCode = development ? 1 : major * 1000000 + minor * 1000 + patch;
   if (minor > 999 || patch > 999 || versionCode < 1 || versionCode > 2100000000) {
     throw new Error('Release tag exceeds Android versionCode limits (minor/patch <= 999)');
   }
   return {
-    version: `${major}.${minor}.${patch}`,
+    version: development ? tag : `${major}.${minor}.${patch}`,
     bundle: {
       createUpdaterArtifacts: false,
       macOS: { signingIdentity: null },
@@ -26,6 +31,14 @@ export function releaseConfig(tag) {
       android: { versionCode, autoIncrementVersionCode: false },
     },
   };
+}
+
+async function removeWithin(path, parent) {
+  const expected = resolve(parent);
+  if (!path || !isAbsolute(path) || resolve(path) !== path || !path.startsWith(expected + sep)) {
+    throw new Error('Refusing cleanup outside the expected directory');
+  }
+  await rm(path, { recursive: true, force: true });
 }
 
 export function signingInputs(env) {
@@ -79,7 +92,7 @@ export async function buildDiskImage(bundle) {
     .filter(entry => entry.isDirectory() && entry.name.endsWith('.app'));
   if (apps.length !== 1) throw new Error(`Expected exactly one .app bundle in ${join(bundle, 'macos')}`);
   const name = apps[0].name.slice(0, -'.app'.length);
-  const out = join(bundle, 'dmg');
+  const out = resolve(bundle, 'dmg');
   const work = await mkdtemp(join(tmpdir(), 'omo-ui-dmg-'));
   try {
     const source = join(work, 'image');
@@ -87,11 +100,11 @@ export async function buildDiskImage(bundle) {
     // ditto keeps the bundle's symbolic links, modes and extended attributes.
     run('ditto', [join(bundle, 'macos', apps[0].name), join(source, apps[0].name)]);
     await symlink('/Applications', join(source, 'Applications'));
-    await rm(out, { recursive: true, force: true });
+    await removeWithin(out, resolve(bundle));
     await mkdir(out, { recursive: true });
     run('hdiutil', diskImageArguments(name, source, join(out, `${name}.dmg`)));
   } finally {
-    await rm(work, { recursive: true, force: true });
+    await removeWithin(work, tmpdir());
   }
 }
 
@@ -114,7 +127,7 @@ async function android(tag, env) {
     const buildEnv = Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('OMO_UI_ANDROID_')));
     const apkDir = join(ui, 'src-tauri/gen/android/app/build/outputs/apk/universal/release');
     // Only this build's APK is eligible for publication; reject stale output.
-    await rm(apkDir, { recursive: true, force: true });
+    await removeWithin(apkDir, join(ui, 'src-tauri/gen/android/app/build/outputs/apk'));
     run(process.execPath, [join(ui, 'node_modules/@tauri-apps/cli/tauri.js'), 'android', 'build',
       '--ci', '--target', 'aarch64', '--apk', '--config', JSON.stringify(config)], { env: buildEnv });
     const files = (await readdir(apkDir)).filter(file => file.endsWith('.apk'));
@@ -131,8 +144,22 @@ async function android(tag, env) {
     await stage(signed, join(ui, 'dist'), `omo-ui-${config.version}-android-arm64.apk`, 'omo-ui-android-arm64-SHA256SUMS');
     console.log(`Verified installation certificate SHA256: ${fingerprint}`);
   } finally {
-    await rm(work, { recursive: true, force: true });
+    await removeWithin(work, tmpdir());
   }
+}
+
+export async function androidDevelopment(tag, env, { root = ui, execute = run } = {}) {
+  const config = releaseConfig(tag);
+  const apkParent = join(root, 'src-tauri/gen/android/app/build/outputs/apk');
+  const apkDir = join(apkParent, 'universal/debug');
+  await removeWithin(apkDir, apkParent);
+  await mkdir(apkDir, { recursive: true });
+  const buildEnv = Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('OMO_UI_ANDROID_')));
+  await execute(process.execPath, [join(root, 'node_modules/@tauri-apps/cli/tauri.js'), 'android', 'build',
+    '--ci', '--debug', '--target', 'aarch64', '--apk', '--config', JSON.stringify(config)], { cwd: root, env: buildEnv });
+  const files = (await readdir(apkDir, { withFileTypes: true })).filter(file => file.isFile() && file.name.endsWith('.apk'));
+  if (files.length !== 1) throw new Error('Expected exactly one development APK');
+  await stage(join(apkDir, files[0].name), join(root, 'dist'), `omo-ui-${config.version}-android-arm64.apk`, 'omo-ui-android-arm64-SHA256SUMS');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -142,7 +169,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     else if (command === 'desktop') await stageDesktop(...args);
     else if (command === 'diskimage') await buildDiskImage(args[0]);
     else if (command === 'android') await android(args[0], process.env);
-    else throw new Error('Usage: release.mjs config TAG | diskimage BUNDLE | desktop BUNDLE OUT PLATFORM ARCH TAG | android TAG');
+    else if (command === 'android-development') await androidDevelopment(args[0], process.env);
+    else throw new Error('Usage: release.mjs config TAG | diskimage BUNDLE | desktop BUNDLE OUT PLATFORM ARCH TAG | android TAG | android-development VERSION');
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

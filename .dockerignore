@@ -3,7 +3,7 @@
 .omo
 bin
 docker-data
-compose.yml
+docker/*/compose.yml
 docs
 examples
 *.md
@@ -12,3 +12,16 @@ web/dist
 web/test-results
 web/playwright-report
 web/screenshots
+ui/node_modules
+ui/target
+ui/dist
+ui/src-tauri/gen/schemas
+ui/src-tauri/gen/android/.gradle
+ui/src-tauri/gen/android/.kotlin
+ui/src-tauri/gen/android/build
+ui/src-tauri/gen/android/buildSrc/.gradle
+ui/src-tauri/gen/android/buildSrc/build
+ui/src-tauri/gen/android/app/build
+ui/src-tauri/gen/android/app/src/main/jniLibs
+ui/notifications/android/build
+ui/notifications/android/.tauri

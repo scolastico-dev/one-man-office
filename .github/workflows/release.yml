@@ -18,117 +18,43 @@ permissions:
   contents: read
 
 jobs:
-  build-and-publish:
-    name: Build and publish release
-    if: github.event_name == 'release'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Check out release tag
-        uses: actions/checkout@v7
-        with:
-          ref: "${{ github.event.release.tag_name }}"
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: web/.node-version
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Install the shells the shell-isolation tests drive
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bash zsh
-
-      - name: Build the board
-        run: make web
-
-      - name: Test
-        run: make check
-
-      - name: Build release binaries
-        run: make cross VERSION="${{ github.event.release.tag_name }}"
-
-      - name: Collect the third-party notices
-        run: make notices
-
-      - name: Package release binaries
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist staging
-          cp LICENSE NOTICE bin/THIRD_PARTY_NOTICES staging/
-
-          for platform in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
-            cp "bin/omo-${platform}" staging/omo
-            tar -C staging -czf "dist/omo-${platform}.tar.gz" omo LICENSE NOTICE THIRD_PARTY_NOTICES
-          done
-          rm staging/omo
-
-          for platform in windows-amd64 windows-arm64; do
-            cp "bin/omo-${platform}.exe" staging/omo.exe
-            (cd staging && zip -q "../dist/omo-${platform}.zip" omo.exe LICENSE NOTICE THIRD_PARTY_NOTICES)
-          done
-
-          (cd dist && sha256sum ./*.tar.gz ./*.zip > SHA256SUMS)
-
-      - name: Attach binaries to release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" dist/* --clobber
-
-
-  ui-desktop:
-    name: Publish native UI installers
+  cycle:
+    name: Release cycle
     if: github.event_name == 'release'
     permissions:
       contents: write
-    uses: ./.github/workflows/ui-desktop.yml
+      packages: write
+    uses: ./.github/workflows/cycle.yml
     with:
+      channel: release
       version: ${{ github.event.release.tag_name }}
-      publish: true
-
-  ui-android:
-    name: Publish native UI APK
-    if: github.event_name == 'release'
-    permissions:
-      contents: write
-    uses: ./.github/workflows/ui-android.yml
-    with:
-      version: ${{ github.event.release.tag_name }}
-      publish: true
     secrets: inherit
-
 
   sync-plugin-release:
     name: Sync release plugin branch
-    needs: build-and-publish
+    needs: cycle
     if: >-
-      !cancelled() && (needs.build-and-publish.result == 'success' ||
-      (github.event_name == 'workflow_dispatch' && needs.build-and-publish.result == 'skipped'))
+      !cancelled() && (needs.cycle.result == 'success' ||
+      (github.event_name == 'workflow_dispatch' && needs.cycle.result == 'skipped'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      # Load local tooling from this workflow's revision before selecting an
+      # older plugin source, which may predate the shared action.
+      - name: Check out workflow tooling
+        uses: actions/checkout@v7
+
+      - name: Prepare Go
+        uses: ./.github/actions/setup
+        with:
+          go: 'true'
+
       - name: Check out the plugins' source
         uses: actions/checkout@v7
         with:
           ref: "${{ github.event.release.tag_name || inputs.ref }}"
           fetch-depth: 0
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
 
       - name: Check the plugin list and the official plugins
         run: go test ./internal/pluginmanager -run 'TestShippedCatalog' -count=1
@@ -146,33 +72,20 @@ jobs:
           set -euo pipefail
           source_commit="$(git rev-parse HEAD)"
 
-          if git fetch origin release; then
-            git switch --create release --track origin/release
-          else
-            git switch --orphan release
+          # Build the plugin-only tree in the index. No checkout cleanup or
+          # branch switching is needed, and network errors must fail the sync.
+          git read-tree --empty
+          git read-tree --prefix=plugins/ "$source_commit:plugins"
+          tree="$(git write-tree)"
+          parents=()
+          existing="$(git ls-remote origin refs/heads/release)"
+          if [[ -n "$existing" ]]; then
+            git fetch origin refs/heads/release:refs/remotes/origin/release
+            previous="$(git rev-parse refs/remotes/origin/release)"
+            if [[ "$tree" == "$(git rev-parse "$previous^{tree}")" ]]; then
+              exit 0
+            fi
+            parents=(-p "$previous")
           fi
-
-          git rm -rf . || true
-          git clean -fdx
-          git checkout "$source_commit" -- plugins
-          git add -A
-
-          if git diff --cached --quiet; then
-            exit 0
-          fi
-
-          git commit -m "chore(release): sync plugins for $SOURCE_REF"
-          git push origin release
-
-
-  publish-container:
-    name: Publish release container
-    needs: build-and-publish
-    permissions:
-      contents: read
-      packages: write
-    uses: ./.github/workflows/publish-container.yml
-    with:
-      channel: release
-      version: ${{ github.event.release.tag_name }}
-    secrets: inherit
+          commit="$(printf 'chore(release): sync plugins for %s\n' "$SOURCE_REF" | git commit-tree "$tree" "${parents[@]}")"
+          git push origin "$commit:refs/heads/release"
