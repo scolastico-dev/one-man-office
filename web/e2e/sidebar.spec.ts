@@ -1,12 +1,64 @@
+import { join } from 'node:path'
 import { expect, test } from './support/omo'
 import { card, column, expectCardIn, observe, openBoard } from './support/board'
 import { expectNoAgentProcesses, script, waitForSession } from './support/agents'
 import { expectNoTokenInUrls, expectTerminalText, terminalIn } from './support/terminal'
+import { makePlugin } from './support/plugin'
 
 test.use({ viewport: { width: 1440, height: 900 } })
 
 const sidebar = (page: import('@playwright/test').Page) => page.locator('[data-sidebar]')
 const width = (page: import('@playwright/test').Page) => page.getByRole('separator', { name: 'Sidebar width' })
+
+test('collapsed sidebar tabs stay full width and centered when a plugin tab arrives', async ({ page, omo }) => {
+  await openBoard(page, omo)
+  const aligned = async () => {
+    const geometry = await sidebar(page).getByRole('tablist').evaluate(list => {
+      const bounds = list.getBoundingClientRect()
+      return [...list.querySelectorAll('[role="tab"]')].map(tab => {
+        const button = tab.getBoundingClientRect()
+        const label = tab.querySelector('.tabs__label')!.getBoundingClientRect()
+        return {
+          id: tab.getAttribute('data-tab'),
+          left: button.left - bounds.left,
+          right: bounds.right - button.right,
+          center: label.left + label.width / 2 - (bounds.left + bounds.width / 2),
+        }
+      })
+    })
+    for (const tab of geometry) {
+      expect(Math.abs(tab.left), `${tab.id} left edge`).toBeLessThanOrEqual(1)
+      expect(Math.abs(tab.right), `${tab.id} right edge`).toBeLessThanOrEqual(1)
+      expect(Math.abs(tab.center), `${tab.id} label center`).toBeLessThanOrEqual(1)
+    }
+  }
+  await aligned()
+  const repo = makePlugin(join(omo.home, 'sidebar-source'), {
+    name: 'sidebar', version: '1.0.0', description: 'Sidebar alignment', frontend: { script: 'entry.js' },
+  }, {
+    'entry.js': `document.currentScript.omo.initialize(omo => {
+      omo.addSidebarTab({id:'editor',label:'VS Code'});
+    });`,
+  })
+  await omo.api('POST', '/api/plugins', { name: 'sidebar', source: repo.source, acknowledge: 'community' })
+  await expect(sidebar(page).getByRole('tab', { name: 'VS Code' })).toBeVisible()
+  await aligned()
+  await page.reload()
+  await expect(sidebar(page).getByRole('tab', { name: 'VS Code' })).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  await aligned()
+  for (const zoom of [1, 1.25, 1.5, 2]) {
+    await page.evaluate(value => { document.body.style.zoom = String(value) }, zoom)
+    await aligned()
+    for (const name of [/^Agents/, /^Terminals/, /^VS Code/]) {
+      await sidebar(page).getByRole('tab', { name }).click()
+      await expect(sidebar(page)).toHaveAttribute('data-open', 'true')
+      await sidebar(page).getByRole('button', { name: 'Collapse sidebar' }).click()
+      await expect(sidebar(page)).toHaveAttribute('data-open', 'false')
+      await aligned()
+    }
+  }
+})
 
 test('the sidebar collapses, expands, resizes by keyboard and remembers it after a reload', async ({ page, omo }) => {
   await openBoard(page, omo)
