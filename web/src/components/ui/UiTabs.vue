@@ -149,8 +149,9 @@ function onFocusout(e: FocusEvent) {
   border-bottom: var(--omo-border) solid var(--omo-line);
 }
 .tabs--vertical > .tabs__list {
+  /* Block flow keeps vertical-writing buttons out of flex cross-size layout. */
+  display: block;
   flex: 1 1 auto;
-  flex-direction: column;
   border-bottom: 0;
 }
 .tabs__tab {
@@ -191,7 +192,9 @@ function onFocusout(e: FocusEvent) {
  * size of body text, in the middle of the strip.
  */
 .tabs--vertical .tabs__tab {
+  display: flex;
   flex: none;
+  width: 100%;
   max-width: none;
   min-height: 0;
   padding: calc(var(--omo-space) * 4) 0;
