@@ -382,6 +382,12 @@ cd src-tauri/gen/android
 ./gradlew --no-daemon :tauri-plugin-omo-notifications:testDebugUnitTest
 ```
 
+The native frame applies system-bar and display-cutout insets to both Connection
+and host content. App icons use the rounded browser snail. After editing
+`ui/src-tauri/icons/icon.png`, run `npm run icons` from `ui/` to regenerate desktop
+icons and both Android resource trees; `npm test` guards the artwork and launcher
+resource selection.
+
 Robolectric runs offline: `ui/notifications/android/build.gradle.kts` resolves the
 Android jar of each tested SDK (27 and 35) as a Gradle dependency, stages them in
 `build/robolectric-sdks` and sets `robolectric.offline` and
