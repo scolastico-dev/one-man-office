@@ -84,9 +84,9 @@ const itemOf = (n: string) => props.profiles.find((x) => x.name === n)
   border-left-color: var(--omo-accent);
   background: var(--omo-select);
 }
-/* The profile's form is as wide as the page's column, with its Save bar on it: it takes back the frame and padding of the section around the list. */
+/* The profile's form is as wide as the page's column, with its Save bar on it: it takes back the frame and padding of the section at its sides, and keeps its place in the flow so the next row starts below the Save bar. */
 .profiles__detail {
-  margin: 0 calc(var(--omo-space) * -3 - var(--omo-border)) calc(var(--omo-space) * -4 - var(--omo-border));
+  margin: 0 calc(var(--omo-space) * -3 - var(--omo-border));
 }
 .profiles__row--new {
   margin: 0;
