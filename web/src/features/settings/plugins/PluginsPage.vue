@@ -88,7 +88,7 @@ async function installed(info: PluginInfo) {
         <template #actions><UiButton size="sm" @click="list.reload()">Try again</UiButton></template>
       </Callout>
       <p v-if="!loaded && !list.error.value" class="plugins__note">Reading the plugins…</p>
-      <p v-else-if="loaded && empty" class="plugins__note" data-no-plugins>No plugin installed.</p>
+      <p v-else-if="loaded && empty && selected === null" class="plugins__note" data-no-plugins>No plugin installed.</p>
       <PluginList v-else-if="loaded" :plugins="plugins" :settings="settings" :selected="selected" :controls="boxId" @select="toggle">
         <template #detail>
           <Callout v-if="editor.busyNote.value" tone="warn" data-editor-busy>
