@@ -64,11 +64,14 @@ export function rows(models: readonly string[], known: ReadonlyMap<string, Model
   return models.map((id) => ({ id, label: id, note: known?.get(id)?.description ?? '' }))
 }
 
-/** The options of "Add model": every model, those that agents may not choose for tickets marked. */
+/** The options of "Add model": every model with its description, those that agents may not choose for tickets marked. */
 export function addOptions(models: readonly Model[]): SelectOption[] {
   return [...models]
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .map((m) => ({ value: m.id, label: m.selectable ? m.id : `${m.id} (agents cannot choose it for tickets)` }))
+    .map((m) => ({
+      value: m.id,
+      label: `${m.id}${m.description ? ` - ${m.description}` : ''}${m.selectable ? '' : ' (agents cannot choose it for tickets)'}`,
+    }))
 }
 
 export function addModel(models: readonly string[], id: string): string[] {

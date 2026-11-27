@@ -259,6 +259,11 @@ Long text on the CLI: `omo ai comment`, `ask` and `done` read standard input for
 
 Environment values are plain values: the settings and profile answers return them as stored, and the pages show and edit them. `agent_env` (settings) expands variable references and backtick commands when an agent starts, and "Check" on the Environment page runs those commands (10 s each, 30 s overall) and reports `set`, `empty` or `failed` without the value; profile and model `env` are literal. Values never appear in an error message, an event or the log (`TestNoValueInAnyRefusal`, `TestValuesNotInEventsOrLog`).
 
+The Roles page's **Add model** dropdown uses `roleForm.addOptions` for all four
+roles: labels show `profile/model - description` (name only without a description),
+followed by the existing notice for models agents may not choose for tickets.
+Option values remain model IDs.
+
 ## Extensions
 
 Usage, skill sets and plugins have routes in the same `registerRoutes` tables (`internal/server/usage.go`, `skillsets.go`, `plugins.go`), all `userOnly`, and `/api/usage`, `/api/skillsets` and `/api/plugins` are in `guardedPrefixes`. `TestExtensionRoutesRefuseAgents` and `TestExtensionRoutesAllRegistered` (`extensions_access_test.go`) list every row. Export has no route of its own: it is `POST /api/tickets/{n}/approve` with `{"export": true}` (a project's or the ticket's "when approved" setting can also choose it).
