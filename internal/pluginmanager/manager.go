@@ -128,7 +128,16 @@ const nameRule = "a plugin name is 1 to 64 letters, digits, '.', '_' or '-', sta
 //
 // Install writes no settings file, starts nothing and deletes no data.
 func Install(ctx context.Context, o Options, s api.PluginSettings) (api.PluginSettings, string, error) {
-	out, commit, prev, err := InstallKeeping(ctx, o, s)
+	return InstallWith(ctx, o, s, nil)
+}
+
+// InstallWith is Install with a check: before anything replaces the
+// installed tree (and before the tree lock is taken), accept is called with
+// the manifest of the new tree, which is staged and checked by then. When it
+// fails, its error is returned and the installed tree is unchanged. accept
+// may install other plugins.
+func InstallWith(ctx context.Context, o Options, s api.PluginSettings, accept func(plugins.Manifest) error) (api.PluginSettings, string, error) {
+	out, commit, prev, err := InstallKeepingWith(ctx, o, s, accept)
 	if err == nil {
 		prev.Discard()
 	}
@@ -209,6 +218,11 @@ func (p *Previous) Restore() error {
 // cannot be written), else Discard. A kept tree that neither happens to
 // (omo ended) is removed by the next install of the plugin.
 func InstallKeeping(ctx context.Context, o Options, s api.PluginSettings) (api.PluginSettings, string, *Previous, error) {
+	return InstallKeepingWith(ctx, o, s, nil)
+}
+
+// InstallKeepingWith is InstallKeeping with the check of InstallWith.
+func InstallKeepingWith(ctx context.Context, o Options, s api.PluginSettings, accept func(plugins.Manifest) error) (api.PluginSettings, string, *Previous, error) {
 	if err := Check(s); err != nil {
 		return s, "", nil, err
 	}
@@ -262,6 +276,11 @@ func InstallKeeping(ctx context.Context, o Options, s api.PluginSettings) (api.P
 	man, err := check(stage)
 	if err != nil {
 		return s, "", nil, fmt.Errorf("the plugin is not valid: %w", err)
+	}
+	if accept != nil {
+		if err := accept(man); err != nil {
+			return s, "", nil, err
+		}
 	}
 	marker, err := json.MarshalIndent(inst, "", "  ")
 	if err != nil {

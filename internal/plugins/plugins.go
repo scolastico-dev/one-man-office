@@ -775,6 +775,7 @@ func (m *Manager) Load(settings []api.PluginSettings) map[string]error {
 	m.mu.Unlock()
 	known := m.knownRuntimes()
 
+	usable := m.usablePlugins(list)
 	var entries []*entry
 	seen := map[string]bool{}
 	for _, s := range list {
@@ -816,9 +817,9 @@ func (m *Manager) Load(settings []api.PluginSettings) map[string]error {
 			case err != nil:
 				e.state, e.message = StateInvalid, cutRunes(err.Error(), maxErrorRunes)
 				errs[s.Name] = err
-			case m.unmetRequirement(list, man) != nil:
+			case unmetRequirement(usable, man) != nil:
 				p.cancel()
-				err := m.unmetRequirement(list, man)
+				err := unmetRequirement(usable, man)
 				e.state, e.message = StateInvalid, cutRunes(err.Error(), maxErrorRunes)
 				errs[s.Name] = err
 			default:

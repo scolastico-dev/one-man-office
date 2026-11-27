@@ -158,3 +158,21 @@ func TestMCPActionWireShape(t *testing.T) {
 		t.Fatalf("%s", raw)
 	}
 }
+
+func TestRequirementsAreFollowedThroughDependencies(t *testing.T) {
+	e := notesEnv(t)
+	// base now requires a plugin nobody installed: base is unusable, so is
+	// notes, and notes offers no action.
+	e.plugin("base", `{"name":"base","requires":["absent"],"hooks":[{"event":"manual","name":"echo","description":"Echo","hidden":true,"lua":"echo.lua"}]}`,
+		map[string]string{"echo.lua": `return "echo"`})
+	errs := e.load(enabled("base", nil), enabled("notes", nil))
+	if errs["base"] == nil || errs["notes"] == nil || len(e.m.MCPActions()) != 0 {
+		t.Fatalf("errs %v, actions %v", errs, e.m.MCPActions())
+	}
+	// A cycle of requirements runs neither member.
+	e.plugin("base", `{"name":"base","requires":["notes"],"hooks":[{"event":"manual","name":"echo","description":"Echo","hidden":true,"lua":"echo.lua"}]}`, nil)
+	errs = e.load(enabled("base", nil), enabled("notes", nil))
+	if errs["base"] == nil || errs["notes"] == nil {
+		t.Fatalf("cycle: %v", errs)
+	}
+}

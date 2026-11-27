@@ -1,6 +1,7 @@
 package pluginmanager
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -149,5 +150,39 @@ func TestPushoverMCPNeedsPushover(t *testing.T) {
 		if i.Name == "pushover-mcp" && (i.State != plugins.StateInvalid || !strings.Contains(i.Message, "pushover")) {
 			t.Fatalf("info %+v", i)
 		}
+	}
+}
+
+// A pushover plugin from before the send action answers with a way forward.
+func TestPushoverMCPWithAnOldPushover(t *testing.T) {
+	fake := newFakePushover(t)
+	e := newEnv(t)
+	agents := shipped(shippedRepo(t), "pushover-mcp", "pushover-mcp")
+	out, _, err := e.install(agents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(e.root, "pushover")
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "plugin.json"), []byte(`{"name":"pushover","version":"2.1.0","hooks":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := db.Open(filepath.Join(t.TempDir(), "omo.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := plugins.New(plugins.Options{Root: e.root, DB: d, HTTP: fake.client(), Socket: func() string { return "" }})
+	t.Cleanup(func() {
+		m.Close()
+		_ = d.Close()
+	})
+	if errs := m.Load([]api.PluginSettings{{Name: "pushover", Enabled: true}, out}); len(errs) > 0 {
+		t.Fatalf("load: %v", errs)
+	}
+	res, err := m.CallMCPAction(t.Context(), "pushover-mcp", "notify", map[string]any{"message": "hi"}, nil)
+	if err != nil || !strings.Contains(res.Message, "too old") || !strings.Contains(res.Message, "Update it") || fake.count() != 0 {
+		t.Fatalf("answer %q, %v", res.Message, err)
 	}
 }

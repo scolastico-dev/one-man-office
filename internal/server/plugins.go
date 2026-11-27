@@ -388,23 +388,17 @@ func (s *Server) pluginOp(w http.ResponseWriter, r *http.Request, name string, s
 	}
 }
 
-// installPluginTree installs or updates p's tree and maps a refusal to an
-// API error (see pluginInstallError).
-func (s *Server) installPluginTree(ctx context.Context, p api.PluginSettings) (api.PluginSettings, error) {
-	out, _, err := pluginmanager.Install(ctx, s.plugins.o, p)
-	if err != nil {
-		return p, pluginInstallError(ctx, err)
-	}
-	return out, nil
-}
-
 // pluginInstallError turns an install error into an API error: a refused
 // field is 422 validation naming the field, an install stopped by its
 // bound or by the server's end 503, any other reason 422 with the reason
 // (see pluginMessage).
 func pluginInstallError(ctx context.Context, err error) error {
 	var fe *pluginmanager.FieldError
+	var apiErr *api.Error
 	switch {
+	case errors.As(err, &apiErr):
+		// A refusal of the server's own checks (a required plugin).
+		return apiErr
 	case errors.As(err, &fe):
 		e := api.Errorf(api.CodeValidation, "%s", pluginMessage(fe.Message))
 		e.Details = api.FieldDetail{Field: fe.Field}
@@ -512,14 +506,8 @@ func (s *Server) installPlugin(w http.ResponseWriter, r *http.Request) {
 		if err := s.checkPluginSource(ctx, want, req.Acknowledge); err != nil {
 			return nil, err
 		}
-		out, err := s.installPluginTree(ctx, want)
+		out, err := s.installPluginTreeAck(ctx, want, req.Acknowledge)
 		if err != nil {
-			return nil, err
-		}
-		if err := s.ensureRequired(ctx, name, req.Acknowledge); err != nil {
-			if rmErr := pluginmanager.Remove(s.plugins.o, name); rmErr != nil {
-				s.log.Printf("plugins: remove %s after a required plugin could not be provided: %v", name, rmErr)
-			}
 			return nil, err
 		}
 		if err := s.settings.PutPluginIf(api.NoRevision, out); err != nil {
@@ -580,17 +568,15 @@ func (s *Server) putPlugin(w http.ResponseWriter, r *http.Request) {
 			if err := s.checkPluginSource(ctx, next, body.Acknowledge); err != nil {
 				return nil, err
 			}
-			out, _, p, err := pluginmanager.InstallKeeping(ctx, s.plugins.o, next)
+			run := &requireRun{s: s, ack: body.Acknowledge, seen: map[string]bool{name: true}}
+			out, _, p, err := pluginmanager.InstallKeepingWith(ctx, s.plugins.o, next, func(man plugins.Manifest) error {
+				return run.ensure(ctx, man.Requires, 0)
+			})
 			if err != nil {
+				run.rollback(ctx)
 				return nil, pluginInstallError(ctx, err)
 			}
 			next, prev = out, p
-			if err := s.ensureRequired(ctx, name, body.Acknowledge); err != nil {
-				if rerr := prev.Restore(); rerr != nil {
-					s.log.Printf("plugins: put back the earlier tree of %s: %v", name, rerr)
-				}
-				return nil, err
-			}
 			if afterPluginInstall != nil {
 				afterPluginInstall(name)
 			}
@@ -642,13 +628,8 @@ func (s *Server) updatePlugin(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 		}
-		out, err := s.installPluginTree(ctx, cur)
+		out, err := s.installPluginTreeAck(ctx, cur, body.Acknowledge)
 		if err != nil {
-			return nil, err
-		}
-		if err := s.ensureRequired(ctx, name, body.Acknowledge); err != nil {
-			s.log.Printf("plugins: %s was updated, but a required plugin could not be provided: %v", name, err)
-			s.reloadPlugins(true)
 			return nil, err
 		}
 		if !reflect.DeepEqual(out.Config, cur.Config) {

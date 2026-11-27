@@ -32,3 +32,10 @@ Texts come from agents and are sent as plain text, cut to Pushover's limits.
 The action's notifications count against the pushover plugin's
 `max_per_hour` through a counter of their own, apart from the notifications for
 tickets.
+
+## Needs pushover 2.2.0 or newer
+
+The `send` action it calls was added in pushover 2.2.0. A pushover plugin that
+was installed earlier is not replaced when this plugin is installed; with it the
+action answers that the pushover plugin is too old. Press "Update" on the
+pushover plugin on the Plugins page.

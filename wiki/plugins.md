@@ -580,11 +580,15 @@ objects with a `source` is refused with a message that says so.
   named `Available plugins`), with the same acknowledgement rule as an install
   of its own, and so are the plugins it requires in turn (at most eight levels).
   If the list does not name a required plugin, or cannot be read, the install
-  fails with a message on the field `requires`, and nothing of the new plugin
-  stays. Plugins installed on the way stay.
+  fails with a message on the field `requires`. This is checked before the new
+  tree replaces anything: an installed plugin (an update, or a changed source)
+  stays as it was, and the plugins installed on the way are removed again. The
+  plugins a required plugin that is already installed requires are checked too.
 - **Running.** A plugin whose required plugin is not among the settings, is
-  disabled or has no readable installed tree is `invalid` with the message
-  "requires the plugin "x", which is not installed and enabled"; none of its
+  disabled, has no readable installed tree or is itself unusable for the same
+  reason (through any chain; a cycle of requirements counts) is `invalid` with
+  the message "requires the plugin "x", which is not installed, enabled and
+  usable"; none of its
   hooks, timers or MCP actions run. It loads again with the next settings
   reload after the requirement is met. A disabled required plugin is not
   enabled by omo.

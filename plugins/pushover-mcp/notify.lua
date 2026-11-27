@@ -9,6 +9,9 @@ local out, why = omo.call_plugin("pushover", "send", {
   priority = args.priority,
 })
 if not out then
+  if tostring(why):find("no such action", 1, true) then
+    return { message = "Not sent: the installed pushover plugin is too old (it has no send action; version 2.2.0 or newer is needed). Update it on omo's Plugins page." }
+  end
   return { message = "Not sent: " .. tostring(why) .. "." }
 end
 return { message = out }

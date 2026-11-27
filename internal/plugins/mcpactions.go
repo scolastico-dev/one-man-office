@@ -294,20 +294,48 @@ func (m *Manager) luaCallPlugin(box *luabox.Box, p *plugin) lua.LGFunction {
 	}
 }
 
-// unmetRequirement is nil when every plugin man requires is among list,
-// enabled and installed with a readable manifest; else it names the first
-// that is not. A plugin with an unmet requirement does not run.
-func (m *Manager) unmetRequirement(list []api.PluginSettings, man Manifest) error {
-	for _, name := range man.Requires {
-		ok := false
-		for _, s := range list {
-			if s.Name == name && s.Enabled {
-				_, err := ReadManifest(filepath.Join(m.o.Root, name))
-				ok = err == nil
+// usablePlugins is the set of settings names whose requirements are met:
+// the plugin is enabled with a readable manifest, and every plugin it
+// requires is in the set too. It is the least such set, so a plugin that
+// requires an unusable plugin, directly or through others, and the members
+// of a cycle of requirements are left out.
+func (m *Manager) usablePlugins(list []api.PluginSettings) map[string]bool {
+	needs := map[string][]string{}
+	for _, s := range list {
+		if !s.Enabled || !ValidName(s.Name) {
+			continue
+		}
+		if man, err := ReadManifest(filepath.Join(m.o.Root, s.Name)); err == nil {
+			needs[s.Name] = man.Requires
+		}
+	}
+	usable := map[string]bool{}
+	for changed := true; changed; {
+		changed = false
+		for name, requires := range needs {
+			if usable[name] {
+				continue
+			}
+			ok := true
+			for _, r := range requires {
+				ok = ok && usable[r]
+			}
+			if ok {
+				usable[name] = true
+				changed = true
 			}
 		}
-		if !ok {
-			return fmt.Errorf("requires the plugin %s, which is not installed and enabled", quoted(name))
+	}
+	return usable
+}
+
+// unmetRequirement is nil when every plugin man requires is in usable;
+// else it names the first that is not. A plugin with an unmet requirement
+// does not run.
+func unmetRequirement(usable map[string]bool, man Manifest) error {
+	for _, name := range man.Requires {
+		if !usable[name] {
+			return fmt.Errorf("requires the plugin %s, which is not installed, enabled and usable", quoted(name))
 		}
 	}
 	return nil
