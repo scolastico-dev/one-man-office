@@ -17,7 +17,7 @@ class RemoteBoard(private val activity:Activity,private val chrome:TrustedChrome
     private val origin=args.getString("origin")
     val view=WebView(activity)
     @Volatile private var policy=LinkPolicy(origin,hostsOf(args))
-    private var hideBrowserControls=false
+    private val browserHistory=BrowserPageHistory()
     private val files=BoardFiles((activity as androidx.activity.ComponentActivity).activityResultRegistry)
     init {
         require(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
@@ -39,7 +39,7 @@ class RemoteBoard(private val activity:Activity,private val chrome:TrustedChrome
                 return true
             }
             override fun onPageFinished(view:WebView,url:String) {updateBrowser(url)}
-            override fun doUpdateVisitedHistory(view:WebView,url:String,isReload:Boolean) {updateBrowser(url)}
+            override fun doUpdateVisitedHistory(view:WebView,url:String,isReload:Boolean) {updateBrowser(url,true)}
             override fun onReceivedHttpAuthRequest(view:WebView,handler:HttpAuthHandler,host:String,realm:String) {
                 if(auth=="basic" && boardChallengeAllowed(origin,view.url ?: "",host,realm) && handler.useHttpAuthUsernamePassword()) {
                     handler.proceed(user,secret)
@@ -58,19 +58,20 @@ class RemoteBoard(private val activity:Activity,private val chrome:TrustedChrome
         if(!request.isForMainFrame || !url.startsWith("omo-ui:open?")) return false
         val page=parseBrowserOpen(url)
         if(page!=null) {
-            hideBrowserControls=page.hidden
-            if(policy.opensInside(page.url)) view.loadUrl(page.url) else openOutside(page.url)
+            if(policy.opensInside(page.url)) {
+                browserHistory.opening(page.hidden)
+                view.loadUrl(page.url)
+            } else openOutside(page.url)
         }
         return true
     }
-    private fun updateBrowser(url:String) {
-        val parsed=Uri.parse(url)
-        val base=Uri.parse(origin)
-        val board=parsed.scheme==base.scheme && parsed.authority==base.authority && !parsed.path.orEmpty().startsWith("/proxy/")
-        if(board && !parsed.path.orEmpty().startsWith("/_omo/")) hideBrowserControls=false
-        chrome.updateBrowser(url,board || hideBrowserControls) {target ->
+    private fun updateBrowser(url:String,committed:Boolean=false) {
+        browserHistory.update(view,url,origin,chrome,committed) {target ->
             if(LinkPolicy.outsideTarget(target)!=null) {
-                if(policy.opensInside(target)) view.loadUrl(target) else openOutside(target)
+                if(policy.opensInside(target)) {
+                    browserHistory.opening(false)
+                    view.loadUrl(target)
+                } else openOutside(target)
             }
         }
     }
@@ -85,6 +86,7 @@ class RemoteBoard(private val activity:Activity,private val chrome:TrustedChrome
     fun navigate(url:String) {
         require(Uri.parse(url).scheme in listOf("http","https"))
         chrome.showBoard(view)
+        browserHistory.opening(false)
         view.loadUrl(url)
     }
 }

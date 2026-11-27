@@ -754,7 +754,9 @@ proxy bootstrap grants keep the toolbar hidden. `hide_browser_controls` defaults
 false, persists on forwards (schema 14), and is also accepted on plugin page
 results. The VS Code plugin sets it true. Registry Open carries it separately
 from the opaque destination URL; native blank reservations consume the
-`omo-ui:open` envelope before navigation. Related app windows inherit the flag.
+`omo-ui:open` envelope before navigation. Related app windows inherit the flag. Android `BrowserPageHistory` associates
+preferences with WebView history entries, preserving both flag values across
+Back/Forward, repeated addresses and board notification navigation.
 
 Links in the ui: `ui/core/src/links.rs` (`LinkPolicy`, `normalize_hosts`, `outside_target`, saved hosts) decides what a ui window shows itself (the board's host and below on the board's port, plus the user's hosts, wildcards with `*`); every other http(s) link goes to the normal browser (`src-tauri/src/links.rs`, `navigation_allowed` only refuses, `new_window_allowed`/`open_outside` open the browser, and `outside-links.js` turns a trusted foreign link click into a window request; Android `RemoteBoard.kt` + `LinkPolicy.kt`). Each window builder sets `on_navigation` and `on_new_window` through it; `ui/tests/links.guard.test.mjs` fails on one that does not. Settings: `set_link_hosts`, the Links section of `ui/setup/`. See [omo ui](wiki/ui.md#links-that-are-not-omos).
 

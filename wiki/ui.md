@@ -889,4 +889,7 @@ and connection screen keep their existing interface. A forward registered with
 `hide_browser_controls: true` (CLI: `--hide-browser-controls`) opens without
 controls. Plugins may return that boolean alongside an external `url` too.
 The VS Code plugin sets it for editor windows; ordinary debug forwards retain
-browser controls. Related app windows keep the same preference.
+browser controls. Related app windows keep the same preference. On Android,
+Back and Forward restore each entry's preference, including after visiting the
+board through a notification; opening the same address again can use a different
+preference.
