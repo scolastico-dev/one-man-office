@@ -166,7 +166,17 @@ test.describe('at 390 px', () => {
     await expect(page.locator('[data-settings-page]')).toHaveCount(0)
     expect(await pageScrollsSideways(page)).toBe(false)
 
-    for (const [id, label] of SECTIONS) {
+    await page.getByRole('link', { name: 'Back to board' }).click()
+    await expectBoardLive(page)
+    await expect(page).toHaveURL(/\/\?q=hello&needs_me=1$/)
+  })
+
+  // One case per section, so the work of a test does not grow with the number of sections.
+  for (const [id, label] of SECTIONS) {
+    test(`the section ${id} opens from the list, fits the width, and Back returns to the list`, async ({ page, omo }) => {
+      await boardWithFilter(page, omo)
+      await gear(page).click()
+      await expect(nav(page)).toBeVisible()
       await nav(page).locator(`[data-section="${id}"]`).click()
       await expect(title(page)).toHaveText(label)
       await expect(title(page)).toBeFocused()
@@ -174,26 +184,23 @@ test.describe('at 390 px', () => {
       await backToList(page).click()
       await expect(nav(page)).toBeVisible()
       await expect(nav(page).locator(`[data-section="${id}"]`)).toBeFocused()
-    }
-    await page.getByRole('link', { name: 'Back to board' }).click()
-    await expectBoardLive(page)
-    await expect(page).toHaveURL(/\/\?q=hello&needs_me=1$/)
-  })
+    })
+  }
 })
 
 for (const scheme of ['dark', 'light'] as const) {
   test.describe(`${scheme} theme`, () => {
     test.use({ colorScheme: scheme })
 
-    test('every settings section has no accessibility violations', async ({ page, omo }) => {
-      await openBoard(page, omo)
-      for (const [id, label] of SECTIONS) {
+    for (const [id, label] of SECTIONS) {
+      test(`the settings section ${id} has no accessibility violations`, async ({ page, omo }) => {
+        await openBoard(page, omo)
         await page.goto(omo.url(`/settings/${id}`))
         await expect(title(page)).toHaveText(label)
         if (id === 'roles') await expect(page.locator('[data-setup-report] [role="status"]')).toBeVisible()
         expect(await violations(page)).toEqual([])
-      }
-    })
+      })
+    }
 
     test('the section list at 390 px has no accessibility violations', async ({ page, omo }) => {
       await page.setViewportSize({ width: 390, height: 844 })
@@ -221,15 +228,15 @@ test('when the code of the settings cannot be fetched (omo updated meanwhile), a
 })
 
 for (const width of [1440, 390]) {
-  test(`at ${width} px a field the focus moves to, and the end of every page, come clear of the sticky Save bar`, async ({ page, omo }) => {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 700 })
-    await openBoard(page, omo)
-    for (const [id, label] of SECTIONS) {
+  for (const [id, label] of SECTIONS) {
+    test(`at ${width} px a field the focus moves to, and the end of the ${id} page, come clear of the sticky Save bar`, async ({ page, omo }) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 700 })
+      await openBoard(page, omo)
       await page.goto(omo.url(`/settings/${id}`))
       await expect(title(page)).toHaveText(label)
       await expectSettingsReady(page, id)
       const bars = page.locator('[data-settings] .savebar')
-      if ((await bars.count()) === 0) continue
+      if ((await bars.count()) === 0) return
       // The field just before the last Save bar: from the top of the page, the focus brings it into view above the bar.
       const covered = await page.locator('[data-settings]').evaluate((scroller) => {
         const bar = [...scroller.querySelectorAll('.savebar')].pop()!
@@ -260,6 +267,6 @@ for (const width of [1440, 390]) {
         return found
       })
       expect(overlaps, id).toEqual([])
-    }
-  })
+    })
+  }
 }
