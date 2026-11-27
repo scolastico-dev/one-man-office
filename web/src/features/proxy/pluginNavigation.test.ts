@@ -59,3 +59,18 @@ test('blocked popups still permit message-only hooks while refusing navigation w
   await expect(navigatePluginResult(client, action)).rejects.toThrow(/tabs/i)
   expect(action).toHaveBeenCalledTimes(1)
 })
+
+test.each([
+  { result: { message: '', url: 'https://docs.example/page', hide_browser_controls: true }, registryHidden: false },
+  { result: { message: '', forward_id: '0123456789abcdef0123456789abcdef' }, registryHidden: true },
+])('native plugin navigation carries page and registered forward preferences', async ({ result, registryHidden }) => {
+  const { client, tab, send } = setup()
+  Object.defineProperty(window, '__OMO_NATIVE_UI__', { value: { browserControls: true }, configurable: true })
+  try {
+    send.mockResolvedValue({ data: { url: 'https://forward.example/start', hide_browser_controls: registryHidden } })
+    await navigatePluginResult(client, async () => result)
+    const request = new URL(tab.location.replace.mock.calls[0]![0])
+    expect(request.searchParams.get('hide_browser_controls')).toBe('true')
+    expect(request.searchParams.get('url')).toBe(result.url ?? 'https://forward.example/start')
+  } finally { Reflect.deleteProperty(window, '__OMO_NATIVE_UI__') }
+})

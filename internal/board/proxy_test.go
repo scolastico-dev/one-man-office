@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -317,5 +318,37 @@ func TestProxyForwardChangeEvents(t *testing.T) {
 		}
 		_, err := b.ProxyForward(ctx, User, f.ID)
 		wantCode(t, err, api.CodeNotFound)
+	}
+}
+
+func TestProxyBrowserControlsFlagPersists(t *testing.T) {
+	b, _ := newTestBoard(t)
+	for _, hidden := range []bool{false, true} {
+		raw := []byte(fmt.Sprintf(`{"name":"app","port":5173,"hide_browser_controls":%t}`, hidden))
+		var req api.CreateProxyForward
+		if err := json.Unmarshal(raw, &req); err != nil {
+			t.Fatal(err)
+		}
+		f, err := b.CreateProxyForward(context.Background(), User, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stored bool
+		if err := b.db.QueryRow(`SELECT hide_browser_controls FROM proxy_forwards WHERE id=?`, f.ID).Scan(&stored); err != nil {
+			t.Fatal(err)
+		}
+		if stored != hidden {
+			t.Fatalf("stored hidden = %t, want %t", stored, hidden)
+		}
+		got, err := b.LiveProxyForward(context.Background(), System, f.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire, _ := json.Marshal(got)
+		var data map[string]any
+		json.Unmarshal(wire, &data)
+		if data["hide_browser_controls"] != hidden {
+			t.Fatalf("hidden=%t: %s", hidden, wire)
+		}
 	}
 }

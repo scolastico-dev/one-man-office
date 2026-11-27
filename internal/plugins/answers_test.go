@@ -24,6 +24,7 @@ func TestActionAnswers(t *testing.T) {
 		{"command url", []byte(`{"url":"https://example.test/a%2Fb?folder=%2Ftmp#L2"}`), `{"message":"","url":"https://example.test/a%2Fb?folder=%2Ftmp#L2"}`},
 		{"lua forward", map[string]any{"forward_id": "0123456789abcdef0123456789abcdef"}, `{"message":"","forward_id":"0123456789abcdef0123456789abcdef"}`},
 		{"command forward", []byte(`{"message":"ready","forward_id":"0123456789abcdef0123456789abcdef"}`), `{"message":"ready","forward_id":"0123456789abcdef0123456789abcdef"}`},
+		{"hidden controls", []byte(`{"url":"https://example.test/","hide_browser_controls":true}`), `{"message":"","url":"https://example.test/","hide_browser_controls":true}`},
 		{"invalid utf8", []byte{'x', 0xff}, `{"message":"x�"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

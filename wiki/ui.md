@@ -836,13 +836,15 @@ cd ..
 # From the repository root, for a real Linux native preview/port probe:
 go test -c -o bin/ui-server-fixture ./internal/server
 dbus-run-session -- python3 ui/tests/forwards_smoke.py --fixture "$PWD/bin/ui-server-fixture"
+dbus-run-session -- python3 ui/tests/forwards_smoke.py --fixture "$PWD/bin/ui-server-fixture" --hide-browser-controls
 ```
 
 The probe uses the existing standalone HTTP server fixture, a private X display,
 isolated home/config/cache/temp roots and a synthetic root app. It does not
 start omo's CLI, socket, engine or agents. `--host <prefix>` accepts extracted
 native dependencies through a read-only Bubblewrap library overlay. It checks
-actual document origin, credentials/API isolation, root assets, independently
+address entry, back/forward history (including cached page restores), reload,
+toolbar layout and hidden controls, actual document origin, credentials/API isolation, root assets, independently
 flushed SSE, application WebSocket echo, related popups, shortcut/clipboard
 input, last-preview close, occupied ports, local HTTP and active-stream cleanup
 on reconnect, disconnect and external-server UI exit. The main preview calls
@@ -880,3 +882,20 @@ preparation fails. It also terminates an owned control endpoint, joins its
 worker while retaining stale metadata, then checks both close settings and
 explicit native Exit. `--host <prefix>` can use an extracted Arch dependency tree through a read-only Bubblewrap overlay; this
 keeps WebKit helper paths intact without installing system packages.
+
+## Browser controls
+
+App previews and external pages opened inside omo ui show an address bar, Back,
+Forward, Reload and Go. Enter an absolute HTTP(S) address and press Enter or Go.
+The address follows redirects and page history. Existing link-host settings
+still decide which destinations may open inside omo ui.
+
+Controls occupy their own native toolbar area outside page content. The board
+and connection screen keep their existing interface. A forward registered with
+`hide_browser_controls: true` (CLI: `--hide-browser-controls`) opens without
+controls. Plugins may return that boolean alongside an external `url` too.
+The VS Code plugin sets it for editor windows; ordinary debug forwards retain
+browser controls. Related app windows keep the same preference. On Android,
+Back and Forward restore each entry's preference, including after visiting the
+board through a notification; opening the same address again can use a different
+preference.

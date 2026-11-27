@@ -97,3 +97,18 @@ test('separate successful Opens always create separate unnamed tabs', async () =
   await openForward(client, 'other')
   expect(reserve.mock.calls).toEqual(Array.from({ length: 3 }, () => ['about:blank', '_blank']))
 })
+
+
+test.each([false, true])('native page opening passes hidden controls=%s without changing destination bytes', async (hidden) => {
+  const { tab, send, client } = setup()
+  Object.defineProperty(window, '__OMO_NATIVE_UI__', { value: { browserControls: true }, configurable: true })
+  try {
+    send.mockResolvedValue({ data: { url: result().data.url, hide_browser_controls: hidden }, eventId: null })
+    await openForward(client, 'abc')
+    const request = new URL(tab.location.replace.mock.calls[0]![0])
+    expect(request.protocol).toBe('omo-ui:')
+    expect(request.pathname).toBe('open')
+    expect(request.searchParams.get('url')).toBe(result().data.url)
+    expect(request.searchParams.get('hide_browser_controls')).toBe(String(hidden))
+  } finally { Reflect.deleteProperty(window, '__OMO_NATIVE_UI__') }
+})

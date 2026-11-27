@@ -164,7 +164,8 @@ func TestLegacyTruncatedExportAttentionCanBeCleared(t *testing.T) {
 			if err := b.db.QueryRow(`PRAGMA database_list`).Scan(&seq, &name, &path); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := b.db.Exec(`ALTER TABLE ticket_projects DROP COLUMN last_export_commit;
+			if _, err := b.db.Exec(`ALTER TABLE proxy_forwards DROP COLUMN hide_browser_controls;
+ALTER TABLE ticket_projects DROP COLUMN last_export_commit;
 ALTER TABLE ticket_projects DROP COLUMN last_export_url;
 ALTER TABLE ticket_projects DROP COLUMN review_commit;
 ALTER TABLE tickets DROP COLUMN followup_review;

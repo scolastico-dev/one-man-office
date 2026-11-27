@@ -23,7 +23,8 @@ const proxyInternalPrefix = "/_omo/proxy/"
 var proxyBootstrapScript []byte
 
 type proxyOpenResult struct {
-	URL string `json:"url"`
+	HideBrowserControls bool   `json:"hide_browser_controls,omitempty"`
+	URL                 string `json:"url"`
 }
 
 // proxyOrigin derives the browser origin from the accepted Host and deployment
@@ -100,7 +101,7 @@ func (s *Server) openProxyForward(w http.ResponseWriter, r *http.Request) {
 	dest := s.proxyOpenDestination(r, f)
 	if s.opts.Config.Auth == "basic" || s.opts.Config.Auth == "none" {
 		s.setProxyCookie(w, r, proxy.ForwardCookie, f.ID)
-		writeJSON(w, 200, proxyOpenResult{dest.URL})
+		writeJSON(w, 200, proxyOpenResult{URL: dest.URL, HideBrowserControls: f.HideBrowserControls})
 		return
 	}
 	grant, err := s.proxyAuth.issue(dest, time.Now())
@@ -122,7 +123,7 @@ func (s *Server) openProxyForward(w http.ResponseWriter, r *http.Request) {
 		}
 		s.setProxyCookie(w, r, proxy.ForwardCookie, f.ID)
 	}
-	writeJSON(w, 200, proxyOpenResult{dest.Origin + proxyInternalPrefix + "bootstrap#" + grant})
+	writeJSON(w, 200, proxyOpenResult{URL: dest.Origin + proxyInternalPrefix + "bootstrap#" + grant, HideBrowserControls: f.HideBrowserControls})
 }
 
 func (s *Server) setProxyCookie(w http.ResponseWriter, r *http.Request, name, value string) {
@@ -210,7 +211,7 @@ func (s *Server) serveProxyInternal(w http.ResponseWriter, r *http.Request) {
 			s.setProxyCookie(w, r, proxy.SessionCookie, session)
 		}
 		s.setProxyCookie(w, r, proxy.ForwardCookie, dest.ForwardID)
-		writeJSON(w, 200, proxyOpenResult{dest.URL})
+		writeJSON(w, 200, proxyOpenResult{URL: dest.URL})
 	default:
 		s.proxyPage(w, r, 404, "Unknown Web UI sign-in page.")
 	}

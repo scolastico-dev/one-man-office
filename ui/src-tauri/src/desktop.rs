@@ -130,7 +130,7 @@ fn reopen_on_worker(app: &AppHandle) {
         .lock()
         .ok()
         .and_then(|s| s.active.as_ref().map(|c| c.board_label.clone()));
-    if let Some(window) = label.and_then(|label| app.get_webview_window(&label)) {
+    if let Some(window) = label.and_then(|label| crate::windows::get(&app, &label)) {
         let _ = window.show();
         let _ = window.set_focus();
     } else {
@@ -143,8 +143,7 @@ pub fn refresh(app: &AppHandle) -> Result<()> {
         ensure_tray(app)?;
     } else if app.tray_by_id("omo-owned").is_some() {
         remove_tray(app);
-        if !app
-            .webview_windows()
+        if !crate::windows::all(app)
             .values()
             .any(|w| w.is_visible().unwrap_or(false))
         {
@@ -186,14 +185,14 @@ fn close(app: &AppHandle, label: Option<String>, mut intent: CloseIntent) -> Res
             .as_ref()
             .map(|c| c.board_label.clone());
         if active
-            .and_then(|label| app.get_webview_window(&label))
+            .and_then(|label| crate::windows::get(&app, &label))
             .is_some_and(|w| w.is_visible().unwrap_or(false))
         {
             intent = CloseIntent::ConnectedSetup;
         }
     }
     if intent == CloseIntent::ConnectedSetup {
-        if let Some(w) = label.and_then(|label| app.get_webview_window(&label)) {
+        if let Some(w) = label.and_then(|label| crate::windows::get(&app, &label)) {
             let _ = w.destroy();
         }
         return Ok(());
@@ -206,13 +205,13 @@ fn close(app: &AppHandle, label: Option<String>, mut intent: CloseIntent) -> Res
     );
     match action {
         CloseAction::CloseWindow => {
-            if let Some(w) = label.and_then(|label| app.get_webview_window(&label)) {
+            if let Some(w) = label.and_then(|label| crate::windows::get(&app, &label)) {
                 let _ = w.destroy();
             }
         }
         CloseAction::Hide => {
             ensure_tray(app)?;
-            if let Some(w) = label.and_then(|label| app.get_webview_window(&label)) {
+            if let Some(w) = label.and_then(|label| crate::windows::get(&app, &label)) {
                 w.hide().map_err(|_| "Cannot hide the omo window.")?;
             }
         }

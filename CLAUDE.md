@@ -253,7 +253,7 @@ Tasks without a project. A task has one project or none (`board.checkCreate`, `u
 
 Review rounds (`internal/board/review.go`, `internal/engine/carry.go`). Approvals are kept per ticket and project with the commit pinned at hand-in (pins key `approved`); in a later round a project whose pinned commit is still the approved one, and a story's project whose branch is contained in its base, get an approving verdict without a reviewer (`board.CarryVerdicts`, one system comment per round); a rejection deletes the record. A round ends only when every project has a verdict; one system comment then lists approvals and quotes each rejection. Agent lifetime (`planner.allowed`, `keptAgent` in `internal/engine/plan.go`): the working agent (developer of a task, pm of a story) lives from In Progress until Done, parked during the review; a reviewer stays parked after its verdict and ends when the next round's reviewer of its project starts (`endEarlierReviewers`, reason "a new review round of #N began") or a newer-round reviewer of its project is live, or the ticket is done. A kept agent's crash is not counted, its timed-out waits never carry the investigate line, it is not restarted after a restart of omo, and parked sessions never count against the slot limit (the random-world simulation checks all of this). `@reviewer` reaches the newest live reviewer of each project, `@reviewer:<project id>` (`board.ReviewerTargets`) one project's; a question cannot be addressed to the developer or reviewer (`comments.question_to` CHECK). A reviewer parked without a verdict and without an open question is reminded once after `health.silent_after` and fails step `agent` after the same time again. The comment box (`web/src/features/comments/mentions.ts` `mentionOptions`) offers `@reviewer:<project id>` for each project of a ticket with more than one project, besides `@reviewer` (named with no agent then; the entries carry the project's name and the live reviewer of that project); `markdown.ts` renders `@reviewer:<id>` (the board's id characters, a final `.` ends the sentence) as one mention with `data-project`, naming the agent only after the first project mentioned; `e2e/reviewer-mention.spec.ts` runs it on a two-project story.
 
-Images. `images` table (schema version 4, the current schema is 13; `board/images.go`): id (the file's UUID), ticket, author role and session, original name, sniffed type, size, created, expired. Who may add an image is who may comment (`canComment`); who may read one is who may read its own ticket, whichever ticket references it; only the user deletes (file first, then the record). Events `image.added`, `image.deleted`, `image.expired` carry ticket, id, name and size only. `images.keep_days_after_done` (general settings, default 60, 0 keeps for ever, 0–3650) is applied by the server's hourly sweep: a ticket done (or cancelled) and an upload both older than that lose the file and the record is marked expired; files in `images/` without a record are counted in the log and left alone. `omo ai image add N FILE` uploads; `omo ai ticket show` and `omo ai comments` follow each reference with `(local file: <path>)`, `(image expired)` or `(image missing)` through `aicmd`'s `imageNotes` (not in the `--json` answer). The export's material and pull request text name images "[image: <name>, not exported]". The fake agent's `image|TICKET|NAME[|TEXT]` op uploads a generated PNG and comments its reference.
+Images. `images` table (schema version 4, the current schema is 14; `board/images.go`): id (the file's UUID), ticket, author role and session, original name, sniffed type, size, created, expired. Who may add an image is who may comment (`canComment`); who may read one is who may read its own ticket, whichever ticket references it; only the user deletes (file first, then the record). Events `image.added`, `image.deleted`, `image.expired` carry ticket, id, name and size only. `images.keep_days_after_done` (general settings, default 60, 0 keeps for ever, 0–3650) is applied by the server's hourly sweep: a ticket done (or cancelled) and an upload both older than that lose the file and the record is marked expired; files in `images/` without a record are counted in the log and left alone. `omo ai image add N FILE` uploads; `omo ai ticket show` and `omo ai comments` follow each reference with `(local file: <path>)`, `(image expired)` or `(image missing)` through `aicmd`'s `imageNotes` (not in the `--json` answer). The export's material and pull request text name images "[image: <name>, not exported]". The fake agent's `image|TICKET|NAME[|TEXT]` op uploads a generated PNG and comments its reference.
 
 Long text on the CLI: `omo ai comment`, `ask` and `done` read standard input for a lone `-` in place of the words (and `--body-file -`, `--comment-file -`, `--failed -`); a text that is empty or only `-` is refused (`checkText`).
 
@@ -538,14 +538,15 @@ Web UI forward registry: `api/proxy.go`, `board/proxy.go` and
 `server/proxy_forwards.go`; persisted in `proxy_forwards` (schema version 9; plugin ownership added in version 10).
 `GET /api/proxy/forwards[?ticket=N]` returns `{forwards: []}`;
 `POST /api/proxy/forwards` takes `{ticket, host, port, scheme, name, start_path,
-strip_prefix, verify_tls}` and returns the record (201);
+strip_prefix, verify_tls, hide_browser_controls}` and returns the record (201);
 `DELETE /api/proxy/forwards/{id}` returns 204. Omitted/null ticket is global;
 defaults are `127.0.0.1`, `http`, `/`, false, false. Board owns validation and
 permissions: user manages every forward, agents mutate only their own
 nonzero `Actor.Ticket`, reads follow ticket scope (globals visible with
 unrestricted reads). `ProxyForward` is the scoped id lookup;
 `LiveProxyForward(ctx, System, id)` is the server-internal live routing lookup.
-Records have a random lowercase DNS-safe `id`, `base_path=/proxy/<id>/` and
+The optional `hide_browser_controls` registration flag defaults false and is
+returned on each record and Open result. Records have a random lowercase DNS-safe `id`, `base_path=/proxy/<id>/` and
 `address` including the start path/query; HTTP adds the advertised server origin
 to the board's relative address, or the preferred subdomain address when
 configured. IPv6 hosts are stored without brackets.
@@ -758,6 +759,20 @@ WebKit child IPC response delivery was not established; see wiki/ui.md.
 Windows cross-compilation
 and Android checks do not establish runtime behavior; macOS needs a native runner.
 
+Native app and external-page windows show a separate bundled browser toolbar with
+Address, Back, Forward, Reload and Go. `browser.rs` owns sibling toolbar WebViews
+and the window registry; lifecycle code uses `windows::get`/`all` because Tauri's
+single-WebView lookup excludes windows with toolbar siblings. Toolbar navigation
+uses the existing link policy, and app documents gain no command permissions.
+`browser-location.js` reports same-document history changes. Board documents and
+proxy bootstrap grants keep the toolbar hidden. `hide_browser_controls` defaults
+false, persists on forwards (schema 14), and is also accepted on plugin page
+results. The VS Code plugin sets it true. Registry Open carries it separately
+from the opaque destination URL; native blank reservations consume the
+`omo-ui:open` envelope before navigation. Related app windows inherit the flag. Android `BrowserPageHistory` associates
+preferences with WebView history entries, preserving both flag values across
+Back/Forward, repeated addresses and board notification navigation.
+
 Links in the ui: `ui/core/src/links.rs` (`LinkPolicy`, `normalize_hosts`, `outside_target`, saved hosts) decides what a ui window shows itself (the board's host and below on the board's port, plus the user's hosts, wildcards with `*`); every other http(s) link goes to the normal browser (`src-tauri/src/links.rs`, `navigation_allowed` only refuses, `new_window_allowed`/`open_outside` open the browser, and `outside-links.js` turns a trusted foreign link click into a window request; Android `RemoteBoard.kt` + `LinkPolicy.kt`). Each window builder sets `on_navigation` and `on_new_window` through it; `ui/tests/links.guard.test.mjs` fails on one that does not. Settings: `set_link_hosts`, the Links section of `ui/setup/`. See [omo ui](wiki/ui.md#links-that-are-not-omos).
 
 ## Native UI protocol
@@ -946,7 +961,7 @@ Origin/auth/security behavior. App Origin, CORS and WebSocket policy is the
 upstream's; proxy authentication always runs first.
 
 `POST /api/proxy/forwards/{id}/open` is a `userOnly` board API route with normal
-JSON/auth checks; optional body is an empty object. It returns `{url: string}`.
+JSON/auth checks; optional body is an empty object. It returns `{url: string, hide_browser_controls?: boolean}`.
 Token mode returns `/_omo/proxy/bootstrap#<grant>` on the preferred forward
 origin: a configured subdomain, otherwise the canonical public_url origin or
 accepted request origin when public_url is unset. The printed

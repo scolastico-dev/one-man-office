@@ -1,6 +1,9 @@
 use omo_ui_core::{Config, Result};
 #[cfg(not(target_os = "android"))]
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+};
 use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, webview::NewWindowFeatures};
 #[cfg(not(target_os = "android"))]
 use tauri::{WebviewUrl, webview::NewWindowResponse};
@@ -24,7 +27,7 @@ pub fn show_setup(app: &AppHandle) {
 pub fn close_boards(app: &AppHandle) {
     #[cfg(target_os = "android")]
     let _ = crate::android_worker(app).call::<serde_json::Value>("closeBoard", ());
-    for (label, window) in app.webview_windows() {
+    for (label, window) in crate::windows::all(app) {
         if label.starts_with("board-") {
             let _ = window.destroy();
         }
@@ -64,6 +67,9 @@ pub fn open_board(
     let child_config = config.clone();
     let child_secret = secret.to_string();
     let child = features.is_some();
+    let hidden = Arc::new(AtomicBool::new(false));
+    let nav_hidden = hidden.clone();
+    let child_hidden = hidden.clone();
     let mut builder = WebviewWindowBuilder::new(
         app,
         label,
@@ -79,9 +85,10 @@ pub fn open_board(
     .disable_drag_drop_handler()
     .enable_clipboard_access()
     .initialization_script(format!(
-        "{};{};{}",
+        "{};{};{};{}",
         bridge(config, secret, native),
         include_str!("outside-links.js"),
+        include_str!("browser-location.js"),
         include_str!("loading-screen.js")
     ))
     .on_navigation(move |url| {
@@ -92,14 +99,36 @@ pub fn open_board(
         if omo_ui_core::is_close_request(url) {
             // Only a window the page opened closes this way; the main board window stays.
             if child {
-                if let Some(window) = app_nav.get_webview_window(&nav_label) {
+                if let Some(window) = crate::windows::get(&app_nav, &nav_label) {
                     let _ = window.destroy();
                 }
             }
             return false;
         }
+        if url.scheme() == "omo-ui" && url.path() == "open" {
+            if child {
+                if let Some((target, hidden)) = omo_ui_core::browser_open_request(url) {
+                    if crate::links::navigation_allowed(&app_nav, &nav_origin, &target) {
+                        if let Some(window) = crate::windows::get(&app_nav, &nav_label) {
+                            if window.url().is_ok_and(|u| u.as_str() == "about:blank") {
+                                nav_hidden.store(hidden, Ordering::Relaxed);
+                                let _ = window.navigate(target);
+                            }
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+        if url.as_str() == "omo-ui:location" {
+            if let Some(window) = crate::windows::get(&app_nav, &nav_label) {
+                crate::browser::refresh(&window);
+            }
+            return false;
+        }
         crate::links::navigation_allowed(&app_nav, &nav_origin, url)
     })
+    .on_page_load(|window, _| crate::browser::refresh(&window))
     .on_document_title_changed(|window, title| {
         let _ = window.set_title(&omo_ui_core::host_window_title(&title));
     })
@@ -109,7 +138,14 @@ pub fn open_board(
         if !crate::links::new_window_allowed(&app_child, &child_origin, &url) {
             return NewWindowResponse::Deny;
         }
-        match open_child(&app_child, &child_config, &child_secret, native, features) {
+        match open_child(
+            &app_child,
+            &child_config,
+            &child_secret,
+            native,
+            features,
+            child_hidden.load(Ordering::Relaxed),
+        ) {
             Ok(window) => NewWindowResponse::Create { window },
             Err(_) => NewWindowResponse::Deny,
         }
@@ -120,6 +156,16 @@ pub fn open_board(
     let window = builder
         .build()
         .map_err(|_| "Cannot create the board WebView.")?;
+    let gate_app = app.clone();
+    let gate_origin = config.origin.clone();
+    if let Err(error) =
+        crate::browser::attach(&window, Some(config.origin.clone()), hidden, move |url| {
+            crate::links::navigation_allowed(&gate_app, &gate_origin, url)
+        })
+    {
+        let _ = window.destroy();
+        return Err(error);
+    }
     if let Err(error) = crate::platform::configure(&window, config, secret) {
         let _ = window.destroy();
         return Err(error);
@@ -151,10 +197,12 @@ fn open_child(
     secret: &str,
     native: bool,
     features: NewWindowFeatures,
+    hidden: bool,
 ) -> Result<WebviewWindow> {
     // Create a related blank view: window.open('') reservations retain a live WindowProxy.
     // Tauri then navigates it to the requested URL, including one-use proxy bootstrap grants.
     let window = open_board(app, config, secret, native, Some(features))?;
+    crate::browser::set_hidden(&window, hidden);
     Ok(window)
 }
 #[cfg(target_os = "android")]
@@ -272,6 +320,7 @@ pub fn open_preview(
     profile: Option<std::path::PathBuf>,
     mut prepare_profile: Option<&mut dyn FnMut(&WebviewWindow) -> Result<()>>,
     features: Option<NewWindowFeatures>,
+    hide_browser_controls: bool,
 ) -> Result<WebviewWindow> {
     let target: tauri::Url = address.parse().map_err(|_| "Invalid preview address.")?;
     let origin = target.origin().ascii_serialization();
@@ -282,6 +331,8 @@ pub fn open_preview(
     let child_origin = origin.clone();
     let child_profile = profile.clone();
     let child = features.is_some();
+    let nav_app = app.clone();
+    let preview_label = label.clone();
     let mut builder = WebviewWindowBuilder::new(
         app,
         label,
@@ -303,9 +354,17 @@ pub fn open_preview(
         "\n",
         include_str!("outside-links.js"),
         "\n",
+        include_str!("browser-location.js"),
+        "\n",
         include_str!("loading-screen.js")
     ))
     .on_navigation(move |url| {
+        if url.as_str() == "omo-ui:location" {
+            if let Some(window) = crate::windows::get(&nav_app, &preview_label) {
+                crate::browser::refresh(&window);
+            }
+            return false;
+        }
         url.as_str() == "about:blank" || url.origin().ascii_serialization() == navigation_origin
     })
     .on_new_window(move |url, features| {
@@ -321,11 +380,13 @@ pub fn open_preview(
             child_profile.clone(),
             None,
             Some(features),
+            hide_browser_controls,
         ) {
             Ok(window) => NewWindowResponse::Create { window },
             Err(_) => NewWindowResponse::Deny,
         }
     })
+    .on_page_load(|window, _| crate::browser::refresh(&window))
     .on_document_title_changed(move |window, title| {
         let _ = window.set_title(&omo_ui_core::host_window_title(&format!(
             "{origin} · {title}"
@@ -374,6 +435,13 @@ pub fn open_preview(
         if let Some(prepare) = prepare_profile.as_mut() {
             prepare(&window)?;
         }
+        let gate_origin = target.origin().ascii_serialization();
+        crate::browser::attach(
+            &window,
+            None,
+            Arc::new(AtomicBool::new(hide_browser_controls)),
+            move |url| url.origin().ascii_serialization() == gate_origin,
+        )?;
         crate::platform::configure(&window, &config, "")?;
         if !child {
             window
@@ -390,9 +458,31 @@ pub fn open_preview(
 }
 #[cfg(not(target_os = "android"))]
 pub fn close_preview(app: &AppHandle, group: &str) {
-    for (label, window) in app.webview_windows() {
+    for (label, window) in crate::windows::all(app) {
         if label.starts_with(&format!("preview-{group}-")) {
             let _ = window.destroy();
         }
+    }
+}
+
+/// Includes windows with a sibling browser toolbar, which Tauri no longer classifies as single-WebView windows.
+pub fn get(app: &AppHandle, label: &str) -> Option<WebviewWindow> {
+    #[cfg(not(target_os = "android"))]
+    {
+        crate::browser::get(app, label)
+    }
+    #[cfg(target_os = "android")]
+    {
+        app.get_webview_window(label)
+    }
+}
+pub fn all(app: &AppHandle) -> std::collections::HashMap<String, WebviewWindow> {
+    #[cfg(not(target_os = "android"))]
+    {
+        crate::browser::all(app)
+    }
+    #[cfg(target_os = "android")]
+    {
+        app.webview_windows()
     }
 }

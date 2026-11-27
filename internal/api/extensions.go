@@ -338,7 +338,8 @@ type PluginRun struct {
 // either URL or ForwardID; URL and ForwardID are mutually exclusive. ForwardID
 // consumers must use the authenticated proxy Open flow before navigation.
 type PluginRunResult struct {
-	Message   string `json:"message"`
-	URL       string `json:"url,omitempty"`
-	ForwardID string `json:"forward_id,omitempty"`
+	Message             string `json:"message"`
+	URL                 string `json:"url,omitempty"`
+	ForwardID           string `json:"forward_id,omitempty"`
+	HideBrowserControls bool   `json:"hide_browser_controls,omitempty"`
 }
