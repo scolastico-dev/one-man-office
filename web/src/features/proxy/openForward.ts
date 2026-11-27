@@ -27,12 +27,18 @@ export function closeUnusedTab(tab: Window | null): void {
   } catch { /* A cross-origin page now belongs to the user. */ }
 }
 
-export function navigateReservedTab(tab: Window | null, url: string): void {
+export function navigateReservedTab(tab: Window | null, url: string, hideBrowserControls = false): void {
   if (!tab) throw new Error('Allow new tabs for omo in your browser. The action already ran; do not repeat it just to open its answer.')
   if (tab.closed) throw new Error('The new tab was closed. Try Open again.')
   // Never replace a page the user chose while initialization was pending.
   if (tab.location.href !== 'about:blank') throw new Error('The reserved tab was navigated elsewhere.')
-  tab.location.replace(url)
+  const native = (globalThis as { __OMO_NATIVE_UI__?: { browserControls?: boolean } }).__OMO_NATIVE_UI__
+  if (native?.browserControls === true) {
+    const request = new URL('omo-ui:open')
+    request.searchParams.set('url', url)
+    request.searchParams.set('hide_browser_controls', String(hideBrowserControls))
+    tab.location.replace(request.href)
+  } else tab.location.replace(url)
 }
 
 /** Reserve during the user gesture; awaiting the API first can lose permission to create a tab. */
@@ -44,7 +50,7 @@ export async function openForward(client: ApiClient, id: string): Promise<void> 
     tab = reserveOpenTab()
     if (!tab) throw new Error('Allow new tabs for omo in your browser, then try Open again.')
     const { data } = await openProxyForward(client, id)
-    navigateReservedTab(tab, data.url)
+    navigateReservedTab(tab, data.url, data.hide_browser_controls)
   } catch (e) {
     closeUnusedTab(tab)
     throw e

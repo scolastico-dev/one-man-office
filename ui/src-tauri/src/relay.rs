@@ -265,7 +265,7 @@ fn open_board(app: &AppHandle, config: &Config, owner: &RelayConnection) -> Resu
         .map_err(|_| "Connection state is unavailable.")?;
     if let Some(active) = session.active.as_ref() {
         #[cfg(not(target_os = "android"))]
-        if let Some(window) = app.get_webview_window(&active.board_label) {
+        if let Some(window) = crate::windows::get(&app, &active.board_label) {
             window
                 .navigate(
                     effective
@@ -308,7 +308,7 @@ fn open_board(app: &AppHandle, config: &Config, owner: &RelayConnection) -> Resu
     session.error.clear();
     drop(session);
     #[cfg(not(target_os = "android"))]
-    if let Some(setup) = app.get_webview_window("setup") {
+    if let Some(setup) = crate::windows::get(&app, "setup") {
         let _ = setup.hide();
     }
     Ok(())

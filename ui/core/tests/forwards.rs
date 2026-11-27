@@ -12,6 +12,7 @@ fn virtual_hosts_match_the_server_contract() {
             id: "0123456789abcdef0123456789abcdef".into(),
             name: case["name"].as_str().unwrap().into(),
             start_path: "/".into(),
+            hide_browser_controls: false,
             ticket: None,
         };
         assert_eq!(app.virtual_host().unwrap(), case["host"].as_str().unwrap());

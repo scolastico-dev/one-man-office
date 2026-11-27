@@ -2956,6 +2956,7 @@ dependencies = [
  "android-native-keyring-store",
  "block2",
  "glib",
+ "gtk",
  "jni",
  "keyring",
  "keyring-core",

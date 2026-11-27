@@ -2,6 +2,8 @@
 mod android_auth;
 #[cfg(target_os = "android")]
 mod android_notifications;
+#[cfg(not(target_os = "android"))]
+mod browser;
 mod credentials;
 mod links;
 pub use credentials::RelaySecrets;
@@ -332,7 +334,7 @@ fn open_connection(
     s.recovery = None;
     drop(s);
     #[cfg(not(target_os = "android"))]
-    if let Some(setup) = app.get_webview_window("setup") {
+    if let Some(setup) = crate::windows::get(&app, "setup") {
         let _ = setup.hide();
     }
     snapshot(&state, app)
@@ -772,7 +774,7 @@ pub fn run() {
                         let Ok(url) = c.client.config.destination(&path) else {
                             return;
                         };
-                        if let Some(window) = handle.get_webview_window(&c.board_label) {
+                        if let Some(window) = crate::windows::get(&handle, &c.board_label) {
                             let _ = window.navigate(url);
                             let _ = window.show();
                             let _ = window.set_focus();

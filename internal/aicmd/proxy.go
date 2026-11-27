@@ -13,14 +13,15 @@ import (
 )
 
 type proxyAddIn struct {
-	Ticket      *int   `json:"ticket,omitempty" flag:"ticket" help:"ticket number (default: your own ticket; global for the user)" jsonschema:"the ticket number; omit for your own ticket, or a global forward as the user"`
-	Port        int    `json:"port" flag:"port" required:"true" help:"target port (1-65535)" jsonschema:"the target port, 1 to 65535"`
-	Name        string `json:"name" flag:"name" required:"true" help:"display name of the web UI" jsonschema:"the display name of the web UI"`
-	Host        string `json:"host,omitempty" flag:"host" default:"127.0.0.1" help:"target host name or IP address, including IPv6" jsonschema:"target host name or IP address, including IPv6; default 127.0.0.1"`
-	Scheme      string `json:"scheme,omitempty" flag:"scheme" default:"http" help:"target scheme: http or https" jsonschema:"target scheme, http or https; default http"`
-	StartPath   string `json:"start_path,omitempty" flag:"start-path" default:"/" help:"start path within the forward, optionally with a query" jsonschema:"start path within the forward, optionally with a query; default /"`
-	StripPrefix bool   `json:"strip_prefix,omitempty" flag:"strip-prefix" help:"strip the proxy prefix for apps using relative addresses" jsonschema:"strip the proxy prefix for apps using relative addresses; default false"`
-	VerifyTLS   bool   `json:"verify_tls,omitempty" flag:"verify-tls" help:"verify an HTTPS target's certificate (default: accept self-signed)" jsonschema:"verify an HTTPS target's certificate; default false accepts self-signed certificates"`
+	HideBrowserControls bool   `json:"hide_browser_controls,omitempty" flag:"hide-browser-controls" help:"hide browser controls in native UI windows" jsonschema:"hide browser controls in native UI windows; default false"`
+	Ticket              *int   `json:"ticket,omitempty" flag:"ticket" help:"ticket number (default: your own ticket; global for the user)" jsonschema:"the ticket number; omit for your own ticket, or a global forward as the user"`
+	Port                int    `json:"port" flag:"port" required:"true" help:"target port (1-65535)" jsonschema:"the target port, 1 to 65535"`
+	Name                string `json:"name" flag:"name" required:"true" help:"display name of the web UI" jsonschema:"the display name of the web UI"`
+	Host                string `json:"host,omitempty" flag:"host" default:"127.0.0.1" help:"target host name or IP address, including IPv6" jsonschema:"target host name or IP address, including IPv6; default 127.0.0.1"`
+	Scheme              string `json:"scheme,omitempty" flag:"scheme" default:"http" help:"target scheme: http or https" jsonschema:"target scheme, http or https; default http"`
+	StartPath           string `json:"start_path,omitempty" flag:"start-path" default:"/" help:"start path within the forward, optionally with a query" jsonschema:"start path within the forward, optionally with a query; default /"`
+	StripPrefix         bool   `json:"strip_prefix,omitempty" flag:"strip-prefix" help:"strip the proxy prefix for apps using relative addresses" jsonschema:"strip the proxy prefix for apps using relative addresses; default false"`
+	VerifyTLS           bool   `json:"verify_tls,omitempty" flag:"verify-tls" help:"verify an HTTPS target's certificate (default: accept self-signed)" jsonschema:"verify an HTTPS target's certificate; default false accepts self-signed certificates"`
 }
 
 type proxyListIn struct {
@@ -94,7 +95,7 @@ func proxyAdd(ctx context.Context, c *apiclient.Client, in proxyAddIn) (Result, 
 	if err != nil {
 		return Result{}, err
 	}
-	f, err := c.CreateProxyForward(ctx, api.CreateProxyForward{Ticket: ticket, Host: in.Host, Port: in.Port, Scheme: in.Scheme, Name: in.Name, StartPath: in.StartPath, StripPrefix: in.StripPrefix, VerifyTLS: in.VerifyTLS})
+	f, err := c.CreateProxyForward(ctx, api.CreateProxyForward{Ticket: ticket, Host: in.Host, Port: in.Port, Scheme: in.Scheme, Name: in.Name, StartPath: in.StartPath, StripPrefix: in.StripPrefix, VerifyTLS: in.VerifyTLS, HideBrowserControls: in.HideBrowserControls})
 	if err != nil {
 		return Result{}, err
 	}

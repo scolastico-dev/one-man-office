@@ -32,6 +32,7 @@ PAGE = b'<!doctype html><title>Forward native fixture</title><textarea aria-labe
 SCRIPT = b"""
 const report = value => fetch('/evidence', {method:'POST',body:JSON.stringify({...value,path:location.pathname,origin:location.origin})});
 report({loaded:true,token:localStorage.getItem('omo.token'),native:typeof __OMO_NATIVE_UI__,wrapped:typeof window.__TAURI__,ipc:typeof window.__TAURI_INTERNALS__?.ipc});
+window.addEventListener('pageshow',()=>report({pageShown:true}));
 // Main-window raw IPC checks the native ACL. Related WebKit child IPC replies
 // are not delivered; the compiled native ACL test covers every child label and origin.
 if (location.pathname !== '/child') Promise.all(['get_setup','preview_forward','expose_forward','stop_forward'].map(command=>Promise.resolve().then(()=>window.__TAURI_INTERNALS__.invoke(command,{id:'ignored',port:'1234'})).then(()=>({granted:true}),error=>({error:String(error)})))).then(denied=>report({denied}));
@@ -118,6 +119,7 @@ class Upstream(http.server.BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--fixture", required=True)
+    parser.add_argument("--hide-browser-controls", action="store_true")
     parser.add_argument("--app", default=str(ROOT / "ui/target/debug/omo-ui"))
     parser.add_argument(
         "--host", help="Extracted native dependencies, used through a read-only overlay"
@@ -135,6 +137,7 @@ def main():
     stop_url = None
     bus = None
     temp = Path(tempfile.mkdtemp(prefix="forward-native-", dir=ROOT / "bin"))
+    runtime_parent = Path(tempfile.gettempdir()).resolve()
     runtime = Path(tempfile.mkdtemp(prefix="omo-ui-runtime-"))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
     server_thread = threading.Thread(target=server.serve_forever)
@@ -328,6 +331,7 @@ def main():
                 "port": server.server_port,
                 "name": "Native preview probe",
                 "start_path": "/start?q=1",
+                **({"hide_browser_controls": True} if args.hide_browser_controls else {}),
             },
         )
         config = Path(env["XDG_CONFIG_HOME"]) / "dev.scolastico.omo.ui"
@@ -498,6 +502,57 @@ def main():
             "search", "--sync", "--name", "Forward native fixture"
         ).splitlines()[0]
         x("windowfocus", "--sync", preview)
+        if args.hide_browser_controls:
+            assert not any(n.get_name() == "Address" and n.get_state_set().contains(Atspi.StateType.SHOWING) for n in tree(Atspi.get_desktop(0)))
+            print("Hidden browser controls checked.", flush=True)
+        else:
+            # Browser controls own a separate native view; navigate real documents and
+            # wait for each new load, including reload and both history directions.
+            def fresh_load(path):
+                observed = []
+                while True:
+                    try:
+                        item = EVENTS.get(timeout=60)
+                    except queue.Empty:
+                        raise AssertionError(f"Missing fresh load at {path}; observed {observed}")
+                    observed.append((item.get("path"), list(item)))
+                    if item.get("pageShown") and item.get("path") == path:
+                        return item
+
+            def in_preview(node):
+                while node is not None:
+                    if node.get_role() == Atspi.Role.FRAME:
+                        return loaded["origin"] in node.get_name()
+                    node = node.get_parent()
+                return False
+
+            def browser_button(name):
+                return find(lambda n: n.get_name() == name and n.get_role() == Atspi.Role.PUSH_BUTTON and in_preview(n))
+
+            address = find(lambda n: n.get_name() == "Address" and n.get_role() == Atspi.Role.ENTRY and in_preview(n))
+            destination = loaded["origin"] + "/navigation?q=%2F#part"
+            bounds = address.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
+            app_input = find(lambda n: n.get_name() == "App input" and n.get_role() == Atspi.Role.ENTRY and in_preview(n))
+            app_bounds = app_input.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
+            assert bounds.y + bounds.height <= app_bounds.y, "Browser controls overlap app content"
+            x("mousemove", "--sync", str(bounds.x + bounds.width // 2), str(bounds.y + bounds.height // 2))
+            x("click", "1")
+            x("key", "ctrl+a")
+            x("type", "--clearmodifiers", destination)
+            find(lambda n: n.get_name() == "Address" and Atspi.Text.get_text(n.get_text_iface(), 0, -1) == destination)
+            browser_button("Go").get_action_iface().do_action(0)
+            fresh_load("/navigation")
+            browser_button("Back").get_action_iface().do_action(0)
+            fresh_load("/start")
+            browser_button("Forward").get_action_iface().do_action(0)
+            fresh_load("/navigation")
+            browser_button("Reload").get_action_iface().do_action(0)
+            fresh_load("/navigation")
+            # Restore the initial path for the existing input and popup checks.
+            browser_button("Back").get_action_iface().do_action(0)
+            fresh_load("/start")
+            print("Browser address, history and reload checked.", flush=True)
+        find(lambda n: n.get_name() == "App input" and n.get_role() == Atspi.Role.ENTRY).get_component_iface().grab_focus()
         x("key", "ctrl+shift+p")
         event("shortcut", True)
         print("Checking shortcuts and clipboard.", flush=True)
@@ -518,6 +573,8 @@ def main():
         child_loaded = event("loaded", True, "/child")
         print("Child bridge:", child_loaded, flush=True)
         event("socket", "hello", "/child")
+        if args.hide_browser_controls:
+            assert not any(n.get_name() == "Address" and n.get_state_set().contains(Atspi.StateType.SHOWING) for n in tree(Atspi.get_desktop(0)))
         assert (
             child_loaded["token"] is None
             and child_loaded["wrapped"] == "undefined"
@@ -748,6 +805,8 @@ def main():
         server.shutdown()
         server.server_close()
         server_thread.join()
+        assert temp.is_absolute() and temp.parent == ROOT / "bin" and temp != ROOT / "bin"
+        assert runtime.is_absolute() and runtime.parent == runtime_parent and runtime != runtime_parent
         shutil.rmtree(temp)
         shutil.rmtree(runtime)
 

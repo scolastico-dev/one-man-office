@@ -13,6 +13,7 @@ fn host_titles_cannot_impersonate_native_connection_or_hide_the_host_prefix() {
 fn only_bundled_top_level_documents_get_setup_authority() {
     for url in [
         "tauri://localhost/",
+        "tauri://localhost",
         "http://tauri.localhost/",
         "https://tauri.localhost/",
     ] {
@@ -29,4 +30,66 @@ fn only_bundled_top_level_documents_get_setup_authority() {
     ] {
         assert!(!trusted_setup_document(&url.parse().unwrap()), "{url}");
     }
+}
+
+#[test]
+fn browser_controls_show_for_apps_but_not_board_or_explicitly_hidden_pages() {
+    use omo_ui_core::browser_controls_visible;
+    for (address, hidden, expected) in [
+        ("https://board.example/", false, false),
+        ("https://board.example/terminal/x", false, false),
+        ("https://board.example/proxy/app/", false, true),
+        ("https://app.board.example/", false, true),
+        ("https://docs.example/page", false, true),
+        ("https://docs.example/page", true, false),
+        ("http://debug.omo/", false, true),
+        ("http://debug.omo/", true, false),
+        ("about:blank", false, false),
+        (
+            "https://board.example/_omo/proxy/bootstrap#grant",
+            false,
+            false,
+        ),
+    ] {
+        assert_eq!(
+            browser_controls_visible(
+                &address.parse().unwrap(),
+                Some("https://board.example"),
+                hidden
+            ),
+            expected,
+            "{address}"
+        );
+    }
+}
+
+#[test]
+fn native_open_decodes_destination_and_only_accepts_explicit_boolean_options() {
+    use omo_ui_core::browser_open_request;
+    let parsed = browser_open_request(&"omo-ui:open?url=https%3A%2F%2Fapp.example%2Fa%253Fb%3Fq%3D%252F%23L2&hide_browser_controls=true".parse().unwrap()).unwrap();
+    assert_eq!(parsed.0.as_str(), "https://app.example/a%3Fb?q=%2F#L2");
+    assert!(parsed.1);
+    for invalid in [
+        "omo-ui:open?url=javascript%3Aalert(1)",
+        "omo-ui:open?url=file%3A%2F%2F%2Fetc%2Fpasswd",
+        "omo-ui:open?url=https%3A%2F%2Fuser%3Apass%40host%2F",
+        "omo-ui:open?url=https%3A%2F%2Fhost%2F&hide_browser_controls=yes",
+        "omo-ui:open?url=https%3A%2F%2Fhost%2F&url=https%3A%2F%2Fother%2F",
+        "omo-ui:open?url=https%3A%2F%2Fhost%2F&unknown=true",
+        "omo-ui:open#fragment",
+    ] {
+        assert!(
+            browser_open_request(&invalid.parse().unwrap()).is_none(),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn saved_board_origin_with_trailing_slash_keeps_board_chrome_hidden() {
+    assert!(!omo_ui_core::browser_controls_visible(
+        &"https://board.example/".parse().unwrap(),
+        Some("https://board.example/"),
+        false
+    ));
 }

@@ -14,7 +14,7 @@
   } else {
     try { window.localStorage.removeItem('omo.token'); } catch { /* no stored token */ }
   }
-  Object.defineProperty(window, '__OMO_NATIVE_UI__', { value: Object.freeze({ notifications: config.native, closeWindow: config.closeWindow === true }), configurable: true });
+  Object.defineProperty(window, '__OMO_NATIVE_UI__', { value: Object.freeze({ notifications: config.native, closeWindow: config.closeWindow === true, browserControls: true }), configurable: true });
   if (config.native) {
     // Also covers a server board built before it knew the native-ui marker.
     Object.defineProperty(window, 'Notification', { value: undefined, configurable: true });
