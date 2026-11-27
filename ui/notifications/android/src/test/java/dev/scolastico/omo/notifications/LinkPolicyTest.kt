@@ -7,8 +7,8 @@ class LinkPolicyTest {
     private fun policy(vararg hosts:String)=LinkPolicy("http://127.0.0.1:8090/",hosts.toList())
     @Test fun omo_pages_open_inside_and_foreign_hosts_do_not() {
         val p=policy()
-        listOf("http://127.0.0.1:8090/","http://127.0.0.1:8090/proxy/a/","http://127.0.0.1:9/","about:blank").forEach {assertTrue(it,p.opensInside(it))}
-        listOf("https://example.com/","http://127.0.0.2:8090/","http://127.0.0.1.evil.example/","https://github.com/x","http://[::1]:8090/","https://good.example\\@127.0.0.1/").forEach {assertFalse(it,p.opensInside(it))}
+        listOf("http://127.0.0.1:8090/","http://127.0.0.1:8090/proxy/a/","about:blank").forEach {assertTrue(it,p.opensInside(it))}
+        listOf("https://example.com/","http://127.0.0.2:8090/","http://127.0.0.1:9999/","http://127.0.0.1:5173/","http://127.0.0.1/","http://127.0.0.1.evil.example/","https://github.com/x","http://[::1]:8090/","https://good.example\\@127.0.0.1/").forEach {assertFalse(it,p.opensInside(it))}
     }
     @Test fun only_web_addresses_open_inside_even_with_a_catch_all_entry() {
         val p=policy("*")
@@ -28,6 +28,20 @@ class LinkPolicyTest {
         assertTrue(board.opensInside("https://wiki.local/"))
         assertFalse(board.opensInside("https://corp.example/"))
         assertFalse(board.opensInside("https://docs.example.com.evil.net/"))
+    }
+    @Test fun the_board_host_matches_only_on_the_boards_port_also_for_subdomains() {
+        val local=LinkPolicy("http://localhost:8090/",emptyList())
+        assertTrue(local.opensInside("http://localhost:8090/proxy/a/"))
+        assertFalse(local.opensInside("http://localhost:5173/"))
+        assertFalse(local.opensInside("http://localhost/"))
+        assertTrue(local.opensInside("http://a.localhost:8090/"))
+        assertFalse(local.opensInside("http://a.localhost:5173/"))
+        val public=LinkPolicy("https://omo.example.com/",emptyList())
+        assertTrue(public.opensInside("https://omo.example.com:443/x"))
+        assertTrue(public.opensInside("https://abc.omo.example.com/"))
+        assertFalse(public.opensInside("https://omo.example.com:8443/"))
+        assertFalse(public.opensInside("http://omo.example.com/"))
+        assertTrue(LinkPolicy("http://127.0.0.1:8090/",listOf("localhost")).opensInside("http://localhost:5173/"))
     }
     @Test fun outside_targets_are_web_addresses_without_credentials() {
         assertEquals("https://example.com/a?b#c",LinkPolicy.outsideTarget("https://example.com/a?b#c"))

@@ -9,13 +9,15 @@ import java.net.URI
  */
 class LinkPolicy(boardOrigin:String,private val hosts:List<String>) {
     private val boardHost=hostOf(boardOrigin) ?: ""
+    private val boardPort=portOf(boardOrigin)
     fun opensInside(url:String):Boolean {
         if(url=="about:blank") return true
         val uri=parse(url) ?: return false
         if(uri.scheme?.lowercase() !in listOf("http","https")) return false
         val host=hostOf(url) ?: return false
         if(host.isEmpty() || host==SETUP_HOST) return false
-        if(boardHost.isNotEmpty() && (host==boardHost || (!isAddress(host) && host.endsWith(".$boardHost")))) return true
+        // Another port of the board's host is another service (an agent's dev server, say).
+        if(boardHost.isNotEmpty() && portOf(url)==boardPort && (host==boardHost || (!isAddress(host) && host.endsWith(".$boardHost")))) return true
         return !isAddress(host) && hosts.any {glob(it,host)}
     }
     companion object {
@@ -25,6 +27,10 @@ class LinkPolicy(boardOrigin:String,private val hosts:List<String>) {
         private fun hostOf(url:String):String? {
             val host=parse(url)?.host ?: return null
             return host.trimEnd('.').lowercase()
+        }
+        private fun portOf(url:String):Int {
+            val uri=parse(url) ?: return -1
+            return if(uri.port!=-1) uri.port else if(uri.scheme?.lowercase()=="https") 443 else 80
         }
         private fun isAddress(host:String) = host.startsWith("[") || host.contains(':') || host.all {it.isDigit() || it=='.'}
         /** A web address without credentials: the only kind handed to the browser. */

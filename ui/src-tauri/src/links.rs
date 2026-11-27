@@ -13,12 +13,20 @@ pub fn hosts(app: &AppHandle) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The one gate of every board window navigation and new-window request: true when the
-/// ui shows the address itself, otherwise the address goes to the normal browser (when
-/// it is a web address) and the ui window stays where it is.
+/// Gate of every navigation of a board window. It only refuses: the callback cannot tell a
+/// top-level load from a frame's (an embedded third-party frame must not start the browser),
+/// so the browser is opened only for a window request (`new_window_allowed`) or by a
+/// click in the top document (`outside-links.js`, which turns it into a window request).
 #[cfg(not(target_os = "android"))]
-pub fn gate(app: &AppHandle, board_origin: &str, url: &Url) -> bool {
-    if LinkPolicy::new(board_origin, &hosts(app)).opens_inside(url) {
+pub fn navigation_allowed(app: &AppHandle, board_origin: &str, url: &Url) -> bool {
+    LinkPolicy::new(board_origin, &hosts(app)).opens_inside(url)
+}
+
+/// Gate of every new-window request: true when the ui may show the address in a window of
+/// its own, otherwise a web address goes to the normal browser and no window is made.
+#[cfg(not(target_os = "android"))]
+pub fn new_window_allowed(app: &AppHandle, board_origin: &str, url: &Url) -> bool {
+    if navigation_allowed(app, board_origin, url) {
         return true;
     }
     open_outside(url);

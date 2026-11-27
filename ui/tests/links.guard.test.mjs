@@ -37,7 +37,7 @@ test('every new-window handler sends a foreign address to the browser or refuses
     const handlers = source.split('.on_new_window(').slice(1);
     for (const handler of handlers) {
       const body = handler.slice(0, handler.indexOf('NewWindowResponse::Deny'));
-      assert.match(handler.slice(0, 1200), /links::(gate|open_outside)/, `${name}: on_new_window must use the link policy`);
+      assert.match(handler.slice(0, 1200), /links::(new_window_allowed|open_outside)/, `${name}: on_new_window must use the link policy`);
       assert.ok(body.length > 0, `${name}: on_new_window must be able to deny`);
     }
   }
@@ -46,6 +46,24 @@ test('no navigation handler accepts a web address only because of its scheme', (
   for (const [name, source] of rust) {
     assert.doesNotMatch(source, /matches!\(\s*url\.scheme\(\)\s*,\s*"http"\s*\|\s*"https"\s*\)\s*\|\|/, `${name}: http(s) alone must not open inside`);
   }
+});
+test('a navigation callback never starts the browser: it cannot tell a frame from the top document', () => {
+  let handlers = 0;
+  for (const [name, source] of rust) {
+    for (const part of source.split('.on_navigation(').slice(1)) {
+      handlers++;
+      const end = [...part.matchAll(/\n\s*\.on_|\n\s*\.build\(|\);\n/g)][0]?.index ?? part.length;
+      const body = part.slice(0, end);
+      assert.ok(body.length > 20, `${name}: on_navigation body not found`);
+      assert.doesNotMatch(body, /open_outside|new_window_allowed|launch|Command::new/, `${name}: on_navigation must only refuse, never open the browser`);
+    }
+  }
+  assert.ok(handlers >= 3, 'the board, preview and setup navigation handlers must be found');
+});
+test('windows that show host content carry the click handler that turns a foreign link into a window request', () => {
+  const windows = read('../src-tauri/src/windows.rs');
+  assert.equal(count(windows, 'include_str!("outside-links.js")'), 2, 'board and preview windows');
+  assert.doesNotMatch(read('../src-tauri/src/mobile-navigation.js'), /outside-links/);
 });
 test('the browser opener hands over only what outside_target allows', () => {
   const links = read('../src-tauri/src/links.rs');

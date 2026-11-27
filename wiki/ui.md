@@ -172,12 +172,12 @@ switch to the trusted view. The host WebView has no Tauri JavaScript command
 interface, and visiting a local-looking URL there never grants setup authority.
 ## Links that are not omo's
 
-The ui shows only omo's own pages itself. A link to anything else opens in the computer's normal browser, on every way a page can be reached: a click, a link that asks for a new window or tab, a redirect, and a page opened by script (`window.open`). This holds for the board window and the windows it opens, for the app preview windows, for the Connection screen and, on Android, for the board view.
+The ui shows only omo's own pages itself. A link to anything else opens in the computer's normal browser, on every way a page can be reached: a click, a link that asks for a new window or tab, and a page opened by script (`window.open`). A click in the top document on a link to another origin is turned into such a window request (`outside-links.js`). Navigation callbacks cannot tell a frame's load from the top document's, so they only refuse: a redirect or a script that moves a window to a host that is not omo's and not on your list stays where it was (a third-party frame in a page never starts the browser); add the host to open it. On Android the board view tells main-frame loads apart and opens the browser for them. This holds for the board window and the windows it opens, for the app preview windows, for the Connection screen and, on Android, for the board view.
 
 What the ui shows itself:
 
-- the board's own host (any port) and the hosts below it, which is where app forwards with their own addresses live;
-- the hosts you add in the Connection screen, section **Links**. An entry is a host name; `*` matches any characters, so `*.example.com` covers `docs.example.com` and `a.b.example.com` but not `example.com`, and `wiki.*` covers `wiki.local`. Entries take no scheme, port or path, and a lone `*` is refused. The list is saved for the app (`link-hosts.json` in its configuration folder) and applies to open board windows at once.
+- the board's own host and the hosts below it, on the board's own port, which is where omo and its app forwards live (another port of the same host, such as an agent's dev server, is not omo's);
+- the hosts you add in the Connection screen, section **Links**. An entry is a host name and matches on any port; `*` matches any characters, so `*.example.com` covers `docs.example.com` and `a.b.example.com` but not `example.com`, and `wiki.*` covers `wiki.local`. Entries take no scheme, port or path, and a lone `*` is refused. The list is saved for the app (`link-hosts.json` in its configuration folder) and applies to open board windows at once.
 
 Only `http` and `https` addresses without a user name or password are ever handed to the browser; other schemes (`file:`, `javascript:`, `data:`, …) are dropped. The bundled Connection host `tauri.localhost` is never shown as a link target.
 

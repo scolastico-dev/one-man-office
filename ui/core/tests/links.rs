@@ -19,7 +19,6 @@ fn omo_own_documents_open_inside() {
         "http://127.0.0.1:8090/157?tab=diff",
         "http://127.0.0.1:8090/proxy/abc/",
         "http://127.0.0.1:8090/_omo/proxy/bootstrap#grant",
-        "http://127.0.0.1:9999/",
         "about:blank",
     ] {
         assert!(p.opens_inside(&url(u)), "{u}");
@@ -32,6 +31,9 @@ fn foreign_hosts_do_not_open_inside() {
     for u in [
         "https://example.com/",
         "http://127.0.0.2:8090/",
+        "http://127.0.0.1:9999/",
+        "http://127.0.0.1:5173/",
+        "http://127.0.0.1/",
         "http://127.0.0.1.evil.example/",
         "https://github.com/scolastico-dev/one-man-office",
         "http://[::1]:8090/",
@@ -61,6 +63,24 @@ fn the_bundled_setup_host_is_never_inside_even_below_the_board_host() {
     assert!(!p.opens_inside(&url("http://tauri.localhost/")));
     assert!(!p.opens_inside(&url("https://tauri.localhost/")));
     assert!(p.opens_inside(&url("http://abc.apps.localhost:8090/")));
+}
+
+#[test]
+fn the_board_host_matches_only_on_the_boards_port_also_for_subdomains() {
+    let local = LinkPolicy::new("http://localhost:8090/", &[]);
+    assert!(local.opens_inside(&url("http://localhost:8090/proxy/a/")));
+    assert!(!local.opens_inside(&url("http://localhost:5173/")));
+    assert!(!local.opens_inside(&url("http://localhost/")));
+    assert!(local.opens_inside(&url("http://a.localhost:8090/")));
+    assert!(!local.opens_inside(&url("http://a.localhost:5173/")));
+    let public = LinkPolicy::new("https://omo.example.com/", &[]);
+    assert!(public.opens_inside(&url("https://omo.example.com:443/x")));
+    assert!(public.opens_inside(&url("https://abc.omo.example.com/")));
+    assert!(!public.opens_inside(&url("https://omo.example.com:8443/")));
+    assert!(!public.opens_inside(&url("http://omo.example.com/")));
+    // An added host is a host entry: it matches on any port.
+    let added = LinkPolicy::new("http://127.0.0.1:8090/", &["localhost".to_string()]);
+    assert!(added.opens_inside(&url("http://localhost:5173/")));
 }
 
 #[test]

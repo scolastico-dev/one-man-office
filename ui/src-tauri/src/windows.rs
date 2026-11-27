@@ -76,21 +76,25 @@ pub fn open_board(
     .zoom_hotkeys_enabled(false)
     .disable_drag_drop_handler()
     .enable_clipboard_access()
-    .initialization_script(bridge(config, secret, native))
+    .initialization_script(format!(
+        "{};{}",
+        bridge(config, secret, native),
+        include_str!("outside-links.js")
+    ))
     .on_navigation(move |url| {
         if url.as_str() == "omo-ui:configure" {
             show_setup(&app_nav);
             return false;
         }
-        crate::links::gate(&app_nav, &nav_origin, url)
+        crate::links::navigation_allowed(&app_nav, &nav_origin, url)
     })
     .on_document_title_changed(|window, title| {
         let _ = window.set_title(&omo_ui_core::host_window_title(&title));
     })
     .on_new_window(move |url, features| {
         // A window that is still empty is a reservation; its later navigation passes the
-        // gate above. Any other address that is not omo's goes to the normal browser.
-        if !crate::links::gate(&app_child, &child_origin, &url) {
+        // navigation gate above. Any other address that is not omo's goes to the normal browser.
+        if !crate::links::new_window_allowed(&app_child, &child_origin, &url) {
             return NewWindowResponse::Deny;
         }
         match open_child(&app_child, &child_config, &child_secret, native, features) {
@@ -220,8 +224,6 @@ pub fn create_setup(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             if omo_ui_core::trusted_setup_document(url) {
                 return true;
             }
-            #[cfg(not(target_os = "android"))]
-            crate::links::open_outside(url);
             false
         });
     #[cfg(not(target_os = "android"))]
@@ -284,14 +286,13 @@ pub fn open_preview(
     .disable_drag_drop_handler()
     .enable_clipboard_access()
     .proxy_url(format!("socks5://{proxy}").parse().expect("loopback proxy"))
-    .initialization_script(include_str!("preview.js"))
+    .initialization_script(concat!(
+        include_str!("preview.js"),
+        "\n",
+        include_str!("outside-links.js")
+    ))
     .on_navigation(move |url| {
-        let inside = url.as_str() == "about:blank"
-            || url.origin().ascii_serialization() == navigation_origin;
-        if !inside {
-            crate::links::open_outside(url);
-        }
-        inside
+        url.as_str() == "about:blank" || url.origin().ascii_serialization() == navigation_origin
     })
     .on_new_window(move |url, features| {
         if url.as_str() != "about:blank" && url.origin().ascii_serialization() != child_origin {

@@ -90,23 +90,26 @@ fn glob(pattern: &str, text: &str) -> bool {
 #[derive(Clone, Debug)]
 pub struct LinkPolicy {
     board_host: String,
+    board_port: Option<u16>,
     hosts: Vec<String>,
 }
 impl LinkPolicy {
     /// `board_origin` is the address of the board the ui is connected to; entries that
     /// do not pass `normalize_hosts` are ignored.
     pub fn new(board_origin: &str, hosts: &[String]) -> Self {
+        let board = Url::parse(board_origin).ok();
         LinkPolicy {
-            board_host: Url::parse(board_origin)
-                .ok()
+            board_host: board
+                .as_ref()
                 .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
                 .unwrap_or_default(),
+            board_port: board.as_ref().and_then(Url::port_or_known_default),
             hosts: normalize_hosts(hosts).unwrap_or_default(),
         }
     }
     /// True when the ui shows this address itself: `about:blank` (a window that is still
-    /// empty), the board's host and the hosts below it (the app forwards), and the
-    /// hosts the user added. Nothing but http and https is ever shown.
+    /// empty), the board's host and the hosts below it (the app forwards) on the board's
+    /// own port, and the hosts the user added. Nothing but http and https is ever shown.
     pub fn opens_inside(&self, url: &Url) -> bool {
         if url.as_str() == "about:blank" {
             return true;
@@ -121,7 +124,9 @@ impl LinkPolicy {
         if host.is_empty() || host == SETUP_HOST {
             return false;
         }
+        // Another port of the board's host is another service (an agent's dev server, say).
         if !self.board_host.is_empty()
+            && url.port_or_known_default() == self.board_port
             && (host == self.board_host
                 || (matches!(url.host(), Some(url::Host::Domain(_)))
                     && host.ends_with(&format!(".{}", self.board_host))))
