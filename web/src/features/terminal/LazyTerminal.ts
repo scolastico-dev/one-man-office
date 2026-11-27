@@ -72,7 +72,9 @@ export function whileBoardShown(inner: Component, name: string) {
           const mine = claim
           return h(TerminalOut, { target, label, fill, place: live.place, onTake: () => viewers.takeOver(mine.key, mine.id) })
         }
-        return h(inner, { ...attrs, ref: el }, slots)
+        // Back by this page's "Bring it back": the window's connection may still hold the terminal, so this view's first connection takes it.
+        const back = target && attrs.popout !== false ? usePopouts().consumeBroughtBack(target) : false
+        return h(inner, { ...attrs, ...(back ? { takeOverWhenHeld: true } : {}), ref: el }, slots)
       }
     },
   })

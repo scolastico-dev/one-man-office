@@ -20,6 +20,7 @@ import { uploadImages } from './terminalUploads'
 import { isAgentSrc, isWritable, setWritable } from './terminalWritable'
 import TerminalDraft from './TerminalDraft.vue'
 import { usePopouts } from './popout'
+import { terminalLocation } from './terminalLocation'
 import { targetOfSrc, windowPathOf, type WindowSizeKind } from './terminalTarget'
 import { createTerminalConnection, type ConnectionState, type TerminalConnection } from './terminalSocket'
 import { readTerminalFont, readTerminalTheme, watchTheme } from './terminalTheme'
@@ -49,8 +50,14 @@ const props = withDefaults(
     windowKind?: WindowSizeKind
     /** Takes the keyboard focus once it is shown. */
     autofocus?: boolean
+    /**
+     * Back from the terminal's own window by the user's click: the first
+     * connection takes control at once if the server says the window's
+     * connection (still closing) holds the terminal. Read when the view is made.
+     */
+    takeOverWhenHeld?: boolean
   }>(),
-  { endedText: 'The process has ended.', readonly: false, fill: false, popout: true, windowKind: undefined, autofocus: false },
+  { endedText: 'The process has ended.', readonly: false, fill: false, popout: true, windowKind: undefined, autofocus: false, takeOverWhenHeld: false },
 )
 
 /**
@@ -63,10 +70,10 @@ const agentTerminal = computed(() => isAgentSrc(props.src))
 const writable = ref(isWritable(props.src))
 const sendingDraft = ref(false)
 const draftBox = ref<InstanceType<typeof TerminalDraft> | null>(null)
-const locked = computed(() => props.readonly || sendingDraft.value || (agentTerminal.value && !writable.value))
+const locked = computed(() => props.readonly || sendingDraft.value || state.value === 'held' || (agentTerminal.value && !writable.value))
 const draftId = computed(() => targetOfSrc(props.src)?.id ?? props.src)
 /** The draft box is for a terminal that takes input and has not ended. */
-const showDraft = computed(() => agentTerminal.value && !props.readonly && state.value !== 'ended')
+const showDraft = computed(() => agentTerminal.value && !props.readonly && state.value !== 'ended' && state.value !== 'held')
 
 function toggleWritable(): void {
   writable.value = !writable.value
@@ -148,7 +155,7 @@ let resizeTimer: ReturnType<typeof setTimeout> | undefined
 let stopTheme: (() => void) | null = null
 let stopPaste: (() => void) | null = null
 let stopPointer: (() => void) | null = null
-let wasLive = false
+let dropped = false
 /** When the user last pressed a key or a pointer in this terminal (ms). */
 let lastInput = Number.NEGATIVE_INFINITY
 
@@ -224,7 +231,7 @@ function clipboardKeyPressed(t: Terminal, ev: KeyboardEvent): boolean | undefine
 
 /** Typed input on its way to the program. */
 function sendInput(data: string): void {
-  if (props.readonly || state.value === 'ended') return
+  if (props.readonly || state.value === 'ended' || state.value === 'held') return
   if (replaying > 0 && fromUser === 0) return
   inputError.value = ''
   connection?.send(data)
@@ -353,6 +360,8 @@ const stateText = (): string => {
       return 'Connecting'
     case 'live':
       return 'Connected'
+    case 'held':
+      return 'Open in another place'
     case 'ended':
       return 'Ended'
     default:
@@ -369,9 +378,12 @@ function onState(next: ConnectionState, wait?: number): void {
   state.value = next
   if (next === 'live') {
     inputError.value = ''
-    if (wasLive) announcer.polite(`${props.label}: connected again.`)
-    wasLive = true
+    if (dropped) announcer.polite(`${props.label}: connected again.`)
+    dropped = false
+  } else if (next === 'held') {
+    announcer.polite(`${props.label}: open in another place. Take over control to use it here.`)
   } else if (next === 'disconnected' && previous !== 'disconnected') {
+    dropped = true
     announcer.assertive(`${props.label}: disconnected.`)
   } else if (next === 'ended') {
     announcer.polite(`${props.label}: ${props.endedText}`)
@@ -583,6 +595,8 @@ function start(el: HTMLElement): void {
   connection = createTerminalConnection({
     path: props.src,
     getToken: () => session.token(),
+    location: terminalLocation(),
+    takeOverIfHeldOnAttach: props.takeOverWhenHeld,
     onData: (data, replay) => {
       if (!replay) {
         t.write(data)
@@ -698,6 +712,10 @@ defineExpose({
       @drop.capture="onDropEnd"
     >
       <div ref="host" class="tv__host" />
+      <div v-if="state === 'held'" class="tv__held" role="group" :aria-label="`${label} is open in another place`" data-terminal-held>
+        <p class="tv__held-text">This terminal is open in another place.</p>
+        <UiButton variant="primary" size="sm" data-terminal-take-over @click="connection?.takeOver()">Take over control</UiButton>
+      </div>
       <div v-if="dropping || note || pendingCopy !== null" class="tv__corner">
         <p v-if="dropping" class="tv__note" data-terminal-note>Drop images to paste their paths</p>
         <p v-else-if="note" class="tv__note" :class="{ 'tv__note--error': note.error }" data-terminal-note>{{ note.text }}</p>
@@ -812,6 +830,26 @@ defineExpose({
 .tv__screen[data-drop] {
   outline: var(--omo-border) dashed var(--omo-accent);
   outline-offset: calc(var(--omo-space) * -1);
+}
+/* A terminal another location holds: its last picture stays behind a veil, with the way to take control. */
+.tv__held {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--omo-space) * 3);
+  padding: calc(var(--omo-space) * 4);
+  background: var(--omo-term-bg);
+  text-align: center;
+}
+.tv__held-text {
+  margin: 0;
+  color: var(--omo-fg);
+  font-size: var(--omo-text-sm);
+  line-height: var(--omo-text-sm-lh);
 }
 /* Notes and the Copy button sit over the top right corner of the screen. */
 .tv__corner {

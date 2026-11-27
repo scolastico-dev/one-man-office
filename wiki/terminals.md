@@ -12,6 +12,7 @@ type into the terminal itself once it is writable.
 - [Copy and paste](#copy-and-paste)
 - [Images](#images)
 - [A terminal in its own window](#a-terminal-in-its-own-window)
+- [One place at a time](#one-place-at-a-time)
 
 ## Your own shells
 
@@ -185,3 +186,19 @@ link to open it in a new tab.
 Within one browser window only one view of a terminal is live, the one opened
 last; another view of it says "This terminal is shown in …" with
 **Show it here**.
+
+## One place at a time
+
+A terminal is live in one place at a time: a browser tab, an omo ui window or
+a terminal's own window each count as a place, on this computer or another.
+Two places would fight over the terminal's size, because each fits it to its
+own box. A place that opens a terminal another place holds does not show it. It
+says "This terminal is open in another place." with **Take over control**. The
+click gives the terminal to that place (it shows the history again and sets the
+size); the place that had it shows the same notice and button, so control can
+be taken back. Typing, pasting and the size of a place that does not hold the
+terminal are ignored.
+
+The setting **Allow a terminal to be open in several places at once**
+(Settings, General, Terminals; `ui.terminal_multiple_locations`, off by
+default) lifts the rule: every place shows the terminal live, as before.

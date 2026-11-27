@@ -129,6 +129,94 @@ describe('terminal socket', () => {
     expect(plain.protocols).toEqual(['omo'])
   })
 
+  test('names the page as its location in the address, next to any query it has', () => {
+    const a = openTerminalSocket('/api/terminals/t1/socket', null, deps(), 'abc123') as unknown as FakeSocket
+    expect(a.url).toBe('wss://omo.test:8090/api/terminals/t1/socket?location=abc123')
+    const b = openTerminalSocket('/x?y=1', null, deps(), 'abc123') as unknown as FakeSocket
+    expect(b.url).toBe('wss://omo.test:8090/x?y=1&location=abc123')
+  })
+
+  test('a held terminal waits; taking over asks the server and the control frame brings the history and the size', () => {
+    const { c, states, seen, sock } = make()
+    const bytes = (t: string) => new TextEncoder().encode(t).buffer
+    c.resize(30, 100)
+    sock().open()
+    sock().message(JSON.stringify({ type: 'held' }))
+    expect(states[states.length - 1]![0]).toBe('held')
+    sock().sent.length = 0
+    c.takeOver()
+    expect(sock().sent).toEqual([JSON.stringify({ type: 'takeover' })])
+    sock().message(JSON.stringify({ type: 'control' }))
+    sock().message(bytes('history'))
+    sock().message(JSON.stringify({ type: 'replay-end' }))
+    sock().message(bytes('live'))
+    expect(states[states.length - 1]![0]).toBe('live')
+    expect(seen).toEqual(['start', 'start', 'history', 'live'])
+    expect(sock().sent).toContain(JSON.stringify({ rows: 30, cols: 100 }))
+    c.dispose()
+  })
+
+  test('with takeOverIfHeldOnAttach a held first frame is answered with a takeover, once; later holds only wait', async () => {
+    const states: string[] = []
+    const c = createTerminalConnection({
+      path: '/api/terminals/t1/socket',
+      getToken: () => TOKEN,
+      takeOverIfHeldOnAttach: true,
+      onData: () => {},
+      onReplayStart: () => {},
+      onState: (s) => states.push(s),
+      onError: () => {},
+      deps: deps(),
+    })
+    const sock = () => FakeSocket.all[FakeSocket.all.length - 1]!
+    sock().open()
+    sock().message(JSON.stringify({ type: 'held' }))
+    expect(sock().sent).toContain(JSON.stringify({ type: 'takeover' }))
+    expect(states).not.toContain('held')
+    sock().message(JSON.stringify({ type: 'control' }))
+    sock().message(JSON.stringify({ type: 'replay-end' }))
+    // Another location takes it later: nothing is taken back by itself.
+    sock().sent.length = 0
+    sock().message(JSON.stringify({ type: 'held' }))
+    expect(sock().sent).toEqual([])
+    expect(states[states.length - 1]).toBe('held')
+    // A new connection is not armed any more.
+    sock().drop()
+    await vi.advanceTimersByTimeAsync(1000)
+    sock().open()
+    sock().message(JSON.stringify({ type: 'held' }))
+    expect(sock().sent).toEqual([])
+    c.dispose()
+  })
+
+  test('a held frame after a replay began is never taken over by itself', () => {
+    const c = createTerminalConnection({
+      path: '/x',
+      getToken: () => TOKEN,
+      takeOverIfHeldOnAttach: true,
+      onData: () => {},
+      onReplayStart: () => {},
+      onState: () => {},
+      onError: () => {},
+      deps: deps(),
+    })
+    const s = FakeSocket.all[FakeSocket.all.length - 1]!
+    s.open()
+    s.message(JSON.stringify({ type: 'replay-end' }))
+    s.message(JSON.stringify({ type: 'held' }))
+    expect(s.sent).toEqual([])
+    c.dispose()
+  })
+
+  test('control moving to another location puts a live connection on hold', () => {
+    const { c, states, sock } = make()
+    sock().open()
+    sock().message(JSON.stringify({ type: 'replay-end' }))
+    sock().message(JSON.stringify({ type: 'held' }))
+    expect(states.map(([s]) => s)).toEqual(['connecting', 'live', 'held'])
+    c.dispose()
+  })
+
   test('output is delivered; input-ack paces input; resize sends rows and cols', () => {
     const { c, sock, data } = make()
     const s = sock()

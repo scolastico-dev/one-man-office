@@ -17,6 +17,7 @@ import (
 	"github.com/scolastico-dev/one-man-office/internal/engine"
 	"github.com/scolastico-dev/one-man-office/internal/gitops"
 	"github.com/scolastico-dev/one-man-office/internal/userterm"
+	"github.com/scolastico-dev/one-man-office/internal/webterm"
 )
 
 // shellCloseGrace bounds how long Close waits for the user's shells to be
@@ -375,7 +376,7 @@ func (s *Server) terminalSocket(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, api.Errorf(api.CodeNotFound, "no such terminal"))
 		return
 	}
-	term.ServeWebSocket(r.Context(), w, r, s.terminals)
+	term.ServeWebSocket(r.Context(), w, r, s.terminals, webterm.WithLocationRule(s.terminalMultipleLocations))
 }
 
 // closeTerminal ends a shell if it runs, releases what it held and forgets
@@ -393,4 +394,10 @@ func (s *Server) closeTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// terminalMultipleLocations is the general setting that lifts the rule of one
+// location per terminal.
+func (s *Server) terminalMultipleLocations() bool {
+	return s.settings.General().UI.TerminalMultipleLocations
 }

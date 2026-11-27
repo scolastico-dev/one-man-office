@@ -65,6 +65,11 @@ export interface Popouts {
   show(t: TerminalTarget): void
   /** Closes the terminal's window; the terminal shows in place again at once. */
   bringBack(t: TerminalTarget): void
+  /**
+   * Whether this page just brought the terminal back by the user's click, and
+   * not yet shown it again: true once, for the view that comes back first.
+   */
+  consumeBroughtBack(t: TerminalTarget): boolean
   /** Forgets that the browser blocked the window. */
   dismissBlocked(t: TerminalTarget): void
   dispose(): void
@@ -156,6 +161,7 @@ export function createPopouts(deps: PopoutDeps): Popouts {
   const entries = new Map<string, Entry>()
   const states = shallowRef<ReadonlyMap<string, PopoutState>>(new Map())
   let poll: unknown = null
+  const broughtBack = new Set<string>()
 
   function entry(key: string): Entry {
     let e = entries.get(key)
@@ -294,8 +300,10 @@ export function createPopouts(deps: PopoutDeps): Popouts {
       return 'opened'
     },
     show,
+    consumeBroughtBack: (t) => broughtBack.delete(keyOf(t)),
     bringBack(t) {
       const key = keyOf(t)
+      broughtBack.add(key)
       deps.channel?.postMessage({ type: 'close', key })
       const e = entries.get(key)
       if (e) {
@@ -311,6 +319,8 @@ export function createPopouts(deps: PopoutDeps): Popouts {
         e.blocked = false
       }
       publish()
+      // The views that come back render in the flush `publish` queued, which runs before this: a flag left over would arm a much later view.
+      void Promise.resolve().then(() => broughtBack.delete(key))
     },
     dismissBlocked(t) {
       const e = entries.get(keyOf(t))

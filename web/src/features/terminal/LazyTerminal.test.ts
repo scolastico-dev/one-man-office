@@ -13,8 +13,8 @@ afterEach(() => {
 })
 
 const Fake = defineComponent({
-  props: { src: { type: String, required: true }, label: { type: String, required: true } },
-  setup: (p) => () => h('p', { 'data-fake-terminal': p.src }, p.label),
+  props: { src: { type: String, required: true }, label: { type: String, required: true }, takeOverWhenHeld: { type: Boolean, default: false } },
+  setup: (p) => () => h('p', { 'data-fake-terminal': p.src, 'data-take-over': p.takeOverWhenHeld ? '' : undefined }, p.label),
 })
 const Wrapped = whileBoardShown(Fake, 'Wrapped')
 
@@ -67,6 +67,9 @@ test('while the terminal is open in its own window a placeholder stands in its p
   expect(win.close).toHaveBeenCalled()
   expect(w.find('[data-terminal-out]').exists()).toBe(false)
   expect(w.findAll('[data-fake-terminal]')).toHaveLength(2)
+  // The window's own connection may still hold the terminal on the server: the view that comes back takes control itself; the other one never left.
+  const back = w.findAll('[data-fake-terminal]')
+  expect(back.map((x) => x.attributes('data-take-over') !== undefined)).toEqual([true, false])
   w.unmount()
 })
 

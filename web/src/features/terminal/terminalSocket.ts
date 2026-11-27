@@ -1,6 +1,7 @@
 import { DISCONNECTED_TEXT, TerminalInput } from './terminalInput'
 
-export type ConnectionState = 'connecting' | 'live' | 'disconnected' | 'ended'
+/** `held`: connected, but another location holds the terminal; nothing is shown or sent until it is taken over. */
+export type ConnectionState = 'connecting' | 'live' | 'held' | 'disconnected' | 'ended'
 
 export interface SocketDeps {
   WebSocket?: typeof WebSocket
@@ -11,12 +12,14 @@ export interface SocketDeps {
 /**
  * Opens the websocket at `path` on the page's own host. The login token
  * travels only as the subprotocol `omo-token.<token>` next to `omo`; the
- * address never carries it.
+ * address never carries it. `location` names the page for the server's rule
+ * of one location per terminal.
  */
-export function openTerminalSocket(path: string, token: string | null, deps: SocketDeps = {}): WebSocket {
+export function openTerminalSocket(path: string, token: string | null, deps: SocketDeps = {}, location?: string): WebSocket {
   const loc = deps.location ?? window.location
   const Socket = deps.WebSocket ?? WebSocket
-  const url = `${loc.protocol === 'https:' ? 'wss:' : 'ws:'}//${loc.host}${path}`
+  const query = location ? `${path.includes('?') ? '&' : '?'}location=${encodeURIComponent(location)}` : ''
+  const url = `${loc.protocol === 'https:' ? 'wss:' : 'ws:'}//${loc.host}${path}${query}`
   const protocols = token ? ['omo', `omo-token.${token}`] : ['omo']
   const socket = new Socket(url, protocols)
   socket.binaryType = 'arraybuffer'
@@ -27,6 +30,14 @@ export interface ConnectionOptions {
   path: string
   /** The login token to offer, read again on every connection. */
   getToken(): string | null
+  /** This page's location (`terminalLocation()`); the server lets one location hold a terminal at a time. Omitted: not restricted. */
+  location?: string
+  /**
+   * The first connection takes control at once when the very first frame says
+   * another location holds the terminal (nothing was live here yet). Never for a
+   * later connection, and never once a replay began.
+   */
+  takeOverIfHeldOnAttach?: boolean
   /**
    * Output of the terminal. `replay` is true for the history the server
    * replays on every new connection, up to its end-of-replay frame.
@@ -60,6 +71,8 @@ export interface TerminalConnection {
   sendMessage(parts: string[]): Promise<void>
   /** Tells the process the new size; remembered and sent again on every new connection. */
   resize(rows: number, cols: number): void
+  /** Asks the server for control of a terminal another location holds (state `held`). */
+  takeOver(): void
   /** Connects again right now while `disconnected`, with the back-off from its start. */
   reconnect(): void
   /** Closes the socket and stops every timer. */
@@ -88,6 +101,7 @@ export function createTerminalConnection(o: ConnectionOptions): TerminalConnecti
   let disposed = false
   let finished = false
   let nextMessage = 1
+  let armed = o.takeOverIfHeldOnAttach === true
   const messages = new Map<number, { resolve(): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> }>()
 
   function settleMessages(reason: string): void {
@@ -108,9 +122,12 @@ export function createTerminalConnection(o: ConnectionOptions): TerminalConnecti
     state('connecting')
     let opened = false
     let replaying = true
+    // Only the first connection may take over by itself, and only on its first frame.
+    let firstFrame = armed
+    armed = false
     let s: WebSocket
     try {
-      s = openTerminalSocket(o.path, o.getToken(), o.deps)
+      s = openTerminalSocket(o.path, o.getToken(), o.deps, o.location)
     } catch {
       // The reason is left out on purpose: it may quote what was offered.
       failures = delays.length
@@ -131,11 +148,25 @@ export function createTerminalConnection(o: ConnectionOptions): TerminalConnecti
     }
     s.onmessage = (ev: MessageEvent) => {
       if (disposed || socket !== s) return
+      const wasFirst = firstFrame
+      firstFrame = false
       if (typeof ev.data === 'string') {
         try {
           const type = (JSON.parse(ev.data) as { type?: unknown }).type
+          if (type === 'held' && wasFirst) {
+            s.send(JSON.stringify({ type: 'takeover' }))
+            return
+          }
           if (type === 'input-ack') mine.acknowledge()
           else if (type === 'replay-end') replaying = false
+          else if (type === 'held') state('held')
+          else if (type === 'control') {
+            // Control came here: the history follows, and the size set while held was ignored.
+            replaying = true
+            o.onReplayStart()
+            state('live')
+            if (size) sendSize(s, size)
+          }
           else if (type === 'message-ack') {
             const ack = JSON.parse(ev.data) as { id?: unknown; error?: unknown }
             const m = typeof ack.id === 'number' ? messages.get(ack.id) : undefined
@@ -238,6 +269,10 @@ export function createTerminalConnection(o: ConnectionOptions): TerminalConnecti
     resize(rows, cols) {
       size = { rows, cols }
       if (socket) sendSize(socket, size)
+    },
+    takeOver() {
+      if (disposed || finished || !socket || socket.readyState !== 1) return
+      socket.send(JSON.stringify({ type: 'takeover' }))
     },
     reconnect() {
       if (disposed || finished || socket) return
