@@ -58,6 +58,8 @@ export function whileBoardShown(inner: Component, name: string) {
         claim = null
       })
 
+      // True once this view stood in for a terminal's own window: its connection may still hold the terminal.
+      let wasOut = false
       return () => {
         if (suspended.value) return null
         const fill = attrs.fill !== undefined && attrs.fill !== false
@@ -65,6 +67,7 @@ export function whileBoardShown(inner: Component, name: string) {
         const target = targetOf()
         // The terminal's own window (`popout: false`) is the one view that stays.
         if (target && attrs.popout !== false && usePopouts().stateOf(target) === 'out') {
+          wasOut = true
           return h(TerminalOut, { target, label, fill })
         }
         const live = claim ? viewers.live(claim.key) : null
@@ -72,7 +75,7 @@ export function whileBoardShown(inner: Component, name: string) {
           const mine = claim
           return h(TerminalOut, { target, label, fill, place: live.place, onTake: () => viewers.takeOver(mine.key, mine.id) })
         }
-        return h(inner, { ...attrs, ref: el }, slots)
+        return h(inner, { ...attrs, ...(wasOut ? { takeOverWhenHeld: true } : {}), ref: el }, slots)
       }
     },
   })

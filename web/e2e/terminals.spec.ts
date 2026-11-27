@@ -168,7 +168,7 @@ async function occurrences(terminal: Locator, text: string): Promise<number> {
 test('the first keys typed into a terminal that just opened are not lost while its history is still being drawn', async ({ page, omo, cpuThrottleRate }) => {
   // The socket goes through the test like in the tests below, and the page is
   // slowed down: the keys then arrive while the terminal still parses its replay.
-  await page.routeWebSocket(/\/api\/terminals\/[^/]+\/socket$/, (ws) => {
+  await page.routeWebSocket(/\/api\/terminals\/[^/]+\/socket(\?.*)?$/, (ws) => {
     const server = ws.connectToServer()
     ws.onClose(() => server.close())
   })
@@ -190,7 +190,7 @@ test('the first keys typed into a terminal that just opened are not lost while i
 test('a terminal whose connection drops connects again and shows its history once', async ({ page, omo }) => {
   // Every terminal socket goes through here; the ones open so far can be dropped.
   const open: WebSocketRoute[] = []
-  await page.routeWebSocket(/\/api\/terminals\/[^/]+\/socket$/, (ws) => {
+  await page.routeWebSocket(/\/api\/terminals\/[^/]+\/socket(\?.*)?$/, (ws) => {
     const server = ws.connectToServer()
     open.push(ws)
     ws.onClose(() => server.close())
@@ -226,7 +226,7 @@ test('a terminal that stopped trying while the network was down connects again o
   await page.clock.install()
   let down = false
   const open: WebSocketRoute[] = []
-  await page.routeWebSocket(/\/api\/terminals\/[^/]+\/socket$/, async (ws) => {
+  await page.routeWebSocket(/\/api\/terminals\/[^/]+\/socket(\?.*)?$/, async (ws) => {
     if (down) {
       await ws.close({ code: 4000, reason: 'unreachable' })
       return

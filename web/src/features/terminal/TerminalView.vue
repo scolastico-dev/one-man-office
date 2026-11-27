@@ -50,8 +50,10 @@ const props = withDefaults(
     windowKind?: WindowSizeKind
     /** Takes the keyboard focus once it is shown. */
     autofocus?: boolean
+    /** Takes control at once, once, if the server says another location holds the terminal (back from the terminal's own window, whose connection may still be closing). */
+    takeOverWhenHeld?: boolean
   }>(),
-  { endedText: 'The process has ended.', readonly: false, fill: false, popout: true, windowKind: undefined, autofocus: false },
+  { endedText: 'The process has ended.', readonly: false, fill: false, popout: true, windowKind: undefined, autofocus: false, takeOverWhenHeld: false },
 )
 
 /**
@@ -143,6 +145,7 @@ const sentSize = ref('')
 let term: Terminal | null = null
 let fit: FitAddon | null = null
 let connection: TerminalConnection | null = null
+let tookOver = false
 let resizeObserver: ResizeObserver | null = null
 let visibleObserver: IntersectionObserver | null = null
 let resizeTimer: ReturnType<typeof setTimeout> | undefined
@@ -374,6 +377,9 @@ function onState(next: ConnectionState, wait?: number): void {
     inputError.value = ''
     if (wasLive) announcer.polite(`${props.label}: connected again.`)
     wasLive = true
+  } else if (next === 'held' && props.takeOverWhenHeld && !tookOver) {
+    tookOver = true
+    connection?.takeOver()
   } else if (next === 'held') {
     announcer.polite(`${props.label}: open in another place. Take over control to use it here.`)
   } else if (next === 'disconnected' && previous !== 'disconnected') {

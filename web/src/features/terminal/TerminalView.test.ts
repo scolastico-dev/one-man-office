@@ -222,6 +222,20 @@ describe('TerminalView', () => {
     expect(conn().send).toHaveBeenCalledWith('y')
   })
 
+  test('a view that comes back from its own window takes control by itself, once, when the server says it is held', async () => {
+    const w = view({ takeOverWhenHeld: true })
+    conn().o.onState('live')
+    conn().o.onState('held')
+    await nextTick()
+    expect(conn().takeOver).toHaveBeenCalledTimes(1)
+    // Held again later (another place took it): the user decides.
+    conn().o.onState('live')
+    conn().o.onState('held')
+    await nextTick()
+    expect(conn().takeOver).toHaveBeenCalledTimes(1)
+    expect(w.find('[data-terminal-held]').exists()).toBe(true)
+  })
+
   test('a new connection empties the screen before its replay, so a reconnect shows the history once', () => {
     view()
     const t = term()

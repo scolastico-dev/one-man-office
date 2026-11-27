@@ -180,7 +180,7 @@ test('a real click returns focus to a Writable agent terminal and Escape reaches
   let escapeSent!: () => void
   const escaped = new Promise<void>((resolve) => { escapeSent = resolve })
   page.on('websocket', (socket) => {
-    if (!socket.url().includes('/api/agents/') || !socket.url().endsWith('/terminal')) return
+    if (!socket.url().includes('/api/agents/') || !/\/terminal(\?|$)/.test(socket.url())) return
     socket.on('framesent', ({ payload }) => {
       if (payload.toString() === '\x1b') escapeSent()
     })
