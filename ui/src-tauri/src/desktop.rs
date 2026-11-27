@@ -19,7 +19,7 @@ pub struct Desktop {
     pub exiting: AtomicBool,
 }
 impl Desktop {
-    pub fn capture(&self, app: &AppHandle, connection: Arc<LocalControl>) -> Result<()> {
+    pub fn capture(&self, _app: &AppHandle, connection: Arc<LocalControl>) -> Result<()> {
         let mut owned = self
             .owned
             .lock()
@@ -37,14 +37,9 @@ impl Desktop {
             old.stop_owned()?;
         }
         *owned = connection.owned().then_some(connection);
-        let attached = owned.is_none();
-        drop(owned);
-        if attached {
-            remove_tray(app);
-        }
         Ok(())
     }
-    pub fn release(&self, app: &AppHandle, direct_origin: Option<&str>) -> Result<bool> {
+    pub fn release(&self, _app: &AppHandle, direct_origin: Option<&str>) -> Result<bool> {
         let owned = self.live()?;
         let stopped = owned.is_some();
         if let Some(connection) = owned {
@@ -58,7 +53,6 @@ impl Desktop {
                 .lock()
                 .map_err(|_| "Local ownership state is unavailable.")? = None;
         }
-        remove_tray(app);
         Ok(stopped)
     }
     fn live(&self) -> Result<Option<Arc<LocalControl>>> {
@@ -80,35 +74,31 @@ fn problem(app: &AppHandle, error: String) {
     }
     crate::windows::show_setup(app);
 }
-fn remove_tray(app: &AppHandle) {
-    app.remove_tray_by_id("omo-owned");
-}
-fn ensure_tray(app: &AppHandle) -> Result<()> {
+/// The tray icon is the only menu of the app: it is shown for as long as the app runs.
+pub fn ensure_tray(app: &AppHandle) -> Result<()> {
     use tauri::{
         menu::{Menu, MenuItem},
         tray::TrayIconBuilder,
     };
-    if app.tray_by_id("omo-owned").is_some() {
+    if app.tray_by_id("omo").is_some() {
         return Ok(());
     }
-    let open = MenuItem::with_id(app, "owned-open", "Open omo", true, None::<&str>)
+    let item = |id: &str, text: &str| {
+        MenuItem::with_id(app, id, text, true, None::<&str>)
+            .map_err(|_| "Cannot create the omo tray menu.")
+    };
+    let open = item("open", "Open omo")?;
+    let connection = item("connection", "Connection…")?;
+    let exit = item("exit", "Exit omo")?;
+    let menu = Menu::with_items(app, &[&open, &connection, &exit])
         .map_err(|_| "Cannot create the omo tray menu.")?;
-    let exit = MenuItem::with_id(
-        app,
-        "owned-exit",
-        "Exit omo and stop local server",
-        true,
-        None::<&str>,
-    )
-    .map_err(|_| "Cannot create the omo tray menu.")?;
-    let menu =
-        Menu::with_items(app, &[&open, &exit]).map_err(|_| "Cannot create the omo tray menu.")?;
-    let mut builder = TrayIconBuilder::with_id("omo-owned")
+    let mut builder = TrayIconBuilder::with_id("omo")
         .tooltip("omo")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "owned-open" => reopen(app),
-            "owned-exit" => request_close(app, None, CloseIntent::Quit),
+            "open" => reopen(app),
+            "connection" => crate::windows::show_setup(app),
+            "exit" => request_close(app, None, CloseIntent::Quit),
             _ => {}
         });
     if let Some(icon) = app.default_window_icon() {
@@ -137,19 +127,10 @@ fn reopen_on_worker(app: &AppHandle) {
         crate::windows::show_setup(app);
     }
 }
-/// Runs on the polling worker, never the UI event thread.
+/// Runs on the polling worker, never the UI event thread. Forgets an owned
+/// server that is gone, so a later close or exit does not wait for it.
 pub fn refresh(app: &AppHandle) -> Result<()> {
-    if app.state::<crate::Shell>().desktop.live()?.is_some() {
-        ensure_tray(app)?;
-    } else if app.tray_by_id("omo-owned").is_some() {
-        remove_tray(app);
-        if !crate::windows::all(app)
-            .values()
-            .any(|w| w.is_visible().unwrap_or(false))
-        {
-            crate::windows::show_setup(app);
-        }
-    }
+    app.state::<crate::Shell>().desktop.live()?;
     Ok(())
 }
 pub fn request_close(app: &AppHandle, label: Option<String>, intent: CloseIntent) {
@@ -229,7 +210,7 @@ fn close(app: &AppHandle, label: Option<String>, mut intent: CloseIntent) -> Res
             {
                 crate::forwards::close_connection(app, connection)?;
             }
-            remove_tray(app);
+            app.remove_tray_by_id("omo");
             state.desktop.exiting.store(true, Ordering::SeqCst);
             app.exit(0);
         }

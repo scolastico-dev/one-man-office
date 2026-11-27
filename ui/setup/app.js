@@ -102,7 +102,7 @@ window.addEventListener('focus', () => { if (!busy) void invoke('get_setup').the
 void action(async () => render(await invoke('get_setup'), true));
 
 async function relayAction(newPair) {
-  const settings = {origin:field('relay_origin').value,host_id:field('host_id').value,admission:field('admission').value || null,new_pair:newPair,relay_allow_loopback_http:field('relay_allow_loopback_http').checked,notifications:field('notifications').checked,notification_mode:field('notification_mode').value};
+  const settings = {origin:field('relay_origin').value,host_id:field('host_id').value,admission:field('admission').value || null,new_pair:newPair,relay_allow_loopback_http:field('relay_allow_loopback_http').checked,notifications:field('notifications').checked,notification_mode:field('notification_mode').value,stop_with_window:field('stop_with_window').checked};
   try { render(await invoke('relay_connect',{settings}),true); } finally { field('admission').value=''; }
 }
 element('new-pair').addEventListener('click',()=>void action(()=>relayAction(true)));

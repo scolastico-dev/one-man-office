@@ -36,8 +36,8 @@
     </section>
     <label class="check" id="notifications-label"><input type="checkbox" name="notifications" checked>System notifications</label>
     <label id="notification-mode-label" hidden>Android notification mode<select name="notification_mode"><option value="background">Background — checks every 15 minutes or later</option><option value="foreground">Foreground — frequent checks with a persistent notification</option></select><span class="hint">Android can delay background checks. Foreground polling uses more battery and may be stopped by Android. Remember credentials for checks after a restart.</span></label>
-    <label class="check" id="stop-with-window-label"><input type="checkbox" name="stop_with_window">Stop an omo server started by this app when closing its window</label>
-    <p class="hint" id="close-hint">By default, closing the window keeps an app-started server available in the tray. Tray Exit, Disconnect, or switching to an external host stops it. Servers started elsewhere stay running.</p>
+    <label class="check" id="stop-with-window-label"><input type="checkbox" name="stop_with_window">Do not close to the tray: closing the window ends omo ui</label>
+    <p class="hint" id="close-hint">By default, closing the window hides omo ui to the tray, where it keeps receiving notifications and its menu stays available. With this on, closing the window ends omo ui and stops a server this app started; servers started elsewhere stay running.</p>
     <p id="problem" role="alert" hidden></p>
     <p id="status" role="status">Loading connection settings…</p>
     <div id="recovery" hidden><p>The saved cursor is outside the server’s retained history.</p><button type="button" id="replay">Replay retained notifications</button><button type="button" id="baseline">Notify from now</button></div>
@@ -64,7 +64,7 @@
     <p id="link-hosts-empty" class="hint">No hosts added: every link that is not omo’s opens in your normal browser.</p>
     <ul id="link-hosts"></ul>
   </section>
-  <p class="hint">The board and its features come from your server. Connection settings remain available from the app menu or the board’s Connection button.</p>
+  <p class="hint">The board and its features come from your server. Connection settings remain available from the tray icon’s menu or the board’s Connection button.</p>
 </main>
 </body>
 </html>

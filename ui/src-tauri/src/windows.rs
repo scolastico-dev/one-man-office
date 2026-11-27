@@ -231,45 +231,36 @@ pub fn open_board(
     Ok(window)
 }
 
+/// The window has no menu bar; every option is in the tray icon's menu. macOS
+/// keeps only the standard edit menu, which clipboard and undo need.
 #[cfg(not(target_os = "android"))]
 pub fn menu(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
-    use tauri::menu::PredefinedMenuItem;
-    use tauri::menu::{Menu, MenuItem, Submenu};
-    let connection = MenuItem::with_id(app, "connection", "Connection…", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "exit", "Exit omo", true, None::<&str>)?;
-    let app_menu = Submenu::with_items(app, "omo ui", true, &[&connection, &quit])?;
-    // macOS needs the standard edit menu for clipboard/undo. No browser/developer accelerators.
-    #[cfg(target_os = "macos")]
-    let items = vec![
-        PredefinedMenuItem::undo(app, None)?,
-        PredefinedMenuItem::redo(app, None)?,
-        PredefinedMenuItem::cut(app, None)?,
-        PredefinedMenuItem::copy(app, None)?,
-        PredefinedMenuItem::paste(app, None)?,
-        PredefinedMenuItem::select_all(app, None)?,
-    ];
-    #[cfg(target_os = "macos")]
-    let edit = Submenu::with_items(
-        app,
-        "Edit",
-        true,
-        &items
-            .iter()
-            .map(|i| i as &dyn tauri::menu::IsMenuItem<_>)
-            .collect::<Vec<_>>(),
-    )?;
-    #[cfg(target_os = "macos")]
-    app.set_menu(Menu::with_items(app, &[&app_menu, &edit])?)?;
+    {
+        use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
+        let items = vec![
+            PredefinedMenuItem::undo(app, None)?,
+            PredefinedMenuItem::redo(app, None)?,
+            PredefinedMenuItem::cut(app, None)?,
+            PredefinedMenuItem::copy(app, None)?,
+            PredefinedMenuItem::paste(app, None)?,
+            PredefinedMenuItem::select_all(app, None)?,
+        ];
+        let edit = Submenu::with_items(
+            app,
+            "Edit",
+            true,
+            &items
+                .iter()
+                .map(|i| i as &dyn tauri::menu::IsMenuItem<_>)
+                .collect::<Vec<_>>(),
+        )?;
+        app.set_menu(Menu::with_items(app, &[&edit])?)?;
+    }
     #[cfg(not(target_os = "macos"))]
-    app.set_menu(Menu::with_items(app, &[&app_menu])?)?;
-    app.on_menu_event(|app, event| match event.id().as_ref() {
-        "connection" => show_setup(app),
-        "exit" => {
-            crate::desktop::request_close(app, None, omo_ui_core::lifecycle::CloseIntent::Quit)
-        }
-        _ => {}
-    });
+    {
+        app.remove_menu()?;
+    }
     Ok(())
 }
 

@@ -22,13 +22,13 @@ cursors are stored separately in Tauri's app configuration directory for
 the token is supplied to the board's existing `omo.token` mechanism at document
 start. Basic authentication uses the native WebView's authentication challenge.
 
-Use **Connection…** in the native menu or the board's Connection button to
+Use **Connection…** in the tray icon's menu or the board's Connection button to
 change hosts or credentials, reconnect, disconnect or change notifications.
-Closing Connection leaves the board open; the menu/button recreates it when needed.
+Closing Connection leaves the board open; the tray menu or button recreates it when needed.
 Reconnect preserves notification history for the same origin, auth mode and
 username. **Treat as a new server** creates a fresh history when its database
 was replaced. Switching connections closes its board/forward windows. Closing
-the main desktop board exits the app and leaves the external server running.
+the main desktop board hides the app to the tray (see below).
 
 ## Local omo and closing the window
 
@@ -36,9 +36,9 @@ On Linux, Windows and macOS, choose **Local omo** and Connect. The app first
 checks the normal `OMO_HOME` (`~/.local/omo`, `%APPDATA%\omo` on Windows).
 If an omo started by autostart, `omo -d` or a terminal already answers its
 private control endpoint, the app attaches even when no executable is on its
-GUI `PATH`. Closing the main window then exits the UI, leaves that server
-running and keeps no tray icon. **Stop an omo server started by this app when
-closing its window** never grants ownership of an attached or direct server.
+GUI `PATH`. **Do not close to the tray** never grants ownership of an attached
+or direct server: closing the window then ends the UI and leaves that server
+running.
 
 When nothing runs, the app reuses a normal installation from `OMO_INSTALL_DIR`,
 the installer's default directory, `PATH` or the saved autostart search path.
@@ -58,17 +58,19 @@ is held in memory as the instance's random authenticated control capability,
 never as a PID or a claim on whichever server runs later. A restart loses
 ownership, and closing the UI cannot stop the replacement.
 
-For an owned instance, the default main-window close hides the window and
-retains omo with a tray icon. **Open omo** in the tray reopens the window.
-Enable **Stop an omo server started by this app when closing its window** to
-stop that exact instance and exit instead. Tray **Exit omo and stop local
-server**, the app's Exit menu, Disconnect, and an explicit switch to an
-external host also stop the owned instance. To switch directly to the same
+The window has no menu bar. The tray icon is shown for as long as the app runs
+and holds every option: **Open omo** reopens the window, **Connection…** opens
+the connection window and **Exit omo** ends the app (macOS keeps only the
+standard Edit menu for the clipboard). By default closing the main window (the
+X) hides the app to the tray, whoever started the server, so it keeps receiving
+notifications. Enable **Do not close to the tray** (`stop_with_window`) and the
+X ends the app instead, stopping a server this app started. Tray **Exit omo**
+stops an owned instance too (a server started elsewhere keeps running), as do
+Disconnect and an explicit switch to an external host. To switch directly to the same
 owned host, disconnect first, then start omo independently. A stop waits for
 normal agent handoff/cleanup; failures leave the app and its ownership proof
 available for retry. Closing Connection while the board is visible leaves
-the board open. Ownership loss removes the tray and restores Connection if
-all windows were hidden. If a crash leaves runtime metadata behind, an unlocked
+the board open. If a crash leaves runtime metadata behind, an unlocked
 normal service lifecycle proves the old instance is gone and allows close,
 Exit or Disconnect to finish. A failed control request while that lock is held
 keeps ownership and reports the error for retry.
@@ -212,7 +214,7 @@ exposures can still be ended when the remote registry is unreachable.
 Use **End exposure** to release a local port or **Close preview** to close a
 preview family. Closing its last preview window also retires its listener.
 Disconnect, reconnect/reconfiguration and app exit close every preview and
-local exposure, including active streams. Keeping an owned local omo in the
+local exposure, including active streams. Keeping omo in the
 tray preserves the active connection and its exposures. Nothing recreates
 exposures after reconnect/restart, and server ownership rules remain unchanged.
 
@@ -575,11 +577,11 @@ all warnings. Never upload the private keystore to either console.
   connection; remote pages cannot invoke them.
   Settings have `mode`, `origin`, `auth`, `username`, `secret`, `notifications`,
   `notification_mode` (`background` or `foreground`), `remember`, `reset_identity`
-  and `stop_with_window` (default false). Results contain public configuration, platform,
+  and `stop_with_window` (default false; "do not close to the tray"). Results contain public configuration, platform,
   connection/polling status, errors and pending recovery, never credentials.
   `local_connect({settings:{notifications,remember,stop_with_window}})` discovers,
   installs, attaches or starts the normal desktop omo. Android rejects it.
-- `windows.rs`: remote views, related child windows, the connection menu/button
+- `windows.rs`: remote views, related child windows, the connection button (the tray menu is in `desktop.rs`)
   and window-close dispatch. `desktop.rs` owns the captured local instance,
   serialized native operations, tray, explicit Exit and conditional shutdown.
 - `ui/core/src/local.rs`: normal executable/home discovery, bounded native
@@ -795,7 +797,7 @@ relay loading in an OS WebView and Windows/macOS runtime chrome remain unverifie
 It uses an isolated X server, configuration/cache/temp roots, a standalone HTTP fixture
 and a private D-Bus notification service. Readiness is observed from actual
 accessible controls, HTTP events and native notification signals.
-It also closes and reopens Connection repeatedly through both the menu and board
+It also closes and reopens Connection repeatedly through the board
 button, checking that the active connection and saved address remain available.
 
 ```sh
@@ -876,7 +878,7 @@ dbus-run-session -- python3 ui/tests/local_smoke.py --app ui/target/debug/omo-ui
 ```
 
 It covers attachment with and without an executable, fresh-home startup,
-actual window close, tray reopen/Exit, stop-with-window, direct external close,
+actual window close, tray reopen/Exit, close to the tray, direct external close,
 owned Disconnect, replacement-safe stop, and owned cleanup after authentication
 preparation fails. It also terminates an owned control endpoint, joins its
 worker while retaining stale metadata, then checks both close settings and

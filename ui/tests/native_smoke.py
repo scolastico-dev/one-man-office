@@ -529,26 +529,15 @@ def main():
         x("windowfocus", "--sync", child)
         x("key", "ctrl+shift+p")
         wait_for(lambda e: e.get("commandPalette") and e.get("page") == "/editor")
-        # Both connection entry points must survive repeatedly closing their window.
-        for entry in ["board button", "native menu", "board button"]:
+        # The Connection window must survive repeatedly closing and reopening.
+        for entry in ["board button", "board button"]:
             print(f"Reopening Connection through {entry}.", flush=True)
             x("windowfocus", "--sync", board)
-            if entry == "native menu":
-                find(
-                    lambda n: n.get_name() == "omo ui"
-                    and n.get_role() == Atspi.Role.MENU
-                ).get_action_iface().do_action(0)
-                find(
-                    lambda n: n.get_name() == "Connection…"
-                    and n.get_role() == Atspi.Role.MENU_ITEM
-                    and n.get_state_set().contains(Atspi.StateType.SHOWING)
-                ).get_action_iface().do_action(0)
-            else:
-                find(
-                    lambda n: n.get_name() == "Configure omo ui connection"
-                    and n.get_role() == Atspi.Role.PUSH_BUTTON
-                    and n.get_state_set().contains(Atspi.StateType.SHOWING)
-                ).get_action_iface().do_action(0)
+            find(
+                lambda n: n.get_name() == "Configure omo ui connection"
+                and n.get_role() == Atspi.Role.PUSH_BUTTON
+                and n.get_state_set().contains(Atspi.StateType.SHOWING)
+            ).get_action_iface().do_action(0)
             connection = x(
                 "search", "--onlyvisible", "--sync", "--name", "^omo ui · Connection$"
             ).splitlines()[0]

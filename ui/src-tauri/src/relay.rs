@@ -20,6 +20,9 @@ pub(crate) struct RelaySettings {
     notifications: bool,
     #[serde(default)]
     notification_mode: NotificationMode,
+    /// "Do not close to the tray"; the desktop window close reads it, Android never sends it.
+    #[serde(default)]
+    stop_with_window: bool,
 }
 #[tauri::command]
 pub(crate) async fn relay_connect(
@@ -39,7 +42,8 @@ pub(crate) async fn relay_connect(
             id: Config::new_id(), mode: Mode::Relay, origin: settings.origin, host_id: settings.host_id,
             relay_allow_loopback_http: settings.relay_allow_loopback_http,
             auth: Auth::None, username: String::new(), remember: true, notifications: settings.notifications,
-            notification_mode: settings.notification_mode, stop_with_window: false,
+            notification_mode: settings.notification_mode,
+            stop_with_window: settings.stop_with_window && cfg!(not(target_os = "android")),
         };
         config.validate(cfg!(target_os = "android"))?;
         if !settings.new_pair {
@@ -86,6 +90,12 @@ pub(crate) fn start(
 ) -> Result<()> {
     stop(app)?;
     let state = app.state::<Shell>();
+    // Connecting and restoring both apply the saved "do not close to the tray" choice.
+    #[cfg(not(target_os = "android"))]
+    state
+        .desktop
+        .stop_with_window
+        .store(config.stop_with_window, std::sync::atomic::Ordering::SeqCst);
     let route = Route::new(
         &config.origin,
         &config.host_id,

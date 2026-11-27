@@ -15,34 +15,40 @@ pub enum CloseAction {
     Exit,
     StopAndExit,
 }
-pub fn close_action(intent: CloseIntent, owned_live: bool, stop_with_window: bool) -> CloseAction {
+/// `no_tray` is the setting that makes the window's close really end the app;
+/// by default the main and the last setup window hide to the tray, whoever started the server.
+pub fn close_action(intent: CloseIntent, owned_live: bool, no_tray: bool) -> CloseAction {
     match intent {
         CloseIntent::ConnectedSetup | CloseIntent::Child => CloseAction::CloseWindow,
-        _ if !owned_live => CloseAction::Exit,
-        CloseIntent::Quit => CloseAction::StopAndExit,
-        _ if stop_with_window => CloseAction::StopAndExit,
-        _ => CloseAction::Hide,
+        CloseIntent::Quit => exit_action(owned_live),
+        CloseIntent::Main | CloseIntent::LastSetup if no_tray => exit_action(owned_live),
+        CloseIntent::Main | CloseIntent::LastSetup => CloseAction::Hide,
+    }
+}
+fn exit_action(owned_live: bool) -> CloseAction {
+    if owned_live {
+        CloseAction::StopAndExit
+    } else {
+        CloseAction::Exit
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    // Catch accidentally treating a local-mode attachment as process ownership,
-    // or forgetting ownership after disconnecting/switching the board connection.
     #[test]
-    fn live_ownership_keeps_the_app_available_after_main_or_last_setup_close() {
+    fn main_and_last_setup_close_hide_to_the_tray_by_default_owned_or_not() {
         for intent in [CloseIntent::Main, CloseIntent::LastSetup] {
-            assert_eq!(close_action(intent, true, false), CloseAction::Hide);
-            assert_eq!(close_action(intent, true, true), CloseAction::StopAndExit);
+            for owned in [false, true] {
+                assert_eq!(close_action(intent, owned, false), CloseAction::Hide);
+            }
         }
     }
     #[test]
-    fn unowned_or_lost_instances_never_keep_a_tray_or_receive_stop() {
-        for intent in [CloseIntent::Main, CloseIntent::LastSetup, CloseIntent::Quit] {
-            for setting in [false, true] {
-                assert_eq!(close_action(intent, false, setting), CloseAction::Exit);
-            }
+    fn without_tray_closing_ends_the_app_and_stops_only_an_owned_server() {
+        for intent in [CloseIntent::Main, CloseIntent::LastSetup] {
+            assert_eq!(close_action(intent, false, true), CloseAction::Exit);
+            assert_eq!(close_action(intent, true, true), CloseAction::StopAndExit);
         }
     }
     #[test]
@@ -59,14 +65,16 @@ mod tests {
         }
     }
     #[test]
-    fn explicit_quit_stops_owned_server_even_when_window_close_would_hide() {
-        assert_eq!(
-            close_action(CloseIntent::Quit, true, false),
-            CloseAction::StopAndExit
-        );
-        assert_eq!(
-            close_action(CloseIntent::Quit, true, true),
-            CloseAction::StopAndExit
-        );
+    fn explicit_quit_exits_and_stops_only_an_owned_server() {
+        for setting in [false, true] {
+            assert_eq!(
+                close_action(CloseIntent::Quit, false, setting),
+                CloseAction::Exit
+            );
+            assert_eq!(
+                close_action(CloseIntent::Quit, true, setting),
+                CloseAction::StopAndExit
+            );
+        }
     }
 }

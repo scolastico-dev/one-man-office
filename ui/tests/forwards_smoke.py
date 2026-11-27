@@ -346,6 +346,8 @@ def main():
                     "username": "",
                     "notifications": False,
                     "remember": False,
+                    # Closing the window must end the app, not hide it to the tray.
+                    "stop_with_window": True,
                 }
             )
         )
