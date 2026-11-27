@@ -19,6 +19,11 @@
     // Also covers a server board built before it knew the native-ui marker.
     Object.defineProperty(window, 'Notification', { value: undefined, configurable: true });
   }
+  if (config.closeWindow) {
+    // The webview engines destroy only the page on window.close(), and leave an empty window behind:
+    // the shell closes the window itself when it sees this address (see `close_request`).
+    window.close = () => { window.location.href = 'omo-ui:close'; };
+  }
   const configure = () => {
     if (window !== window.top || document.getElementById('omo-ui-connection')) return;
     const button = document.createElement('button');

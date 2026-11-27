@@ -49,3 +49,17 @@ test('mobile token bootstrap stays in the loaded configured document', () => {
  assert.equal(window.location.hash,'a'.repeat(64));
  assert.deepEqual(moved,[]);
 });
+test('window.close of a board window asks the shell to close it, which the webview engines do not do alone', () => {
+ const moved=[];
+ const window={location:{origin:'https://board.example',pathname:'/terminal/agent/x',set href(v){moved.push(v)}},localStorage:{setItem(){}},Notification:function(){}};
+ window.window=window;window.top=window;
+ vm.runInNewContext(`(${source})(${JSON.stringify({origin:'https://board.example',auth:'token',secret:'a'.repeat(64),native:true,closeWindow:true})})`,{window,document:{readyState:'loading',addEventListener(){}}});
+ window.close();
+ assert.deepEqual(moved,['omo-ui:close']);
+});
+test('a document outside the configured board keeps its own window.close', () => {
+ const window={location:{origin:'https://evil.example',pathname:'/'},localStorage:{setItem(){}},Notification:function(){}};
+ window.window=window;window.top=window;
+ vm.runInNewContext(`(${source})(${JSON.stringify({origin:'https://board.example',auth:'token',secret:'a'.repeat(64),native:true})})`,{window,document:{readyState:'loading',addEventListener(){}}});
+ assert.equal(window.close,undefined);
+});

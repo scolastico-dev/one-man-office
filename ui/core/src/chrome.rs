@@ -13,3 +13,20 @@ pub fn host_window_title(title: &str) -> String {
         crate::notification_text(title, 160, false)
     )
 }
+
+/// The address a board page navigates to for `window.close()`: webview engines destroy only the page, not its window.
+pub fn is_close_request(url: &url::Url) -> bool {
+    url.as_str() == "omo-ui:close"
+}
+
+#[cfg(test)]
+mod close_tests {
+    use super::*;
+    #[test]
+    fn only_the_close_address_closes() {
+        let parse = |s: &str| s.parse::<url::Url>().unwrap();
+        assert!(is_close_request(&parse("omo-ui:close")));
+        assert!(!is_close_request(&parse("omo-ui:configure")));
+        assert!(!is_close_request(&parse("https://board.example/omo-ui:close")));
+    }
+}
