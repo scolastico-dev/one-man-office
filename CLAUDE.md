@@ -169,7 +169,10 @@ user-only settings GET/PUT/PATCH flow. Defaults: `servers: []`,
 (`lsp_delivery` in the profile file: `""` automatic, `chat` always chat even
 with an active MCP listener, `mcp` never typed, validated in `settings/profiles.go`;
 the engine reads it from the session's profile by name when it tells a report, so
-changes apply at once); the LSP page lists every profile with a select that PUTs
+changes apply at once; the old `lsp.force_chat` key in `settings.yaml` still loads
+(`decodeGeneralLegacy`, `settings/legacy.go`): listed programs set `lsp_delivery: chat` on
+their profiles that have none, and the file is rewritten without the key, also for
+imports); the LSP page lists every profile with a select that PUTs
 the profile (`LspProfileOverview.vue`) and keeps no setting of its own. The guided
 setup is `internal/lspsetup` (catalog of common languages, `Detect` only looks names
 up) behind the user-only `POST /api/settings/lsp/detect`, shown by `LspSetup.vue`. Named stdio registrations have explicit
