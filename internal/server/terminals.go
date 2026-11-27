@@ -31,6 +31,9 @@ func (s *Server) newShells() *userterm.Manager {
 	o := userterm.Options{
 		Env:      func() []string { return userterm.ShellEnv(childenv.Inherited(), s.socketEndpoint()) },
 		OnChange: s.shellChanged,
+		// Read at every start, so a change in the settings reaches the
+		// next terminal without a restart.
+		Configured: func() string { return s.settings.General().UI.TerminalShell },
 	}
 	if s.engine != nil {
 		o.Hold = s.engine.HoldWorktree
@@ -113,6 +116,9 @@ func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, userterm.ErrClosed):
 		writeError(w, r, api.Errorf(api.CodeUnavailable, "omo is stopping"))
+		return
+	case errors.As(err, new(*userterm.ConfiguredShellError)):
+		writeError(w, r, api.Errorf(api.CodeValidation, "%v. Change it under Settings, General, or clear it to use your default shell.", err))
 		return
 	case err != nil:
 		if _, serr := os.Stat(spec.Dir); serr != nil && spec.Ticket != nil {

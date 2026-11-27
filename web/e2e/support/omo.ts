@@ -448,11 +448,12 @@ async function createOmoIn(home: string, opts: OmoOptions, repo: string, binary:
     await mustCli(['config', 'set', 'port', String(port)])
     // A home with a settings file is no first start: omo then does not look
     // for agent programs on this machine, so an agent CLI installed here
-    // never shows up in a test. (Written after the first command, which
+    // never shows up in a test. The same file names the terminals' shell, a
+    // Bash, so the account's own shell (fish, say) does not start. (Written after the first command, which
     // creates the home; a file in an empty home before that is refused.)
     const settingsFile = join(home, 'omo', 'settings.yaml')
     if (opts.firstStart && ownPath === undefined) throw new Error('a first start needs a PATH of the test\'s own fake programs')
-    if (!opts.firstStart && !existsSync(settingsFile)) writeFileSync(settingsFile, '# e2e: no agent detection at the first start\n')
+    if (!opts.firstStart && !existsSync(settingsFile)) writeFileSync(settingsFile, `# e2e: no agent detection at the first start\n${env.SHELL ? `ui:\n  terminal_shell: ${JSON.stringify(env.SHELL)}\n` : ''}`)
     if (auth === 'basic') {
       await mustCli(['config', 'set', 'basic_auth', `${BASIC.username}:${BASIC.password}`])
       await mustCli(['config', 'set', 'auth', 'basic'])

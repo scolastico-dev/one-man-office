@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/scolastico-dev/one-man-office/internal/childenv/childenvtest"
+	"github.com/scolastico-dev/one-man-office/internal/userterm"
 )
 
 // This file has no build tag: the environment boundary of the shell fixture
@@ -19,6 +20,8 @@ func isolateShells(t *testing.T) {
 	isolateAgents(t)
 	childenvtest.ClearShell(t)
 	t.Setenv("SHELL", "/bin/sh")
+	// The shell of the machine's own account would win over SHELL.
+	t.Cleanup(userterm.SetAccountShell(func() string { return "" }))
 }
 
 func TestShellFixtureDropsInheritedConfiguration(t *testing.T) {

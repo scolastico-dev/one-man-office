@@ -389,6 +389,9 @@ func TestConcurrentOpenCloseList(t *testing.T) {
 }
 
 func TestDefaultShellUsesAbsoluteExecutableSHELL(t *testing.T) {
+	old := loginShell
+	loginShell = func() string { return "" } // SHELL decides here, not the machine's user
+	t.Cleanup(func() { loginShell = old })
 	t.Setenv("SHELL", "/bin/sh")
 	if cmd, _ := DefaultShell(); cmd != "/bin/sh" {
 		t.Fatalf("got %q", cmd)

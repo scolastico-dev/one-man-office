@@ -112,6 +112,11 @@ type UISettings struct {
 	// ScreenReaderMode gives screen reader software a text copy of the
 	// output of every terminal in the web app; nothing changes visibly.
 	ScreenReaderMode bool `yaml:"screen_reader_mode" json:"screen_reader_mode"`
+	// TerminalShell is the shell the terminals the user opens start: a
+	// program name found on PATH or an absolute path, without arguments.
+	// Empty means the user's default shell (the login shell of the account
+	// omo runs as). A shell that cannot be found refuses the terminal.
+	TerminalShell string `yaml:"terminal_shell" json:"terminal_shell"`
 }
 
 // CEOSettings switches the CEO agent and its powers.
