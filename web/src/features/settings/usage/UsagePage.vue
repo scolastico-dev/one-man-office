@@ -132,28 +132,30 @@ const naming = ref(false)
         <template #actions><UiButton size="sm" @click="reload()">Try again</UiButton></template>
       </Callout>
       <p v-if="!loaded" class="usage__note">Reading the scripts…</p>
-      <p v-else-if="scripts.length === 0 && !loadError" class="usage__note" data-no-scripts>No usage script.</p>
-      <ScriptList v-else :scripts="scripts" :selected="selected" :controls="editorId" @select="toggle" />
+      <p v-else-if="scripts.length === 0 && selected === null && !loadError" class="usage__note" data-no-scripts>No usage script.</p>
+      <ScriptList v-else :scripts="scripts" :selected="selected" :controls="editorId" @select="toggle">
+        <template #detail>
+          <Callout v-if="editor.busyNote.value" tone="warn" data-editor-busy>
+            <p>{{ editor.busyNote.value }}</p>
+          </Callout>
+          <ScriptEditor
+            v-if="selected !== null"
+            :key="selected"
+            :name="selected"
+            :is-new="isNew"
+            :used-by="usedBy"
+            :usage="usage"
+            :form-id="editorId"
+            @dirty="(d) => (editor.dirty.value = d)"
+            @busy="(b) => (editor.busy.value = b)"
+            @deleted="deleted"
+            @close="closeNew"
+          />
+        </template>
+      </ScriptList>
       <div>
         <UiButton ref="newButton" data-new-script @click="naming = true">New script…</UiButton>
       </div>
-
-      <Callout v-if="editor.busyNote.value" tone="warn" data-editor-busy>
-        <p>{{ editor.busyNote.value }}</p>
-      </Callout>
-      <ScriptEditor
-        v-if="selected !== null"
-        :key="selected"
-        :name="selected"
-        :is-new="isNew"
-        :used-by="usedBy"
-        :usage="usage"
-        :form-id="editorId"
-        @dirty="(d) => (editor.dirty.value = d)"
-        @busy="(b) => (editor.busy.value = b)"
-        @deleted="deleted"
-        @close="closeNew"
-      />
     </FormSection>
 
     <NameDialog :open="naming" :taken="names" title="New script" eyebrow="usage" thing="script" confirm="Create" @close="naming = false" @create="openNew" />

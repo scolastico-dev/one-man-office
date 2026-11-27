@@ -144,30 +144,32 @@ const stateOfOpen = computed(() => states.value.find((s) => s.name === selected.
         <template #actions><UiButton size="sm" @click="reload()">Try again</UiButton></template>
       </Callout>
       <p v-if="!loaded" class="skills__note">Reading the skill sets…</p>
-      <p v-else-if="sets.length === 0 && !loadError" class="skills__note" data-no-skillsets>No skill set yet.</p>
-      <SkillSetList v-else :sets="sets" :states="states" :selected="selected" :controls="formId" @select="toggle" />
+      <p v-else-if="sets.length === 0 && selected === null && !loadError" class="skills__note" data-no-skillsets>No skill set yet.</p>
+      <SkillSetList v-else :sets="sets" :states="states" :selected="selected" :controls="formId" @select="toggle">
+        <template #detail>
+          <Callout v-if="editor.busyNote.value" tone="warn" data-editor-busy>
+            <p>{{ editor.busyNote.value }}</p>
+          </Callout>
+          <SkillSetEditor
+            v-if="selected !== null"
+            :key="selected"
+            :name="selected"
+            :initial="initial"
+            :origin="origin"
+            :state="stateOfOpen"
+            :form-id="formId"
+            @dirty="(d) => (editor.dirty.value = d)"
+            @busy="(b) => (editor.busy.value = b)"
+            @deleted="deleted"
+            @close="closeNew"
+            @state="takeState"
+          />
+        </template>
+      </SkillSetList>
       <div class="skills__buttons">
         <UiButton ref="newButton" data-new-skillset @click="naming = true">Add skill set…</UiButton>
         <UiButton v-for="rec in offers" :key="rec.id" :data-add-recommended="rec.id" @click="openRecommended(rec)">Add {{ rec.label }}</UiButton>
       </div>
-
-      <Callout v-if="editor.busyNote.value" tone="warn" data-editor-busy>
-        <p>{{ editor.busyNote.value }}</p>
-      </Callout>
-      <SkillSetEditor
-        v-if="selected !== null"
-        :key="selected"
-        :name="selected"
-        :initial="initial"
-        :origin="origin"
-        :state="stateOfOpen"
-        :form-id="formId"
-        @dirty="(d) => (editor.dirty.value = d)"
-        @busy="(b) => (editor.busy.value = b)"
-        @deleted="deleted"
-        @close="closeNew"
-        @state="takeState"
-      />
     </FormSection>
 
     <SkillSearch @choose="openFound" />

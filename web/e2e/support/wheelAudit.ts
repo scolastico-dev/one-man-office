@@ -78,23 +78,29 @@ async function pointOn(page: Page, id: number): Promise<{ x: number; y: number }
     ([id, mark]) => {
       const el = document.querySelector<HTMLElement>(`[${mark}="${id}"]`)
       if (!el) return null
-      // A box below the fold is brought into view first; the next wheel's restore puts every offset back.
-      let r = el.getBoundingClientRect()
-      if (r.bottom < 12 || r.top > innerHeight - 12 || r.right < 12 || r.left > innerWidth - 12) {
-        el.scrollIntoView({ block: 'center', inline: 'center' })
-        r = el.getBoundingClientRect()
+      // A box below the fold is brought into view first; so is one whose visible part is covered (by the Save bar that
+      // sticks to the bottom of the page, for one). The next wheel's restore puts every offset back.
+      const find = () => {
+        const r = el.getBoundingClientRect()
+        const left = Math.max(r.left, 0)
+        const right = Math.min(r.right, innerWidth)
+        const top = Math.max(r.top, 0)
+        const bottom = Math.min(r.bottom, innerHeight)
+        for (const [fx, fy] of [[0.5, 0.5], [0.5, 0.3], [0.5, 0.7], [0.3, 0.5], [0.7, 0.5], [0.3, 0.3], [0.7, 0.7], [0.3, 0.7], [0.7, 0.3], [0.5, 0.15], [0.5, 0.85]] as const) {
+          const x = left + (right - left) * fx
+          const y = top + (bottom - top) * fy
+          const hit = document.elementFromPoint(x, y)
+          if (hit && (el === hit || el.contains(hit)) && !hit.closest('input, textarea, select, [contenteditable], [role="textbox"]')) return { x, y }
+        }
+        return null
       }
-      const left = Math.max(r.left, 0)
-      const right = Math.min(r.right, innerWidth)
-      const top = Math.max(r.top, 0)
-      const bottom = Math.min(r.bottom, innerHeight)
-      for (const [fx, fy] of [[0.5, 0.5], [0.5, 0.3], [0.5, 0.7], [0.3, 0.5], [0.7, 0.5], [0.3, 0.3], [0.7, 0.7], [0.3, 0.7], [0.7, 0.3], [0.5, 0.15], [0.5, 0.85]] as const) {
-        const x = left + (right - left) * fx
-        const y = top + (bottom - top) * fy
-        const hit = document.elementFromPoint(x, y)
-        if (hit && (el === hit || el.contains(hit)) && !hit.closest('input, textarea, select, [contenteditable], [role="textbox"]')) return { x, y }
-      }
-      return null
+      const r = el.getBoundingClientRect()
+      const outside = r.bottom < 12 || r.top > innerHeight - 12 || r.right < 12 || r.left > innerWidth - 12
+      if (outside) el.scrollIntoView({ block: 'center', inline: 'center' })
+      const found = find()
+      if (found || outside) return found
+      el.scrollIntoView({ block: 'center', inline: 'center' })
+      return find()
     },
     [id, MARK] as const,
   )

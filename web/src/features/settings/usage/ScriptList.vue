@@ -3,14 +3,14 @@
 // version of it or one only you have, and which profiles use it. Names can
 // come from files anyone with access to omo's home can write, so they are
 // shown as visible text.
-import { useId } from 'vue'
+import { computed, useId } from 'vue'
 import type { UsageScriptInfo } from '../../../api/types'
 import StatusBadge from '../../../components/ui/StatusBadge.vue'
 import UiButton from '../../../components/ui/UiButton.vue'
 import { visibleText } from '../../../components/ui/visibleText'
 import { scriptKind, usedByWords } from './usageForms'
 
-defineProps<{
+const props = defineProps<{
   scripts: readonly UsageScriptInfo[]
   /** The script whose editor is open. */
   selected: string | null
@@ -19,27 +19,46 @@ defineProps<{
 }>()
 const emit = defineEmits<{ select: [name: string] }>()
 const fallback = useId()
+/** The names in the list, and the open one last while nothing is stored under it yet: its form stays in the same row once it is saved. */
+const order = computed(() => {
+  const names = props.scripts.map((x) => x.name)
+  return props.selected !== null && !names.includes(props.selected) ? [...names, props.selected] : names
+})
+const itemOf = (n: string) => props.scripts.find((x) => x.name === n)
 </script>
 
 <template>
-  <ul class="script-list" data-script-list>
-    <li v-for="s in scripts" :key="s.name" class="script-list__row" :class="{ 'script-list__row--open': selected === s.name }" :data-script="s.name">
-      <div class="script-list__main">
-        <p class="script-list__name">
-          <span>{{ visibleText(s.name) }}</span>
-          <StatusBadge :tone="s.has_default && !s.customized ? 'muted' : 'accent'" :text="scriptKind(s)" data-script-kind />
-        </p>
-        <p class="script-list__meta" data-script-used-by>{{ visibleText(usedByWords(s.used_by)) }}</p>
-      </div>
-      <UiButton
-        size="sm"
-        :aria-expanded="selected === s.name ? 'true' : 'false'"
-        :aria-controls="selected === s.name ? (controls ?? fallback) : undefined"
-        data-script-toggle
-        @click="emit('select', s.name)"
-      >
-        {{ selected === s.name ? 'Close' : 'Edit' }}<span class="sr-only"> {{ visibleText(s.name) }}</span>
-      </UiButton>
+  <ul v-if="order.length > 0" class="script-list" data-script-list>
+    <li v-for="n in order" :key="n" class="script-list__row" :class="{ 'script-list__row--open': selected === n }" :data-script="n">
+      <template v-for="s in [itemOf(n)]" :key="n">
+        <div v-if="s" class="script-list__head">
+            <div class="script-list__main">
+              <p class="script-list__name">
+                <span>{{ visibleText(s.name) }}</span>
+                <StatusBadge :tone="s.has_default && !s.customized ? 'muted' : 'accent'" :text="scriptKind(s)" data-script-kind />
+              </p>
+              <p class="script-list__meta" data-script-used-by>{{ visibleText(usedByWords(s.used_by)) }}</p>
+            </div>
+            <UiButton
+              size="sm"
+              :aria-expanded="selected === s.name ? 'true' : 'false'"
+              :aria-controls="selected === s.name ? (controls ?? fallback) : undefined"
+              data-script-toggle
+              @click="emit('select', s.name)"
+            >
+              {{ selected === s.name ? 'Close' : 'Edit' }}<span class="sr-only"> {{ visibleText(s.name) }}</span>
+            </UiButton>
+        </div>
+        <div v-else class="script-list__head">
+          <div class="script-list__main">
+            <p class="script-list__name">
+              <span>{{ visibleText(n) }}</span>
+              <StatusBadge tone="muted" text="not saved yet" data-not-saved />
+            </p>
+          </div>
+        </div>
+      </template>
+      <slot v-if="selected === n" name="detail" :entry="n" />
     </li>
   </ul>
 </template>
@@ -52,16 +71,20 @@ const fallback = useId()
   list-style: none;
 }
 .script-list__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: calc(var(--omo-space) * 3);
-  padding: calc(var(--omo-space) * 2) calc(var(--omo-space) * 2.5);
   border-bottom: var(--omo-border) solid var(--omo-line);
   border-left: var(--omo-edge) solid transparent;
 }
 .script-list__row--open {
   border-left-color: var(--omo-accent);
+}
+.script-list__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--omo-space) * 3);
+  padding: calc(var(--omo-space) * 2) calc(var(--omo-space) * 2.5);
+}
+.script-list__row--open > .script-list__head {
   background: var(--omo-select);
 }
 .script-list__main {
@@ -86,7 +109,7 @@ const fallback = useId()
   font-size: var(--omo-text-xs);
   line-height: var(--omo-text-xs-lh);
 }
-.script-list__row > :deep(button) {
+.script-list__head > :deep(button) {
   flex-shrink: 0;
 }
 </style>

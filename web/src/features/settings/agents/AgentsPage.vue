@@ -117,21 +117,23 @@ function deleted(text: string) {
         <template #actions><UiButton size="sm" @click="reload()">Try again</UiButton></template>
       </Callout>
       <p v-if="!loaded" class="agents__note">Reading the profiles…</p>
-      <p v-else-if="profiles.length === 0 && !loadError" class="agents__note" data-no-profiles>
+      <p v-else-if="profiles.length === 0 && selected === null && !loadError" class="agents__note" data-no-profiles>
         No profile yet. Create one, or let omo detect the agent programs on this computer.
       </p>
-      <ProfileList v-else :profiles="profiles" :selected="selected" @select="(n) => open(n)" />
+      <ProfileList v-else :profiles="profiles" :selected="selected" @select="(n) => open(n)">
+        <template #detail>
+          <ProfileEditor
+            v-if="selected !== null"
+            :key="selected"
+            :name="selected"
+            :new-cli="newCli"
+            @dirty="(d) => (editorDirty = d)"
+            @deleted="deleted"
+            @duplicate="startDuplicate"
+          />
+        </template>
+      </ProfileList>
     </FormSection>
-
-    <ProfileEditor
-      v-if="selected !== null"
-      :key="selected"
-      :name="selected"
-      :new-cli="newCli"
-      @dirty="(d) => (editorDirty = d)"
-      @deleted="deleted"
-      @duplicate="startDuplicate"
-    />
 
     <FormSection legend="Detect agent programs">
       <DetectButton @detected="reload()" />
