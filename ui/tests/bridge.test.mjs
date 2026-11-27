@@ -63,3 +63,9 @@ test('a document outside the configured board keeps its own window.close', () =>
  vm.runInNewContext(`(${source})(${JSON.stringify({origin:'https://board.example',auth:'token',secret:'a'.repeat(64),native:true})})`,{window,document:{readyState:'loading',addEventListener(){}}});
  assert.equal(window.close,undefined);
 });
+test('the page learns that the shell closes windows', () => {
+ const window={location:{origin:'https://board.example',pathname:'/'},localStorage:{setItem(){}},Notification:function(){}};
+ window.window=window;window.top=window;
+ vm.runInNewContext(`(${source})(${JSON.stringify({origin:'https://board.example',auth:'token',secret:'a'.repeat(64),native:true,closeWindow:true})})`,{window,document:{readyState:'loading',addEventListener(){}}});
+ assert.equal(window.__OMO_NATIVE_UI__.closeWindow,true);
+});

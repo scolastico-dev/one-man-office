@@ -15,6 +15,7 @@
 // process ended counts as back: the views show their normal ended state.
 
 import { shallowRef, type Ref } from 'vue'
+import { closeWindow } from '../../components/ui/closeWindow'
 import { keyOf, windowNameOf, windowPathOf, type TerminalTarget, type WindowSizeKind } from './terminalTarget'
 
 export const CHANNEL_NAME = 'omo.terminal-windows'
@@ -296,7 +297,7 @@ export function createPopouts(deps: PopoutDeps): Popouts {
       if (e) {
         if (e.win !== null) {
           try {
-            e.win.close()
+            closeWindow(e.win)
           } catch {
             // Gone already.
           }
@@ -443,7 +444,7 @@ export function browserTerminalWindowDeps(): TerminalWindowDeps {
     opener,
     origin: window.location.origin,
     timers: { setInterval: (fn, ms) => setInterval(fn, ms), clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>) },
-    close: () => window.close(),
+    close: () => closeWindow(window),
     onPageHide(fn) {
       window.addEventListener('pagehide', fn)
       return () => window.removeEventListener('pagehide', fn)
