@@ -740,6 +740,9 @@ pub fn run() {
             #[cfg(not(target_os = "android"))]
             {
                 windows::menu(app.handle())?;
+                // Without a tray (no status notifier on some Linux desktops) the app still starts;
+                // closing a window then reports the problem instead of hiding it.
+                let _ = desktop::ensure_tray(app.handle());
                 let handle = app.handle().clone();
                 app.notification().on_action(move |event| {
                     let Some(n) = event.notification() else {

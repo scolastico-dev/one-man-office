@@ -432,10 +432,10 @@ def run(args):
             assert accessible_action(app, "Connect").get_action_iface().do_action(0)
             if fixture.invalid_auth:
                 connection_error(app)
-                item = wait_for("owned tray after connection preparation error", lambda: next((i for i in tray_items() if i not in before), None), app)
+                item = wait_for("tray after connection preparation error", lambda: next((i for i in tray_items() if i not in before), None), app)
                 assert not fixture.loaded.is_set(), "Invalid local authentication opened a board"
                 fixture.alive()
-                menu(item, "Exit omo and stop local server")
+                menu(item, "Exit omo")
                 assert app.wait(timeout=60) == 0
                 assert fixture.stopped.is_set(), "Failed connection discarded owned server cleanup"
                 assert fixture.requests.count("/stop") == 1
@@ -446,8 +446,8 @@ def run(args):
                 continue
             wait_for("remote board fixture load", fixture.ready, app)
             board = wait_for("visible board window", lambda: windows(fixture.label, True), app)[0]
-            if not attached:
-                item = wait_for("owned tray registration", lambda: next((i for i in tray_items() if i not in before), None), app)
+            # The tray icon is the only menu: it exists for every connection, owned or not.
+            item = wait_for("tray registration", lambda: next((i for i in tray_items() if i not in before), None), app)
             if name.startswith("owned-crash-"):
                 path = fixture.home / "run/runtime.json"
                 stale_runtime = path.read_bytes()
@@ -456,13 +456,14 @@ def run(args):
                 fixture.close()
                 assert not fixture.thread.is_alive()
                 if name == "owned-crash-explicit-exit":
-                    # A dead server legitimately loses its tray on refresh.
-                    # Native Exit invokes the same Quit path without racing
-                    # tray removal; live tray Exit is covered above.
-                    assert accessible_action(app, "omo ui", Atspi.Role.MENU).get_action_iface().do_action(0)
-                    assert accessible_action(app, "Exit omo", Atspi.Role.MENU_ITEM).get_action_iface().do_action(0)
+                    menu(item, "Exit omo")
                 else:
                     close_window(board)
+                    if not stop:
+                        # The default close hides to the tray even for a dead server;
+                        # only the tray's Exit ends the app, and it sends no stop.
+                        wait_for("crashed owned window hidden", lambda: windows(fixture.label, False), app)
+                        menu(item, "Exit omo")
                 assert app.wait(timeout=60) == 0
                 assert not fixture.stopped.is_set(), "Crashed server was sent a stop request"
                 assert fixture.requests.count("/stop") == 0
@@ -484,19 +485,19 @@ def run(args):
                 close_window(setup)
             else:
                 close_window(board)
-            if not attached and not stop and name != "owned-disconnect":
-                wait_for("owned window hidden after WM_DELETE_WINDOW", lambda: windows(fixture.label, False), app)
+            if not stop and name != "owned-disconnect":
+                # Closing hides to the tray by default, whoever started the server.
+                wait_for("window hidden after WM_DELETE_WINDOW", lambda: windows(fixture.label, False), app)
                 fixture.alive()
                 assert not fixture.stopped.is_set()
                 menu(item, "Open omo")
                 wait_for("tray Open restores board window", lambda: windows(fixture.label, True), app)
                 fixture.alive()
-                menu(item, "Exit omo and stop local server")
+                menu(item, "Exit omo")
             assert app.wait(timeout=60) == 0
             if attached:
                 fixture.alive()
                 assert not fixture.stopped.is_set(), "Closing an attached/direct board stopped its independent server"
-                assert tray_items() == before, "An attached/direct connection created an owned tray"
                 assert fixture.requests.count("/stop") == 0
             else:
                 assert fixture.stopped.is_set(), "Owned exit did not stop the captured server"
