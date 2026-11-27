@@ -92,6 +92,13 @@ func setLSPDelivery(t *testing.T, h *harness, way string) {
 	}
 }
 
+// reportsDecided is how many reports the delivery has finished with.
+func (h *harness) reportsDecided() int {
+	h.e.lspOut.mu.Lock()
+	defer h.e.lspOut.mu.Unlock()
+	return h.e.lspOut.decided
+}
+
 // diagnose makes the fake language server report message in dev's worktree
 // and waits until the runtime has seen it.
 func (h *harness) diagnose(dev board.EngineSession, file, message string) {
@@ -180,13 +187,17 @@ func TestLSPChatDeliveryOfTheProfileWinsOverAnActiveListener(t *testing.T) {
 func TestLSPMCPDeliveryOfTheProfileNeverTypesAnIssue(t *testing.T) {
 	h, listeners := lspNotifyHarness(t, api.LSPDeliveryMCP)
 	dev := h.lspDeveloper("Forced to MCP")
-	// No listener: the report is dropped, not typed.
+	// No listener: the report is dropped, not typed. The next diagnosis and
+	// the listener wait until that report is decided.
+	before := h.reportsDecided()
 	h.diagnose(dev, "a.txt", "unheard problem")
+	h.waitFor("the first report to be decided", func() bool { return h.reportsDecided() == before+1 })
 	listeners.set(dev.ID, true)
 	h.diagnose(dev, "a.txt", "heard problem")
-	// Reports are delivered in order, so the second one's arrival means the
-	// first one was already decided.
 	h.waitFor("the MCP notification", func() bool { return len(listeners.received(dev.ID)) == 1 })
+	if got := listeners.received(dev.ID); !strings.Contains(got[0], "heard problem") || strings.Contains(got[0], "unheard problem") {
+		t.Fatalf("the notification is %v", got)
+	}
 	if lines := h.chatLines(dev.ID); hasLine(lines, "problem") {
 		t.Fatalf("forced MCP typed an issue: %v", lines)
 	}

@@ -30,6 +30,9 @@ type lspDelivery struct {
 	stop    chan struct{}
 	done    chan struct{}
 	unsub   func()
+	// decided counts the reports whose delivery is finished: told over MCP,
+	// typed, or dropped. Tests wait on it for the exact report they sent.
+	decided int
 }
 
 // subscribeLSP delivers the reports of the engine's LSP runtime to the
@@ -75,6 +78,9 @@ func (e *Engine) subscribeLSP() {
 				d.pending = d.pending[1:]
 				d.mu.Unlock()
 				e.deliverLSP(r)
+				d.mu.Lock()
+				d.decided++
+				d.mu.Unlock()
 			}
 		}
 	}()
