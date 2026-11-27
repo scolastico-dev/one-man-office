@@ -118,6 +118,7 @@ impl Resources {
                 profile_path,
                 Some(&mut prepare_profile),
                 None,
+                forward.hide_browser_controls,
             ) {
                 crate::windows::close_preview(app, &id);
                 tauri::async_runtime::block_on(listener.stop())?;
@@ -154,7 +155,7 @@ impl Resources {
             .ok_or("That exposure has already ended.")?;
         let entry = self.entries.remove(index);
         close_entry(app, entry)?;
-        if let Some(setup) = app.get_webview_window("setup") {
+        if let Some(setup) = crate::windows::get(&app, "setup") {
             let _ = setup.eval("window.dispatchEvent(new Event('omo-forwards-changed'))");
         }
         Ok(self.snapshot())
@@ -223,8 +224,7 @@ pub fn retired_window(app: &AppHandle, group: String, destroyed: String) {
         let Ok(_operation) = state.desktop.operation.lock() else {
             return;
         };
-        if app
-            .webview_windows()
+        if crate::windows::all(&app)
             .keys()
             .any(|label| label != &destroyed && label.starts_with(&format!("preview-{group}-")))
         {
@@ -315,7 +315,14 @@ mod permissions {
                     .is_some(),
                 "setup lost {command}"
             );
-            for label in ["setup", "board-1", "preview-family-1", "preview-family-2"] {
+            for label in [
+                "setup",
+                "board-1",
+                "preview-family-1",
+                "preview-family-2",
+                "browser-board-1",
+                "browser-preview-family-1",
+            ] {
                 for url in [
                     "http://app-0123456789abcdef0123456789abcdef.omo/start",
                     "https://board.example/",

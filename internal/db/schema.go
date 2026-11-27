@@ -363,4 +363,6 @@ UPDATE ticket_projects SET last_export_commit=export_commit,last_export_url=expo
 ALTER TABLE tickets ADD COLUMN followup_review INTEGER NOT NULL DEFAULT 0 CHECK (followup_review IN (0,1));
 ALTER TABLE tickets ADD COLUMN reexport_pending INTEGER NOT NULL DEFAULT 0 CHECK (reexport_pending IN (0,1));
 `,
+	// Version 14: native browser controls default to visible for existing forwards.
+	`ALTER TABLE proxy_forwards ADD COLUMN hide_browser_controls INTEGER NOT NULL DEFAULT 0 CHECK (hide_browser_controls IN (0,1));`,
 }

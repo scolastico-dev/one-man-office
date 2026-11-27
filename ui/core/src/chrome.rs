@@ -5,7 +5,7 @@ pub fn trusted_setup_document(url: &url::Url) -> bool {
         "http" | "https" => url.host_str() == Some("tauri.localhost") && url.port().is_none(),
         _ => false,
     };
-    local && url.path() == "/" && url.query().is_none() && url.fragment().is_none()
+    local && matches!(url.path(), "" | "/") && url.query().is_none() && url.fragment().is_none()
 }
 pub fn host_window_title(title: &str) -> String {
     format!(
@@ -31,4 +31,49 @@ mod close_tests {
             "https://board.example/omo-ui:close"
         )));
     }
+}
+
+/// The board keeps its own chrome; app documents get browser controls by default.
+pub fn browser_controls_visible(url: &url::Url, board_origin: Option<&str>, hidden: bool) -> bool {
+    if hidden || !matches!(url.scheme(), "http" | "https") {
+        return false;
+    }
+    if board_origin
+        .and_then(|origin| url::Url::parse(origin).ok())
+        .is_some_and(|board| board.origin() == url.origin())
+    {
+        return url.path().starts_with("/proxy/");
+    }
+    true
+}
+
+/// Decode the shell-only envelope used to navigate a reserved blank window.
+/// This does not authorize the destination: callers must apply their link policy.
+pub fn browser_open_request(request: &url::Url) -> Option<(url::Url, bool)> {
+    if request.scheme() != "omo-ui"
+        || request.path() != "open"
+        || request.host_str().is_some()
+        || request.fragment().is_some()
+    {
+        return None;
+    }
+    let (mut target, mut hidden) = (None, None);
+    for (key, value) in request.query_pairs() {
+        match key.as_ref() {
+            "url" if target.is_none() => {
+                let url = url::Url::parse(&value).ok()?;
+                target = crate::links::outside_target(&url);
+                target.as_ref()?;
+            }
+            "hide_browser_controls" if hidden.is_none() => {
+                hidden = Some(match value.as_ref() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return None,
+                });
+            }
+            _ => return None,
+        }
+    }
+    Some((target?, hidden.unwrap_or(false)))
 }

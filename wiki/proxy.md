@@ -46,12 +46,12 @@ omo ai proxy add --port 3000 --name "relative app" --strip-prefix
 
 The MCP equivalents are `proxy_add`, `proxy_list` and `proxy_remove`, with
 `ticket`, `host`, `port`, `scheme`, `name`, `start_path`, `strip_prefix` and
-`verify_tls` fields on add. They use the same definitions and permissions as
+`verify_tls` and `hide_browser_controls` fields on add. They use the same definitions and permissions as
 the CLI. Omit `ticket` for the agent's own ticket; an agent cannot create a
 global forward. List accepts an optional ticket; remove takes an `id`.
 
 Only port and name are required. The target defaults to `http://127.0.0.1`,
-start path `/`, `strip_prefix=false`, `verify_tls=false`. Any target host/IP
+start path `/`, `strip_prefix=false`, `verify_tls=false`, `hide_browser_controls=false`. Any target host/IP
 (including IPv6) and port 1–65535 are allowed; there is no target allowlist.
 An HTTPS target's self-signed certificate is accepted by default; enable
 `--verify-tls` / **Verify TLS** to require normal certificate validation.
@@ -300,3 +300,12 @@ See [Plugins — Owned Web UI forwards](plugins.md#owned-web-ui-forwards) for th
 exact helpers, schema, timing semantics and free-loopback-port candidate contract.
 Always use user-only Open for the browser destination; helper addresses never
 contain a login token or substitute for sign-in.
+
+### Native browser controls
+
+Forwards opened in omo ui show Address, Back, Forward, Reload and Go by default.
+Set `hide_browser_controls: true` during registration, or pass
+`omo ai proxy add --hide-browser-controls`, for an app window without controls.
+The flag is stored on the forward and returned by the registry and Open API.
+It does not change routing or authentication. VS Code forwards set it; ordinary
+debug forwards leave it false. A normal web browser retains its own controls.

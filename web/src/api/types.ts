@@ -1571,6 +1571,7 @@ export interface PluginRun {
 }
 
 export interface PluginRunResult {
+  hide_browser_controls?: boolean
   message: string
   url?: string
   forward_id?: string
@@ -1617,6 +1618,7 @@ export interface ImageEventData {
 
 /** A registered web UI. Null ticket means global; base_path is the app's required path-mode base. */
 export interface ProxyForward {
+  hide_browser_controls?: boolean
   plugin?: string
   task_id?: string
   id: string
@@ -1634,6 +1636,7 @@ export interface ProxyForward {
 
 /** Registration only; the target process is started separately. */
 export interface CreateProxyForward {
+  hide_browser_controls?: boolean
   ticket: number | null
   host: string
   port: number

@@ -52,7 +52,7 @@ test('default pin verifies before launch and pending completes',function()
  same(f.artifact_options.sha256,'2f6db6c3e8b733dd6b3aeee83532e148b2bae2e392353ba85452d03572348962')
  contains(f.artifact_options.url,'/v4.145.2/');same(f.artifact_options.strip_components,1)
  f:ready();r=f:run('status-ticket');same(#f.starts,1);same(f.starts[1].ticket,7);contains(f.starts[1].command,'/lib/node')
- same(f.identity,'/work/-- quoted " 世界');same(f.forward_options.host,'127.0.0.1');same(f.forward_options.strip_prefix,true)
+ same(f.identity,'/work/-- quoted " 世界');same(f.forward_options.host,'127.0.0.1');same(f.forward_options.hide_browser_controls,true);same(f.forward_options.strip_prefix,true)
  same(f.starts[1].temp_dir,'temp-1');same(f.starts[1].args[10],'/tmp/omo-1')
  f.tasks[1].output={'OMO_EDITOR_READY'};r=f:run('status-ticket');same(r.forward_id,f.forwards[1].id);same(f.watch.seconds,1800);same(r.url,nil)
 end)
@@ -174,7 +174,7 @@ test('both editors preserve path bases and select root for subdomains',function(
   for _,subdomain in ipairs({false,true}) do
    local f=fixture();f.config.editor=editor;local add=f.omo.forward_add
    if subdomain then f.omo.forward_add=function(a)local v=add(a);v.address='http://'..v.id..'.apps.localhost/';return v end end
-   f:opened();same(f.starts[1].args[9],subdomain and '/' or '/proxy/00000000000000000000000000000001/');same(f.forward_options.host,'127.0.0.1');same(f.forward_options.strip_prefix,editor=='code-server')
+   f:opened();same(f.starts[1].args[9],subdomain and '/' or '/proxy/00000000000000000000000000000001/');same(f.forward_options.host,'127.0.0.1');same(f.forward_options.hide_browser_controls,true);same(f.forward_options.strip_prefix,editor=='code-server')
   end
  end
 end)

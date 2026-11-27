@@ -15,6 +15,16 @@ class TrustedChrome(private val activity:Activity, private val setup:WebView) {
     val caption=TextView(activity)
     val connection=Button(activity)
     private var board:WebView?=null
+    private var navigate:(String)->Unit={}
+    private var browserHidden=true
+    private val browser=BrowserControls(activity) {action,url ->
+        when(action) {
+            "back" -> board?.goBack()
+            "forward" -> board?.goForward()
+            "reload" -> board?.reload()
+            "navigate" -> navigate(url)
+        }
+    }
     init {
         val parent=setup.parent as ViewGroup
         val index=parent.indexOfChild(setup)
@@ -31,6 +41,7 @@ class TrustedChrome(private val activity:Activity, private val setup:WebView) {
         connection.setOnClickListener {showSetup()}
         header.addView(connection)
         frame.addView(header)
+        frame.addView(browser)
         frame.addView(setup,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
         parent.addView(frame,index,layout)
         showSetup()
@@ -44,17 +55,25 @@ class TrustedChrome(private val activity:Activity, private val setup:WebView) {
         caption.text="omo ui · Host content"
         frame.setBackgroundColor(Color.rgb(83,49,26))
         activity.title=caption.text
+        browser.visibility=if(browserHidden) View.GONE else View.VISIBLE
     }
     fun showSetup() {
         board?.visibility=View.GONE
+        browser.visibility=View.GONE
         setup.visibility=View.VISIBLE
         caption.text="omo ui · Trusted Connection"
         frame.setBackgroundColor(Color.rgb(29,66,128))
         activity.title=caption.text
     }
+    fun updateBrowser(url:String,hidden:Boolean,onNavigate:(String)->Unit) {
+        browserHidden=hidden
+        navigate=onNavigate
+        browser.update(url,hidden || setup.visibility==View.VISIBLE)
+    }
     fun closeBoard() {
         board?.let {frame.removeView(it);it.stopLoading();it.destroy()}
         board=null
+        browserHidden=true
         showSetup()
     }
 }

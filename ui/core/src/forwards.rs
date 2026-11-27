@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct RegisteredForward {
+    #[serde(default)]
+    pub hide_browser_controls: bool,
     pub id: String,
     #[serde(default)]
     pub name: String,

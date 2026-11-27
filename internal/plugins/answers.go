@@ -67,6 +67,14 @@ func answer(result any) (api.PluginRunResult, error) {
 		}
 		out := api.PluginRunResult{}
 		for k, value := range v {
+			if k == "hide_browser_controls" {
+				hidden, ok := value.(bool)
+				if !ok {
+					return api.PluginRunResult{}, errAnswer
+				}
+				out.HideBrowserControls = hidden
+				continue
+			}
 			s, ok := value.(string)
 			if !ok {
 				return api.PluginRunResult{}, errAnswer
