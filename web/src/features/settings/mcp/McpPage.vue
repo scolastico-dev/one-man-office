@@ -142,28 +142,30 @@ const naming = ref(false)
         </p>
       </Callout>
       <p v-if="!loaded" class="mcp__note">Reading the MCP servers…</p>
-      <p v-else-if="servers.length === 0 && !loadError" class="mcp__note" data-no-mcp-servers>No MCP server yet.</p>
-      <McpServerList v-else :servers="servers" :states="states" :selected="selected" :controls="formId" @select="toggle" />
+      <p v-else-if="servers.length === 0 && selected === null && !loadError" class="mcp__note" data-no-mcp-servers>No MCP server yet.</p>
+      <McpServerList v-else :servers="servers" :states="states" :selected="selected" :controls="formId" @select="toggle">
+        <template #detail>
+          <Callout v-if="editor.busyNote.value" tone="warn" data-editor-busy>
+            <p>{{ editor.busyNote.value }}</p>
+          </Callout>
+          <McpServerEditor
+            v-if="selected !== null"
+            :key="selected"
+            :name="selected"
+            :initial="initial"
+            :state="stateOfOpen"
+            :off="off"
+            :form-id="formId"
+            @dirty="(d) => (editor.dirty.value = d)"
+            @busy="(b) => (editor.busy.value = b)"
+            @deleted="deleted"
+            @close="closeNew"
+          />
+        </template>
+      </McpServerList>
       <div class="mcp__buttons">
         <UiButton ref="newButton" data-new-mcp-server @click="naming = true">Add MCP server…</UiButton>
       </div>
-
-      <Callout v-if="editor.busyNote.value" tone="warn" data-editor-busy>
-        <p>{{ editor.busyNote.value }}</p>
-      </Callout>
-      <McpServerEditor
-        v-if="selected !== null"
-        :key="selected"
-        :name="selected"
-        :initial="initial"
-        :state="stateOfOpen"
-        :off="off"
-        :form-id="formId"
-        @dirty="(d) => (editor.dirty.value = d)"
-        @busy="(b) => (editor.busy.value = b)"
-        @deleted="deleted"
-        @close="closeNew"
-      />
 
       <McpSwitches @enabled="(on) => (off = !on)" />
     </FormSection>

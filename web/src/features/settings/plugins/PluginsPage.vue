@@ -89,27 +89,29 @@ async function installed(info: PluginInfo) {
       </Callout>
       <p v-if="!loaded && !list.error.value" class="plugins__note">Reading the plugins…</p>
       <p v-else-if="loaded && empty" class="plugins__note" data-no-plugins>No plugin installed.</p>
-      <PluginList v-else-if="loaded" :plugins="plugins" :settings="settings" :selected="selected" :controls="boxId" @select="toggle" />
+      <PluginList v-else-if="loaded" :plugins="plugins" :settings="settings" :selected="selected" :controls="boxId" @select="toggle">
+        <template #detail>
+          <Callout v-if="editor.busyNote.value" tone="warn" data-editor-busy>
+            <p>{{ editor.busyNote.value }}</p>
+          </Callout>
+          <PluginDetail
+            v-if="selected !== null"
+            :key="selected"
+            :name="selected"
+            :info="openInfo"
+            :settings="openSettings"
+            :box-id="boxId"
+            @dirty="(d) => (editor.dirty.value = d)"
+            @busy="(b) => (editor.busy.value = b)"
+            @info="list.take"
+            @removed="removed"
+            @reload="list.reload()"
+          />
+        </template>
+      </PluginList>
       <div>
         <UiButton ref="installButton" data-install-plugin @click="installing = true">Install plugin…</UiButton>
       </div>
-
-      <Callout v-if="editor.busyNote.value" tone="warn" data-editor-busy>
-        <p>{{ editor.busyNote.value }}</p>
-      </Callout>
-      <PluginDetail
-        v-if="selected !== null"
-        :key="selected"
-        :name="selected"
-        :info="openInfo"
-        :settings="openSettings"
-        :box-id="boxId"
-        @dirty="(d) => (editor.dirty.value = d)"
-        @busy="(b) => (editor.busy.value = b)"
-        @info="list.take"
-        @removed="removed"
-        @reload="list.reload()"
-      />
     </FormSection>
 
     <PluginCatalog ref="catalog" :settings="settings" :names="names" @installed="installed" />

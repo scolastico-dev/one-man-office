@@ -31,32 +31,51 @@ const rows = computed<PluginInfo[]>(() => {
   }
   return out.sort((a, b) => a.name.localeCompare(b.name))
 })
+/** The names in the list, and the open one last while nothing is stored under it yet: its form stays in the same row once it is saved. */
+const order = computed(() => {
+  const names = rows.value.map((x) => x.name)
+  return props.selected !== null && !names.includes(props.selected) ? [...names, props.selected] : names
+})
+const itemOf = (n: string) => rows.value.find((x) => x.name === n)
 </script>
 
 <template>
-  <ul class="plugin-list" data-plugin-list>
-    <li v-for="p in rows" :key="p.name" class="plugin-list__row" :class="{ 'plugin-list__row--open': selected === p.name }" :data-plugin="p.name">
-      <div class="plugin-list__main">
-        <p class="plugin-list__name">
-          <span>{{ visibleText(p.name) }}</span>
-          <span v-if="p.version" class="plugin-list__version">{{ visibleText(p.version) }}</span>
-          <StatusBadge :tone="stateWords(PLUGIN_STATES, shownState(p)).tone" :text="stateWords(PLUGIN_STATES, shownState(p)).text" data-plugin-state />
-        </p>
-        <p v-if="p.description" class="plugin-list__desc">{{ visibleText(p.description) }}</p>
-        <p class="plugin-list__meta" data-plugin-last-run>
-          <template v-if="p.last_run_at">Last ran <RelativeTime :at="p.last_run_at" />, on {{ visibleText(eventNoun(p.last_event)) }}</template>
-          <template v-else>Has not run yet</template>
-        </p>
-      </div>
-      <UiButton
-        size="sm"
-        :aria-expanded="selected === p.name ? 'true' : 'false'"
-        :aria-controls="selected === p.name ? (controls ?? fallback) : undefined"
-        data-plugin-toggle
-        @click="emit('select', p.name)"
-      >
-        {{ selected === p.name ? 'Close' : 'Edit' }}<span class="sr-only"> {{ visibleText(p.name) }}</span>
-      </UiButton>
+  <ul v-if="order.length > 0" class="plugin-list" data-plugin-list>
+    <li v-for="n in order" :key="n" class="plugin-list__row" :class="{ 'plugin-list__row--open': selected === n }" :data-plugin="n">
+      <template v-for="p in [itemOf(n)]" :key="n">
+        <div v-if="p" class="plugin-list__head">
+            <div class="plugin-list__main">
+              <p class="plugin-list__name">
+                <span>{{ visibleText(p.name) }}</span>
+                <span v-if="p.version" class="plugin-list__version">{{ visibleText(p.version) }}</span>
+                <StatusBadge :tone="stateWords(PLUGIN_STATES, shownState(p)).tone" :text="stateWords(PLUGIN_STATES, shownState(p)).text" data-plugin-state />
+              </p>
+              <p v-if="p.description" class="plugin-list__desc">{{ visibleText(p.description) }}</p>
+              <p class="plugin-list__meta" data-plugin-last-run>
+                <template v-if="p.last_run_at">Last ran <RelativeTime :at="p.last_run_at" />, on {{ visibleText(eventNoun(p.last_event)) }}</template>
+                <template v-else>Has not run yet</template>
+              </p>
+            </div>
+            <UiButton
+              size="sm"
+              :aria-expanded="selected === p.name ? 'true' : 'false'"
+              :aria-controls="selected === p.name ? (controls ?? fallback) : undefined"
+              data-plugin-toggle
+              @click="emit('select', p.name)"
+            >
+              {{ selected === p.name ? 'Close' : 'Edit' }}<span class="sr-only"> {{ visibleText(p.name) }}</span>
+            </UiButton>
+        </div>
+        <div v-else class="plugin-list__head">
+          <div class="plugin-list__main">
+            <p class="plugin-list__name">
+              <span>{{ visibleText(n) }}</span>
+              <StatusBadge tone="muted" text="not saved yet" data-not-saved />
+            </p>
+          </div>
+        </div>
+      </template>
+      <slot v-if="selected === n" name="detail" :entry="n" />
     </li>
   </ul>
 </template>
@@ -69,16 +88,20 @@ const rows = computed<PluginInfo[]>(() => {
   list-style: none;
 }
 .plugin-list__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: calc(var(--omo-space) * 3);
-  padding: calc(var(--omo-space) * 2) calc(var(--omo-space) * 2.5);
   border-bottom: var(--omo-border) solid var(--omo-line);
   border-left: var(--omo-edge) solid transparent;
 }
 .plugin-list__row--open {
   border-left-color: var(--omo-accent);
+}
+.plugin-list__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--omo-space) * 3);
+  padding: calc(var(--omo-space) * 2) calc(var(--omo-space) * 2.5);
+}
+.plugin-list__row--open > .plugin-list__head {
   background: var(--omo-select);
 }
 .plugin-list__main {
@@ -108,7 +131,7 @@ const rows = computed<PluginInfo[]>(() => {
   font-size: var(--omo-text-xs);
   line-height: var(--omo-text-xs-lh);
 }
-.plugin-list__row > :deep(button) {
+.plugin-list__head > :deep(button) {
   flex-shrink: 0;
 }
 </style>

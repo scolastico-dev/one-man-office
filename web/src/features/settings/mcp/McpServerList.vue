@@ -5,7 +5,7 @@
 // without a sign-in says it needs one.
 // Names and messages can come from files anyone with access to omo's home
 // can write, so they are shown as visible text.
-import { useId } from 'vue'
+import { computed, useId } from 'vue'
 import type { MCPServer, MCPServerState } from '../../../api/types'
 import StatusBadge from '../../../components/ui/StatusBadge.vue'
 import UiButton from '../../../components/ui/UiButton.vue'
@@ -30,37 +30,56 @@ const failureOf = (name: string): string => {
 }
 const words = (name: string) => stateWords((stateOf(name) ?? unknownState(name)).state)
 const fallback = useId()
+/** The names in the list, and the open one last while nothing is stored under it yet: its form stays in the same row once it is saved. */
+const order = computed(() => {
+  const names = props.servers.map((x) => x.name)
+  return props.selected !== null && !names.includes(props.selected) ? [...names, props.selected] : names
+})
+const itemOf = (n: string) => props.servers.find((x) => x.name === n)
 </script>
 
 <template>
-  <ul class="mcp-list" data-mcp-server-list>
-    <li v-for="s in servers" :key="s.name" class="mcp-list__row" :class="{ 'mcp-list__row--open': selected === s.name }" :data-mcp-server="s.name">
-      <div class="mcp-list__main">
-        <p class="mcp-list__name">
-          <span>{{ visibleText(s.name) }}</span>
-          <StatusBadge v-if="stateOf(s.name)" :tone="words(s.name).tone" :text="words(s.name).text" data-mcp-server-state />
-          <StatusBadge v-if="!s.enabled && stateOf(s.name)?.state !== 'disabled'" tone="muted" text="off" />
-          <StatusBadge v-if="s.global" tone="accent" text="also without session" title="Also available without an omo session" data-mcp-server-global />
-        </p>
-        <p v-if="s.description" class="mcp-list__meta">{{ visibleText(s.description) }}</p>
-        <p class="mcp-list__meta" data-mcp-server-what>{{ visibleText(transportWords(s)) }} · {{ visibleText(reachWords(s)) }}</p>
-        <p v-if="stateOf(s.name)?.state === 'running'" class="mcp-list__meta" data-mcp-server-tools>{{ toolWords(stateOf(s.name)!) }}</p>
-        <p v-if="stateOf(s.name)?.state === 'needs_login'" class="mcp-list__warn" data-mcp-server-login>
-          omo is not signed in at this server; Connect in its form signs in.
-        </p>
-        <p v-if="failureOf(s.name)" class="mcp-list__error" data-mcp-server-failure>
-          {{ visibleText(failureOf(s.name)) }}
-        </p>
-      </div>
-      <UiButton
-        size="sm"
-        :aria-expanded="selected === s.name ? 'true' : 'false'"
-        :aria-controls="selected === s.name ? (controls ?? fallback) : undefined"
-        data-mcp-server-toggle
-        @click="emit('select', s.name)"
-      >
-        {{ selected === s.name ? 'Close' : 'Edit' }}<span class="sr-only"> {{ visibleText(s.name) }}</span>
-      </UiButton>
+  <ul v-if="order.length > 0" class="mcp-list" data-mcp-server-list>
+    <li v-for="n in order" :key="n" class="mcp-list__row" :class="{ 'mcp-list__row--open': selected === n }" :data-mcp-server="n">
+      <template v-for="s in [itemOf(n)]" :key="n">
+        <div v-if="s" class="mcp-list__head">
+            <div class="mcp-list__main">
+              <p class="mcp-list__name">
+                <span>{{ visibleText(s.name) }}</span>
+                <StatusBadge v-if="stateOf(s.name)" :tone="words(s.name).tone" :text="words(s.name).text" data-mcp-server-state />
+                <StatusBadge v-if="!s.enabled && stateOf(s.name)?.state !== 'disabled'" tone="muted" text="off" />
+                <StatusBadge v-if="s.global" tone="accent" text="also without session" title="Also available without an omo session" data-mcp-server-global />
+              </p>
+              <p v-if="s.description" class="mcp-list__meta">{{ visibleText(s.description) }}</p>
+              <p class="mcp-list__meta" data-mcp-server-what>{{ visibleText(transportWords(s)) }} · {{ visibleText(reachWords(s)) }}</p>
+              <p v-if="stateOf(s.name)?.state === 'running'" class="mcp-list__meta" data-mcp-server-tools>{{ toolWords(stateOf(s.name)!) }}</p>
+              <p v-if="stateOf(s.name)?.state === 'needs_login'" class="mcp-list__warn" data-mcp-server-login>
+                omo is not signed in at this server; Connect in its form signs in.
+              </p>
+              <p v-if="failureOf(s.name)" class="mcp-list__error" data-mcp-server-failure>
+                {{ visibleText(failureOf(s.name)) }}
+              </p>
+            </div>
+            <UiButton
+              size="sm"
+              :aria-expanded="selected === s.name ? 'true' : 'false'"
+              :aria-controls="selected === s.name ? (controls ?? fallback) : undefined"
+              data-mcp-server-toggle
+              @click="emit('select', s.name)"
+            >
+              {{ selected === s.name ? 'Close' : 'Edit' }}<span class="sr-only"> {{ visibleText(s.name) }}</span>
+            </UiButton>
+        </div>
+        <div v-else class="mcp-list__head">
+          <div class="mcp-list__main">
+            <p class="mcp-list__name">
+              <span>{{ visibleText(n) }}</span>
+              <StatusBadge tone="muted" text="not saved yet" data-not-saved />
+            </p>
+          </div>
+        </div>
+      </template>
+      <slot v-if="selected === n" name="detail" :entry="n" />
     </li>
   </ul>
 </template>
@@ -73,16 +92,20 @@ const fallback = useId()
   list-style: none;
 }
 .mcp-list__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: calc(var(--omo-space) * 3);
-  padding: calc(var(--omo-space) * 2) calc(var(--omo-space) * 2.5);
   border-bottom: var(--omo-border) solid var(--omo-line);
   border-left: var(--omo-edge) solid transparent;
 }
 .mcp-list__row--open {
   border-left-color: var(--omo-accent);
+}
+.mcp-list__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--omo-space) * 3);
+  padding: calc(var(--omo-space) * 2) calc(var(--omo-space) * 2.5);
+}
+.mcp-list__row--open > .mcp-list__head {
   background: var(--omo-select);
 }
 .mcp-list__main {
@@ -115,7 +138,7 @@ const fallback = useId()
 .mcp-list__error {
   color: var(--omo-danger);
 }
-.mcp-list__row > :deep(button) {
+.mcp-list__head > :deep(button) {
   flex-shrink: 0;
 }
 </style>
