@@ -17,3 +17,7 @@ func DefaultShell() (string, []string) {
 	}
 	return "cmd.exe", nil
 }
+
+// accountShell has no answer on Windows: the default shell is PowerShell, else
+// the command interpreter.
+func accountShell() string { return "" }

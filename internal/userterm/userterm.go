@@ -59,6 +59,13 @@ type Info struct {
 	EndedAt   *time.Time
 }
 
+// ConfiguredShellError is returned by Open when the shell the user chose in
+// the settings cannot be started.
+type ConfiguredShellError struct{ Err error }
+
+func (e *ConfiguredShellError) Error() string { return "the configured shell: " + e.Err.Error() }
+func (e *ConfiguredShellError) Unwrap() error { return e.Err }
+
 // Change reports a change of the set of shells. Kind is "opened", "exited" or
 // "closed".
 type Change struct {
@@ -80,7 +87,11 @@ type Options struct {
 	MaxRunning, MaxKept int
 	// Shell returns the shell command; nil uses DefaultShell.
 	Shell func() (cmd string, args []string)
-	Now   func() time.Time
+	// Configured returns the shell the user chose in the settings ("" for
+	// none). A new shell starts it instead of Shell's; one that cannot be
+	// found refuses the terminal, it never falls back to another shell.
+	Configured func() string
+	Now        func() time.Time
 }
 
 type shell struct {
@@ -222,6 +233,15 @@ func (m *Manager) Open(s Spec) (Info, error) {
 	}
 
 	cmd, args := m.o.Shell()
+	if m.o.Configured != nil {
+		if c := m.o.Configured(); strings.TrimSpace(c) != "" {
+			p, err := ResolveShell(c)
+			if err != nil {
+				return fail(&ConfiguredShellError{Err: err})
+			}
+			cmd, args = p, nil
+		}
+	}
 	env := stripIdentity(m.o.Env())
 	if s.Verify != nil {
 		if err := s.Verify(); err != nil {

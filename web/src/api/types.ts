@@ -556,6 +556,8 @@ export interface UISettings {
   open_tickets_as_page: boolean
   /** Screen reader software gets a text copy of the output of every terminal. */
   screen_reader_mode: boolean
+  /** The shell the terminals the user opens start: a program name on PATH or an absolute path; empty is the user's default shell. */
+  terminal_shell: string
 }
 
 export interface BranchSettings {

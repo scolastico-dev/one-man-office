@@ -763,3 +763,37 @@ func TestRunStopEndsShells(t *testing.T) {
 	waitGroupGone(t, pid)
 	waitGone(t, child)
 }
+
+// ui.terminal_shell decides which program a new terminal starts, from the
+// next terminal on; one that cannot start refuses the terminal.
+func TestTerminalShellSettingChoosesTheShell(t *testing.T) {
+	s, b := shellServer(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	marker := filepath.Join(t.TempDir(), "marker")
+	fish := filepath.Join(t.TempDir(), "fish")
+	if err := os.WriteFile(fish, []byte("#!/bin/sh\nprintf '%s' \"$0\" > "+marker+"\nexec cat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, asUser(b, s, "PATCH", "/api/settings", map[string]any{"ui": map[string]any{"terminal_shell": fish}}).StatusCode, http.StatusOK)
+	if !strings.Contains(readFile(t, s, "settings.yaml"), "terminal_shell: "+fish) {
+		t.Fatal("settings.yaml does not hold the key")
+	}
+	sh := openShell(t, b, s, api.OpenTerminalRequest{Home: true})
+	waitFor(t, "the configured shell started", func() bool {
+		got, err := os.ReadFile(marker)
+		return err == nil && string(got) == fish
+	})
+	if err := s.shells.Close(sh.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// A shell that is not there refuses the terminal; no other shell starts.
+	wantStatus(t, asUser(b, s, "PATCH", "/api/settings", map[string]any{"ui": map[string]any{"terminal_shell": filepath.Join(home, "missing")}}).StatusCode, http.StatusOK)
+	missing := filepath.Join(home, "missing")
+	refusedShell(t, b, s, api.OpenTerminalRequest{Home: true}, http.StatusUnprocessableEntity, "validation",
+		fmt.Sprintf("the configured shell: %q is not an executable file. Change it under Settings, General, or clear it to use your default shell.", missing))
+
+	// A value that is no program name or absolute path is not saved.
+	wantStatus(t, asUser(b, s, "PATCH", "/api/settings", map[string]any{"ui": map[string]any{"terminal_shell": "fish -l"}}).StatusCode, http.StatusUnprocessableEntity)
+}

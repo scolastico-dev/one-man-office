@@ -81,6 +81,8 @@ const (
 	maxInWorkLimit    = 64
 	maxTimeoutsLimit  = 100
 	maxWorkspaceRoots = 32
+	// maxTerminalShell is the longest ui.terminal_shell.
+	maxTerminalShell  = 4096
 	maxIgnorePatterns = 100
 	minHealthAfter    = time.Minute
 	maxHealthAfter    = 7 * 24 * time.Hour
@@ -192,6 +194,9 @@ func (g General) Validate() error {
 				return fieldErr(pkey, "%s must be a folder name or a path below the root, may use * ? and [ ], must not use ** and must not start or end with /", pkey)
 			}
 		}
+	}
+	if err := validateTerminalShell(g.UI.TerminalShell); err != nil {
+		return err
 	}
 	if err := validateImages(g.Images); err != nil {
 		return err
@@ -637,4 +642,43 @@ func LoadGeneral(path string) General {
 		return Defaults()
 	}
 	return g
+}
+
+// validateTerminalShell checks ui.terminal_shell: empty (the user's default
+// shell), a program name for PATH, or an absolute path of any system (a
+// settings file may come from another one). Whether the program exists is
+// checked when a terminal starts, on the machine that runs it.
+func validateTerminalShell(v string) error {
+	const key = "ui.terminal_shell"
+	if v == "" {
+		return nil
+	}
+	if len(v) > maxTerminalShell {
+		return fieldErr(key, "%s may be at most %d characters", key, maxTerminalShell)
+	}
+	if hasHidden(v) {
+		return fieldErr(key, "%s must not hold control, invisible or direction characters", key)
+	}
+	if strings.TrimSpace(v) != v {
+		return fieldErr(key, "%s must not start or end with a space", key)
+	}
+	if !strings.ContainsAny(v, `/\`) {
+		if strings.ContainsAny(v, " \t") {
+			return fieldErr(key, "%s is one program, without arguments: a name on PATH or an absolute path", key)
+		}
+		return nil
+	}
+	if !absoluteAnywhere(v) {
+		return fieldErr(key, "%s must be a program name on PATH or an absolute path", key)
+	}
+	return nil
+}
+
+// absoluteAnywhere reports whether p is an absolute path on Unix or Windows.
+func absoluteAnywhere(p string) bool {
+	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\\`) {
+		return true
+	}
+	return len(p) >= 3 && (p[1] == ':') && (p[2] == '\\' || p[2] == '/') &&
+		(p[0]|0x20 >= 'a' && p[0]|0x20 <= 'z')
 }

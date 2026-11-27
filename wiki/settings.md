@@ -422,6 +422,8 @@ ticket's own value overrides these.
   stories** (off), **The CEO's tickets wait for your approval** (on). See
   [The CEO](concepts.md#the-ceo).
 - **Tickets**: **Open tickets on their own page** (off).
+- **Terminals**: **Shell** (empty: your default shell); see
+  [Your own shells](terminals.md#your-own-shells).
 - **Accessibility**: **Screen reader mode for terminals** (off): screen
   readers get a text copy of terminal output.
 - **Branches**: **Branch name template** (`omo/{slug}`); see
@@ -464,7 +466,7 @@ stay in use.
 | `rescan_interval` | `10m` |
 | `agent_env` | the five `GIT_*` variables above |
 | `usage` | `soft_percent: 90`, `hard_percent: 98`, `refresh_interval: 5m`, `windows: {}` |
-| `ui` | `open_tickets_as_page: false`, `screen_reader_mode: false` |
+| `ui` | `open_tickets_as_page: false`, `screen_reader_mode: false`, `terminal_shell: ""` |
 | `branches` | `template: omo/{slug}` |
 | `plugin_lists` | `[]` |
 | `mcp` | `enabled: true`, `inject: {claude: true, codex: true}` |

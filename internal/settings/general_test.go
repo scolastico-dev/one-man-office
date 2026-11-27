@@ -2,6 +2,7 @@ package settings
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -526,5 +527,47 @@ func TestPluginLists(t *testing.T) {
 	}
 	if got := s.General().PluginLists; !reflect.DeepEqual(got, good) {
 		t.Fatalf("a refused write changed the lists: %v", got)
+	}
+}
+
+func TestTerminalShellIsEmptyByDefaultAndKept(t *testing.T) {
+	if Defaults().UI.TerminalShell != "" {
+		t.Fatal("ui.terminal_shell is set in the defaults: without it the user's default shell starts")
+	}
+	s, home, _ := openTest(t)
+	path := filepath.Join(home, "settings.yaml")
+	writeFile(t, path, "ui:\n  terminal_shell: fish\n")
+	s.Reload()
+	if errs := s.Errors(); len(errs) != 0 || s.General().UI.TerminalShell != "fish" {
+		t.Fatalf("errors %+v, shell %q", errs, s.General().UI.TerminalShell)
+	}
+	g := s.General()
+	g.UI.TerminalShell = "/usr/bin/zsh"
+	if err := s.SetGeneralIf("", g); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	if !strings.Contains(string(raw), "terminal_shell: /usr/bin/zsh") {
+		t.Fatalf("the write did not keep the key:\n%s", raw)
+	}
+}
+
+func TestTerminalShellValidation(t *testing.T) {
+	long := strings.Repeat("a", maxTerminalShell+1)
+	for _, bad := range []string{"fish -l", "a\nb", "fi\u202esh", "./fish", "bin/fish", long} {
+		g := Defaults()
+		g.UI.TerminalShell = bad
+		err := g.Validate()
+		var fe *FieldError
+		if !errors.As(err, &fe) || fe.Field != "ui.terminal_shell" {
+			t.Errorf("%q: got %v, want a field error for ui.terminal_shell", bad, err)
+		}
+	}
+	for _, ok := range []string{"", "fish", "/usr/bin/fish", "/opt/my shells/fish", `C:\Program Files\PowerShell\7\pwsh.exe`, "pwsh.exe"} {
+		g := Defaults()
+		g.UI.TerminalShell = ok
+		if err := g.Validate(); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
 	}
 }

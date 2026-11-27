@@ -24,6 +24,16 @@ or in the working folder of a task without a project (also after it is done).
 - A shell in a ticket's worktree keeps that worktree: the ticket can still be
   merged and finish, and omo removes the folder when the last shell in it ends.
 - Your shells do not act as an agent: `omo ai` in them acts as you.
+- The shell is your default one: on Linux and macOS the login shell of the
+  account omo runs as (from `/etc/passwd`, `getent` or `dscl`), else `$SHELL`,
+  else `/bin/sh`; on Windows PowerShell, else `%ComSpec%`. `$SHELL` comes after
+  the account because it only names the shell that started omo, which a login
+  service or script does not match to yours. To use another one, set
+  **Shell** under Terminals in [Settings, General](settings.md#general)
+  (`ui.terminal_shell`: a program name on `PATH`, such as `fish`, or an
+  absolute path, no arguments). It applies to the next terminal you open; an
+  open one keeps its shell. A shell that cannot be found refuses the terminal
+  with a message instead of starting another one.
 
 Only you can open shells and read terminals and agent logs; agents cannot.
 
