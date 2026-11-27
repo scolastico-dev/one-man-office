@@ -376,7 +376,7 @@ one daemon, including fallback; do not use an unversioned KF wallet client.
 `secret-provider.cjs` supplies a capability-protected loopback POST route via
 launcher preload and encrypted private SQLite persistence. `browser-secrets.cjs`
 is injected into both pinned renderers through session overlays before extension
-activation. Imported fingerprints preserve browser edits/sign-outs; no desktop
+activation. Both renderers also get `browser-clipboard.cjs` prepended: a missing or refused `navigator.clipboard` falls back to the copy command (write) and a paste field (read), so the editor never reports an unreadable clipboard in a non-secure page or the omo ui (`tests/browser-clipboard.test.cjs`). Imported fingerprints preserve browser edits/sign-outs; no desktop
 secret writes. Unknown publisher layouts fail closed. `--secrets` publisher
 probes assert synthetic GitHub account discovery and extension secrets after
 restart; native macOS/Windows/KWallet remain fixture-covered.

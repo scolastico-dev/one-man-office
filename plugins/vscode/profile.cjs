@@ -68,7 +68,7 @@ function prepareProfile({editor, root, profile, state, data, user, local, secret
     adoptBrowserOnce: local ? undefined : path.join(profile, 'preferences', '.browser-imported'),
   }), {mode: 0o600});
   let preload;
-  if (editor === 'openvscode' || secretCapability) {
+  {
     // This pinned bootstrap assigns builtin-extensions-dir from FileAccess,
     // overriding the CLI flag. Give FileAccess a private root whose publisher
     // files remain links to the verified generation and whose extensions add
@@ -103,6 +103,7 @@ function prepareProfile({editor, root, profile, state, data, user, local, secret
             if (!workbench.includes('vscode-web-db') || !workbench.includes('vscode-userdata-store')) throw new Error('unsupported publisher preference storage');
             workbench = fs.readFileSync(path.join(__dirname, 'browser-history.cjs'), 'utf8') + '\n' + workbench;
           }
+          workbench = fs.readFileSync(path.join(__dirname, 'browser-clipboard.cjs'), 'utf8') + '\n' + workbench;
           if (secretCapability) workbench = patchRenderer(workbench, secretCapability);
           const temporary = to + '.omo-' + randomUUID();
           try {

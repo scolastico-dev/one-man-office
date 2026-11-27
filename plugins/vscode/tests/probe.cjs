@@ -101,7 +101,7 @@ async function main(){
  if(cache){const destination=path.join(home,'plugins','.data','vscode','.artifacts-v1');fs.mkdirSync(path.dirname(destination),{recursive:true});if(fs.existsSync(cache))fs.renameSync(cache,destination);}
  if(subdomain)execFileSync(binary,['config','set','proxy_base_host','apps.localhost'],{env});
  fs.writeFileSync(path.join(home,'settings.yaml'),'# isolated probe: no agent program detection\n');
- fs.mkdirSync(plugin,{recursive:true});for(const name of ['plugin.json','editor.lua','launch.cjs','profile.cjs','profile-bridge.cjs','preference-sync.cjs','preference-history.cjs','browser-history.cjs','desktop-secrets.cjs','secret-provider.cjs','browser-secrets.cjs','frontend.js'])fs.copyFileSync(path.resolve(__dirname,'..',name),path.join(plugin,name));
+ fs.mkdirSync(plugin,{recursive:true});for(const name of ['plugin.json','editor.lua','launch.cjs','profile.cjs','profile-bridge.cjs','preference-sync.cjs','preference-history.cjs','browser-history.cjs','browser-clipboard.cjs','desktop-secrets.cjs','secret-provider.cjs','browser-secrets.cjs','frontend.js'])fs.copyFileSync(path.resolve(__dirname,'..',name),path.join(plugin,name));
  fs.cpSync(path.resolve(__dirname,'../vendor'),path.join(plugin,'vendor'),{recursive:true});
  if(races)installGate(plugin,path.join(root,'race-control'));
  sharedFixture=setupProfileFixture(root,env,editor,localProduct,secrets);
