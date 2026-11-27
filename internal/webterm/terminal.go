@@ -116,6 +116,8 @@ type Terminal struct {
 	inputQueue   chan terminalInput
 	stopInput    chan struct{}
 	writerDone   chan struct{}
+	holderMu     sync.Mutex
+	holder       *attachment // the location that controls the terminal, if any
 }
 
 // Options configures Start.

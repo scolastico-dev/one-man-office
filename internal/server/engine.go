@@ -244,7 +244,7 @@ func (s *Server) agentTerminal(w http.ResponseWriter, r *http.Request) {
 	// The websocket selects the subprotocol "omo" when the client offers it
 	// and never echoes another one, so a login token offered as
 	// omo-token.<token> stays out of the response.
-	term.ServeWebSocket(r.Context(), w, r, s.terminals)
+	term.ServeWebSocket(r.Context(), w, r, s.terminals, webterm.WithLocationRule(s.terminalMultipleLocations))
 }
 
 // terminalByID finds the terminal of a running agent by its terminal id.

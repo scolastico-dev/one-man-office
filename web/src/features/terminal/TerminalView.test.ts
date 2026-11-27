@@ -96,7 +96,7 @@ vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { proposeDimensions() { ret
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}))
 vi.mock('./terminalSocket', () => ({
   createTerminalConnection: (o: any) => {
-    const c = { o, send: vi.fn(), sendMessage: vi.fn(async () => {}), resize: vi.fn(), reconnect: vi.fn(), dispose: vi.fn() }
+    const c = { o, send: vi.fn(), sendMessage: vi.fn(async () => {}), resize: vi.fn(), reconnect: vi.fn(), takeOver: vi.fn(), dispose: vi.fn() }
     h.conns.push(c)
     return c
   },
@@ -190,6 +190,36 @@ describe('TerminalView', () => {
     expect(w.findAll('button').some((b) => b.text() === 'Reconnect')).toBe(false)
     expect(emitted()).toEqual(['live', 'disconnected', 'ended'])
     expect(term().options.disableStdin).toBe(true)
+  })
+
+  test('names this page as its location, the same one for every connection of the page', () => {
+    view()
+    const first = conn().o.location
+    expect(first).toMatch(/^[0-9a-f]{32}$/)
+    view({ src: '/api/terminals/u/socket' })
+    expect(conn().o.location).toBe(first)
+  })
+
+  test('a terminal another location holds shows a notice with a button that takes control, and takes no input', async () => {
+    const w = view({ src: '/api/agents/a1/terminal' })
+    conn().o.onState('live')
+    await nextTick()
+    expect(w.find('[data-terminal-draft]').exists()).toBe(true)
+    conn().o.onState('held')
+    await nextTick()
+    expect(w.get('[data-terminal-held]').text()).toContain('open in another place')
+    expect(w.text()).toContain('Open in another place')
+    expect(w.find('[data-terminal-draft]').exists()).toBe(false)
+    term().dataHandler('x')
+    expect(conn().send).not.toHaveBeenCalled()
+    await w.get('[data-terminal-take-over]').trigger('click')
+    expect(conn().takeOver).toHaveBeenCalledTimes(1)
+    // Control came here: the notice goes and typing reaches the process again.
+    conn().o.onState('live')
+    await nextTick()
+    expect(w.find('[data-terminal-held]').exists()).toBe(false)
+    term().dataHandler('y')
+    expect(conn().send).toHaveBeenCalledWith('y')
   })
 
   test('a new connection empties the screen before its replay, so a reconnect shows the history once', () => {

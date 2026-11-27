@@ -571,3 +571,30 @@ func TestTerminalShellValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalMultipleLocationsIsOffByDefault(t *testing.T) {
+	if Defaults().UI.TerminalMultipleLocations {
+		t.Fatal("ui.terminal_multiple_locations is on in the defaults")
+	}
+	s, home, _ := openTest(t)
+	path := filepath.Join(home, "settings.yaml")
+	writeFile(t, path, "limits:\n  tasks: 2\n")
+	s.Reload()
+	if errs := s.Errors(); len(errs) != 0 || s.General().UI.TerminalMultipleLocations {
+		t.Fatalf("old file: errors %+v, on %v", errs, s.General().UI.TerminalMultipleLocations)
+	}
+	writeFile(t, path, "ui:\n  terminal_multiple_locations: true\n")
+	s.Reload()
+	if !s.General().UI.TerminalMultipleLocations {
+		t.Fatal("the key in the file is not read")
+	}
+	g := s.General()
+	g.UI.TerminalMultipleLocations = false
+	if err := s.SetGeneralIf("", g); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	if !strings.Contains(string(raw), "terminal_multiple_locations: false") || s.General().UI.TerminalMultipleLocations {
+		t.Fatalf("the write did not keep the key:\n%s", raw)
+	}
+}

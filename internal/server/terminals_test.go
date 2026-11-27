@@ -797,3 +797,58 @@ func TestTerminalShellSettingChoosesTheShell(t *testing.T) {
 	// A value that is no program name or absolute path is not saved.
 	wantStatus(t, asUser(b, s, "PATCH", "/api/settings", map[string]any{"ui": map[string]any{"terminal_shell": "fish -l"}}).StatusCode, http.StatusUnprocessableEntity)
 }
+
+// firstText reads until the first text frame of a terminal websocket.
+func firstText(t *testing.T, c *websocket.Conn) string {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	for {
+		kind, data, err := c.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kind == websocket.MessageText {
+			return string(data)
+		}
+	}
+}
+
+// dialShellAt opens the websocket of shell id from the location named.
+func dialShellAt(t *testing.T, b *browser, s *Server, id, location string) *websocket.Conn {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(b.srv.URL, "http")+"/api/terminals/"+id+"/socket?location="+location, &websocket.DialOptions{
+		Host: hostOmoLocalhost + ":" + b.port, Subprotocols: []string{"omo", webSocketTokenPrefix + s.token},
+		HTTPHeader: http.Header{"Origin": {"http://" + hostOmoLocalhost + ":" + b.port}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.CloseNow() })
+	return c
+}
+
+// A terminal is live in one location; the general setting lifts that.
+func TestTerminalIsHeldByOneLocationUnlessTheSettingAllowsMore(t *testing.T) {
+	s, b := shellServer(t)
+	sh := openShell(t, b, s, api.OpenTerminalRequest{Home: true})
+	if s.settings.General().UI.TerminalMultipleLocations {
+		t.Fatal("several locations are allowed in a fresh home")
+	}
+	first := dialShellAt(t, b, s, sh.ID, "tab-a")
+	if got := firstText(t, first); got != `{"type":"replay-end"}` {
+		t.Fatalf("the first location got %s", got)
+	}
+	second := dialShellAt(t, b, s, sh.ID, "tab-b")
+	if got := firstText(t, second); got != `{"type":"held"}` {
+		t.Fatalf("the second location got %s", got)
+	}
+
+	wantStatus(t, asUser(b, s, "PATCH", "/api/settings", map[string]any{"ui": map[string]any{"terminal_multiple_locations": true}}).StatusCode, http.StatusOK)
+	third := dialShellAt(t, b, s, sh.ID, "tab-c")
+	if got := firstText(t, third); got != `{"type":"replay-end"}` {
+		t.Fatalf("with the setting on, the third location got %s", got)
+	}
+}

@@ -117,6 +117,11 @@ type UISettings struct {
 	// Empty means the user's default shell (the login shell of the account
 	// omo runs as). A shell that cannot be found refuses the terminal.
 	TerminalShell string `yaml:"terminal_shell" json:"terminal_shell"`
+	// TerminalMultipleLocations allows a terminal to be open in several
+	// locations (browser tabs, windows, omo ui windows) at once. Off by
+	// default: a terminal is then live in one location only and another one
+	// shows a notice with a button to take over control.
+	TerminalMultipleLocations bool `yaml:"terminal_multiple_locations" json:"terminal_multiple_locations"`
 }
 
 // CEOSettings switches the CEO agent and its powers.

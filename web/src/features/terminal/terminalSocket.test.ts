@@ -129,6 +129,42 @@ describe('terminal socket', () => {
     expect(plain.protocols).toEqual(['omo'])
   })
 
+  test('names the page as its location in the address, next to any query it has', () => {
+    const a = openTerminalSocket('/api/terminals/t1/socket', null, deps(), 'abc123') as unknown as FakeSocket
+    expect(a.url).toBe('wss://omo.test:8090/api/terminals/t1/socket?location=abc123')
+    const b = openTerminalSocket('/x?y=1', null, deps(), 'abc123') as unknown as FakeSocket
+    expect(b.url).toBe('wss://omo.test:8090/x?y=1&location=abc123')
+  })
+
+  test('a held terminal waits; taking over asks the server and the control frame brings the history and the size', () => {
+    const { c, states, seen, sock } = make()
+    const bytes = (t: string) => new TextEncoder().encode(t).buffer
+    c.resize(30, 100)
+    sock().open()
+    sock().message(JSON.stringify({ type: 'held' }))
+    expect(states[states.length - 1]![0]).toBe('held')
+    sock().sent.length = 0
+    c.takeOver()
+    expect(sock().sent).toEqual([JSON.stringify({ type: 'takeover' })])
+    sock().message(JSON.stringify({ type: 'control' }))
+    sock().message(bytes('history'))
+    sock().message(JSON.stringify({ type: 'replay-end' }))
+    sock().message(bytes('live'))
+    expect(states[states.length - 1]![0]).toBe('live')
+    expect(seen).toEqual(['start', 'start', 'history', 'live'])
+    expect(sock().sent).toContain(JSON.stringify({ rows: 30, cols: 100 }))
+    c.dispose()
+  })
+
+  test('control moving to another location puts a live connection on hold', () => {
+    const { c, states, sock } = make()
+    sock().open()
+    sock().message(JSON.stringify({ type: 'replay-end' }))
+    sock().message(JSON.stringify({ type: 'held' }))
+    expect(states.map(([s]) => s)).toEqual(['connecting', 'live', 'held'])
+    c.dispose()
+  })
+
   test('output is delivered; input-ack paces input; resize sends rows and cols', () => {
     const { c, sock, data } = make()
     const s = sock()
