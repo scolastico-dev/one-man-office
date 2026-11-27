@@ -6,7 +6,9 @@ Sends a [Pushover](https://pushover.net/) notification to your phone when
 - an agent asks you a question (`question_asked` with the question addressed
   to the user; questions to other roles send nothing).
 
-It also has a global action, "Send a test notification".
+It also has a global action, "Send a test notification", and a hidden action
+`send` that other plugins call (the [pushover-mcp plugin](../pushover-mcp/README.md)
+uses it to let agents send notifications).
 
 It is an official plugin of omo's list: install it on the Plugins page under
 "Available plugins". It installs from the `release` branch of omo's

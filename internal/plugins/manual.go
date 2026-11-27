@@ -23,6 +23,12 @@ func (m *Manager) Trigger(ctx context.Context, name, action string, ticket map[s
 // by the server. The caller enforces access before passing these payloads.
 // Messages are cleaned and cut; navigation is validated and never rewritten.
 func (m *Manager) TriggerAction(ctx context.Context, name, action string, ticket, project map[string]any) (api.PluginRunResult, error) {
+	return m.triggerAction(ctx, name, action, ticket, project, nil)
+}
+
+// triggerAction is TriggerAction with extra event data: the hook's event
+// carries the keys of extra next to action, ticket and project.
+func (m *Manager) triggerAction(ctx context.Context, name, action string, ticket, project, extra map[string]any) (api.PluginRunResult, error) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -74,7 +80,11 @@ func (m *Manager) TriggerAction(ctx context.Context, name, action string, ticket
 	if project != nil {
 		pr = project
 	}
-	ev := Event{Name: EventManual, At: m.now(), Data: map[string]any{"action": action, "ticket": t, "project": pr}}
+	data := map[string]any{"action": action, "ticket": t, "project": pr}
+	for k, v := range extra {
+		data[k] = v
+	}
+	ev := Event{Name: EventManual, At: m.now(), Data: data}
 	result, err := m.runHook(runCtx, p, h, ev)
 	if err != nil {
 		return api.PluginRunResult{}, err

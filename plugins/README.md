@@ -7,6 +7,7 @@ under "Available plugins". Plugins are not built into omo: every plugin,
 official or not, is installed from a git source.
 
 Official plugins include [Pushover](pushover/README.md),
+[Pushover for agents](pushover-mcp/README.md),
 [Discord](discord/README.md), [pause notices](pause-notice/README.md),
 [pulling the base branch](pull-base/README.md) and
 [browser VS Code](vscode/README.md). The editor plugin downloads pinned,

@@ -31,9 +31,20 @@ type RelayedTool struct {
 	Tool   *mcp.Tool
 }
 
+// Actions offers the MCP actions plugins add. The handler asks it for every
+// request; the identity decides who is offered what.
+type Actions interface {
+	// Tools lists the tools id is offered, named plugin.<plugin>.<action>.
+	Tools(id Identity) []*mcp.Tool
+	// Call runs the tool name for id. It refuses a tool id is not offered.
+	Call(ctx context.Context, id Identity, name string, args json.RawMessage) (*mcp.CallToolResult, error)
+}
+
 // Options are what the MCP endpoint needs from the server.
 type Options struct {
 	Relay Relay
+	// Actions are the MCP actions plugins add; nil offers none.
+	Actions Actions
 	// Dispatch returns the in-process client that runs omo's tools as the
 	// agent session of id (ClassAgent only).
 	Dispatch func(id Identity) *apiclient.Client

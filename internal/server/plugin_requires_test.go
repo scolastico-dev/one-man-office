@@ -1,0 +1,136 @@
+package server
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/scolastico-dev/one-man-office/internal/api"
+	"github.com/scolastico-dev/one-man-office/internal/mcpserver"
+	"github.com/scolastico-dev/one-man-office/internal/pluginmanager"
+	"github.com/scolastico-dev/one-man-office/internal/plugins"
+)
+
+// requireServer is a test server whose plugin list names the official
+// plugins base, notes (requires base, adds the MCP action send) and orphan
+// (requires ghost, which no list names).
+func requireServer(t *testing.T) (*Server, *browser) {
+	t.Helper()
+	isolateGit(t)
+	s := newTestServer(t)
+	b := newBrowser(t, s)
+	r := newListRepo(t)
+	r.publish(map[string]string{
+		"plugins/index.yaml": `plugins:
+  - name: base
+    tag: official
+    description: Base.
+    path: plugins/base
+  - name: notes
+    tag: official
+    description: Notes.
+    path: plugins/notes
+  - name: orphan
+    tag: official
+    description: Orphan.
+    path: plugins/orphan
+`,
+		"plugins/base/plugin.json": `{"name":"base","version":"1.0.0","hooks":[{"event":"manual","name":"echo","description":"Echo","hidden":true,"lua":"echo.lua"}]}`,
+		"plugins/base/echo.lua":    `return "echo:" .. tostring(event.data.arguments.text)`,
+		"plugins/notes/plugin.json": `{"name":"notes","version":"1.0.0","requires":["base"],
+ "hooks":[{"event":"manual","name":"send","description":"Send","hidden":true,"lua":"send.lua"}],
+ "mcp_actions":[{"name":"send","description":"Sends a note","action":"send",
+  "input_schema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}]}`,
+		"plugins/notes/send.lua":     `return assert(omo.call_plugin("base", "echo", {text = event.data.arguments.text}))`,
+		"plugins/orphan/plugin.json": `{"name":"orphan","version":"1.0.0","requires":["ghost"],"hooks":[]}`,
+	})
+	s.opts.PluginCatalog = pluginmanager.CatalogLocation{Source: r.bare, Ref: "main"}
+	return s, b
+}
+
+func TestInstallBringsTheRequiredPlugin(t *testing.T) {
+	s, b := requireServer(t)
+	resp := asUser(b, s, "POST", "/api/plugins", api.PluginInstall{PluginSettings: api.PluginSettings{Name: "notes", Source: s.opts.PluginCatalog.Source, Subpath: "plugins/notes", Ref: "main"}})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("install: %d %s", resp.StatusCode, respText(t, resp))
+	}
+	base, ok := s.settings.Plugin("base")
+	if !ok || !base.Enabled || base.Subpath != "plugins/base" {
+		t.Fatalf("base settings %+v", base)
+	}
+	for _, name := range []string{"base", "notes"} {
+		if st := s.pluginInfo(name).State; st == plugins.StateInvalid || st == plugins.StateNotInstalled {
+			t.Fatalf("%s is %s: %s", name, st, s.pluginInfo(name).Message)
+		}
+	}
+
+	// A connection tied to no agent session is offered the action and
+	// calls it; the plugin reaches the plugin it requires.
+	cs := viaSocket(t, s, "")
+	if got := listToolNames(t, cs); !slices.Equal(got, []string{"plugin.notes.send"}) {
+		t.Fatalf("tools %v", got)
+	}
+	res, err := callTool(cs, "plugin.notes.send", map[string]any{"text": "hi"})
+	if err != nil || res.IsError || toolText(res) != "echo:hi" {
+		t.Fatalf("call: %v %+v", err, res)
+	}
+	res, err = callTool(cs, "plugin.notes.send", map[string]any{})
+	if err != nil || !res.IsError || !strings.Contains(toolText(res), "invalid arguments") {
+		t.Fatalf("call without text: %v %+v", err, res)
+	}
+}
+
+func TestInstallRefusedWhenARequiredPluginIsUnknown(t *testing.T) {
+	s, b := requireServer(t)
+	resp := asUser(b, s, "POST", "/api/plugins", api.PluginInstall{PluginSettings: api.PluginSettings{Name: "orphan", Source: s.opts.PluginCatalog.Source, Subpath: "plugins/orphan", Ref: "main"}})
+	wantStatus(t, resp.StatusCode, http.StatusUnprocessableEntity)
+	if text := respText(t, resp); !strings.Contains(text, "ghost") || !strings.Contains(text, `"requires"`) {
+		t.Fatalf("answer %s", text)
+	}
+	if _, ok := s.settings.Plugin("orphan"); ok {
+		t.Fatal("settings were written")
+	}
+	if _, err := os.Stat(filepath.Join(s.opts.Layout.Plugins, "orphan")); !os.IsNotExist(err) {
+		t.Fatalf("the tree stayed: %v", err)
+	}
+}
+
+func TestDisablingARequiredPluginStopsTheActions(t *testing.T) {
+	s, b := requireServer(t)
+	resp := asUser(b, s, "POST", "/api/plugins", api.PluginInstall{PluginSettings: api.PluginSettings{Name: "notes", Source: s.opts.PluginCatalog.Source, Subpath: "plugins/notes", Ref: "main"}})
+	wantStatus(t, resp.StatusCode, http.StatusCreated)
+	base, _ := s.settings.Plugin("base")
+	base.Enabled = false
+	if err := s.settings.PutPluginIf(base.Revision, base); err != nil {
+		t.Fatal(err)
+	}
+	s.waitSettingsEvents(t.Context())
+	s.reloadPlugins(false)
+	if got := listToolNames(t, viaSocket(t, s, "")); len(got) != 0 {
+		t.Fatalf("tools %v", got)
+	}
+	if info := s.pluginInfo("notes"); info.State != plugins.StateInvalid || !strings.Contains(info.Message, "base") {
+		t.Fatalf("notes %+v", info)
+	}
+}
+
+func TestAudienceDecidesWhoIsOffered(t *testing.T) {
+	agent := mcpserver.Identity{Class: mcpserver.ClassAgent}
+	external := mcpserver.Identity{Class: mcpserver.ClassUser}
+	for _, c := range []struct {
+		audience        string
+		agent, external bool
+	}{
+		{plugins.AudienceExternal, false, true},
+		{plugins.AudienceOmo, true, false},
+		{plugins.AudienceAll, true, true},
+		{"", false, true},
+	} {
+		if audienceFits(c.audience, agent) != c.agent || audienceFits(c.audience, external) != c.external {
+			t.Errorf("audience %q: agent %v external %v", c.audience, audienceFits(c.audience, agent), audienceFits(c.audience, external))
+		}
+	}
+}

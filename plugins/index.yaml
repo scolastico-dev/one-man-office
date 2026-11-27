@@ -29,3 +29,7 @@ plugins:
     tag: official
     description: Pulls a ticket's base branch (fast-forward only) before its work starts, after asking or automatically.
     path: plugins/pull-base
+  - name: pushover-mcp
+    tag: official
+    description: An MCP action with which agents started outside of omo send a notification through the pushover plugin.
+    path: plugins/pushover-mcp

@@ -23,7 +23,13 @@ const (
 // checkDeclarationJSON preserves strict nested decoding, including JSON null
 // (which encoding/json otherwise silently accepts into strings and structs).
 func checkDeclarationJSON(fields map[string]json.RawMessage) error {
-	for _, name := range []string{"buttons", "config_fields"} {
+	if raw, ok := fields["requires"]; ok {
+		var list []string
+		if err := json.Unmarshal(raw, &list); err != nil || list == nil {
+			return errors.New("requires must be a list of plugin names (the old form with a source for each plugin is not accepted: list the names and install the plugins by their own sources)")
+		}
+	}
+	for _, name := range []string{"buttons", "config_fields", "mcp_actions"} {
 		raw, ok := fields[name]
 		if !ok {
 			continue
@@ -34,8 +40,11 @@ func checkDeclarationJSON(fields map[string]json.RawMessage) error {
 		}
 		for _, obj := range list {
 			allowed := map[string]bool{"label": true, "place": true, "action": true, "per_worktree": true}
-			if name == "config_fields" {
+			switch name {
+			case "config_fields":
 				allowed = map[string]bool{"key": true, "label": true, "type": true, "choices": true}
+			case "mcp_actions":
+				allowed = map[string]bool{"name": true, "description": true, "action": true, "input_schema": true, "audience": true, "audience_config": true}
 			}
 			if err := checkDeclarationObject(obj, allowed, name); err != nil {
 				return err
@@ -143,6 +152,12 @@ func checkDeclarations(m *Manifest, raw map[string]json.RawMessage) error {
 				return fmt.Errorf("frontend.assets: %w", err)
 			}
 		}
+	}
+	if err := checkRequires(m); err != nil {
+		return err
+	}
+	if err := checkMCPActions(m, actions); err != nil {
+		return err
 	}
 	if len(m.ConfigFields) > maxConfigFields {
 		return fmt.Errorf("config_fields has more than %d entries", maxConfigFields)

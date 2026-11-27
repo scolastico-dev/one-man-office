@@ -86,6 +86,7 @@ func (s *Server) mcpHandler() http.Handler {
 			Dispatch: func(id mcpserver.Identity) *apiclient.Client {
 				return apiclient.NewWithTransport(apiclient.HandlerTransport(s.SocketHandler()), id.Session)
 			},
+			Actions:   pluginMCPActions{s},
 			Settings:  s.mcpSettings,
 			Seen:      s.mcpSeen,
 			Listeners: s.mcp.listeners,

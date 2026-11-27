@@ -516,6 +516,12 @@ func (s *Server) installPlugin(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		if err := s.ensureRequired(ctx, name, req.Acknowledge); err != nil {
+			if rmErr := pluginmanager.Remove(s.plugins.o, name); rmErr != nil {
+				s.log.Printf("plugins: remove %s after a required plugin could not be provided: %v", name, rmErr)
+			}
+			return nil, err
+		}
 		if err := s.settings.PutPluginIf(api.NoRevision, out); err != nil {
 			if rmErr := pluginmanager.Remove(s.plugins.o, name); rmErr != nil {
 				s.log.Printf("plugins: remove %s after its settings were refused: %v", name, rmErr)
@@ -579,6 +585,12 @@ func (s *Server) putPlugin(w http.ResponseWriter, r *http.Request) {
 				return nil, pluginInstallError(ctx, err)
 			}
 			next, prev = out, p
+			if err := s.ensureRequired(ctx, name, body.Acknowledge); err != nil {
+				if rerr := prev.Restore(); rerr != nil {
+					s.log.Printf("plugins: put back the earlier tree of %s: %v", name, rerr)
+				}
+				return nil, err
+			}
 			if afterPluginInstall != nil {
 				afterPluginInstall(name)
 			}
@@ -632,6 +644,11 @@ func (s *Server) updatePlugin(w http.ResponseWriter, r *http.Request) {
 		}
 		out, err := s.installPluginTree(ctx, cur)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.ensureRequired(ctx, name, body.Acknowledge); err != nil {
+			s.log.Printf("plugins: %s was updated, but a required plugin could not be provided: %v", name, err)
+			s.reloadPlugins(true)
 			return nil, err
 		}
 		if !reflect.DeepEqual(out.Config, cur.Config) {
