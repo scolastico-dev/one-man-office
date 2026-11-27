@@ -33,6 +33,12 @@ export interface ConnectionOptions {
   /** This page's location (`terminalLocation()`); the server lets one location hold a terminal at a time. Omitted: not restricted. */
   location?: string
   /**
+   * The first connection takes control at once when the very first frame says
+   * another location holds the terminal (nothing was live here yet). Never for a
+   * later connection, and never once a replay began.
+   */
+  takeOverIfHeldOnAttach?: boolean
+  /**
    * Output of the terminal. `replay` is true for the history the server
    * replays on every new connection, up to its end-of-replay frame.
    */
@@ -95,6 +101,7 @@ export function createTerminalConnection(o: ConnectionOptions): TerminalConnecti
   let disposed = false
   let finished = false
   let nextMessage = 1
+  let armed = o.takeOverIfHeldOnAttach === true
   const messages = new Map<number, { resolve(): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> }>()
 
   function settleMessages(reason: string): void {
@@ -115,6 +122,9 @@ export function createTerminalConnection(o: ConnectionOptions): TerminalConnecti
     state('connecting')
     let opened = false
     let replaying = true
+    // Only the first connection may take over by itself, and only on its first frame.
+    let firstFrame = armed
+    armed = false
     let s: WebSocket
     try {
       s = openTerminalSocket(o.path, o.getToken(), o.deps, o.location)
@@ -138,9 +148,15 @@ export function createTerminalConnection(o: ConnectionOptions): TerminalConnecti
     }
     s.onmessage = (ev: MessageEvent) => {
       if (disposed || socket !== s) return
+      const wasFirst = firstFrame
+      firstFrame = false
       if (typeof ev.data === 'string') {
         try {
           const type = (JSON.parse(ev.data) as { type?: unknown }).type
+          if (type === 'held' && wasFirst) {
+            s.send(JSON.stringify({ type: 'takeover' }))
+            return
+          }
           if (type === 'input-ack') mine.acknowledge()
           else if (type === 'replay-end') replaying = false
           else if (type === 'held') state('held')

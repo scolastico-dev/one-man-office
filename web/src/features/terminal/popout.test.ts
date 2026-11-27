@@ -165,6 +165,21 @@ describe('opening', () => {
     expect(w.location.href).toBe('/terminal/agent/t1')
   })
 
+  it('only the page that brings a terminal back is told so, once', async () => {
+    const s = setup()
+    s.p.open(AGENT, 'agent')
+    expect(s.p.consumeBroughtBack(AGENT)).toBe(false)
+    s.p.bringBack(AGENT)
+    expect(s.p.consumeBroughtBack(AGENT)).toBe(true)
+    expect(s.p.consumeBroughtBack(AGENT)).toBe(false)
+    // Left unclaimed (no view came back), the mark does not wait for a much later one.
+    s.p.open(AGENT, 'agent')
+    s.p.bringBack(AGENT)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(s.p.consumeBroughtBack(AGENT)).toBe(false)
+  })
+
   it('several terminals are out at once, each in its own window', () => {
     const s = setup()
     s.p.open(AGENT, 'agent')

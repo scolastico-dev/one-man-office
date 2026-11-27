@@ -156,6 +156,58 @@ describe('terminal socket', () => {
     c.dispose()
   })
 
+  test('with takeOverIfHeldOnAttach a held first frame is answered with a takeover, once; later holds only wait', async () => {
+    const states: string[] = []
+    const c = createTerminalConnection({
+      path: '/api/terminals/t1/socket',
+      getToken: () => TOKEN,
+      takeOverIfHeldOnAttach: true,
+      onData: () => {},
+      onReplayStart: () => {},
+      onState: (s) => states.push(s),
+      onError: () => {},
+      deps: deps(),
+    })
+    const sock = () => FakeSocket.all[FakeSocket.all.length - 1]!
+    sock().open()
+    sock().message(JSON.stringify({ type: 'held' }))
+    expect(sock().sent).toContain(JSON.stringify({ type: 'takeover' }))
+    expect(states).not.toContain('held')
+    sock().message(JSON.stringify({ type: 'control' }))
+    sock().message(JSON.stringify({ type: 'replay-end' }))
+    // Another location takes it later: nothing is taken back by itself.
+    sock().sent.length = 0
+    sock().message(JSON.stringify({ type: 'held' }))
+    expect(sock().sent).toEqual([])
+    expect(states[states.length - 1]).toBe('held')
+    // A new connection is not armed any more.
+    sock().drop()
+    await vi.advanceTimersByTimeAsync(1000)
+    sock().open()
+    sock().message(JSON.stringify({ type: 'held' }))
+    expect(sock().sent).toEqual([])
+    c.dispose()
+  })
+
+  test('a held frame after a replay began is never taken over by itself', () => {
+    const c = createTerminalConnection({
+      path: '/x',
+      getToken: () => TOKEN,
+      takeOverIfHeldOnAttach: true,
+      onData: () => {},
+      onReplayStart: () => {},
+      onState: () => {},
+      onError: () => {},
+      deps: deps(),
+    })
+    const s = FakeSocket.all[FakeSocket.all.length - 1]!
+    s.open()
+    s.message(JSON.stringify({ type: 'replay-end' }))
+    s.message(JSON.stringify({ type: 'held' }))
+    expect(s.sent).toEqual([])
+    c.dispose()
+  })
+
   test('control moving to another location puts a live connection on hold', () => {
     const { c, states, sock } = make()
     sock().open()

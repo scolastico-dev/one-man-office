@@ -50,7 +50,11 @@ const props = withDefaults(
     windowKind?: WindowSizeKind
     /** Takes the keyboard focus once it is shown. */
     autofocus?: boolean
-    /** Takes control at once, once, if the server says another location holds the terminal (back from the terminal's own window, whose connection may still be closing). */
+    /**
+     * Back from the terminal's own window by the user's click: the first
+     * connection takes control at once if the server says the window's
+     * connection (still closing) holds the terminal. Read when the view is made.
+     */
     takeOverWhenHeld?: boolean
   }>(),
   { endedText: 'The process has ended.', readonly: false, fill: false, popout: true, windowKind: undefined, autofocus: false, takeOverWhenHeld: false },
@@ -145,14 +149,13 @@ const sentSize = ref('')
 let term: Terminal | null = null
 let fit: FitAddon | null = null
 let connection: TerminalConnection | null = null
-let tookOver = false
 let resizeObserver: ResizeObserver | null = null
 let visibleObserver: IntersectionObserver | null = null
 let resizeTimer: ReturnType<typeof setTimeout> | undefined
 let stopTheme: (() => void) | null = null
 let stopPaste: (() => void) | null = null
 let stopPointer: (() => void) | null = null
-let wasLive = false
+let dropped = false
 /** When the user last pressed a key or a pointer in this terminal (ms). */
 let lastInput = Number.NEGATIVE_INFINITY
 
@@ -375,14 +378,12 @@ function onState(next: ConnectionState, wait?: number): void {
   state.value = next
   if (next === 'live') {
     inputError.value = ''
-    if (wasLive) announcer.polite(`${props.label}: connected again.`)
-    wasLive = true
-  } else if (next === 'held' && props.takeOverWhenHeld && !tookOver) {
-    tookOver = true
-    connection?.takeOver()
+    if (dropped) announcer.polite(`${props.label}: connected again.`)
+    dropped = false
   } else if (next === 'held') {
     announcer.polite(`${props.label}: open in another place. Take over control to use it here.`)
   } else if (next === 'disconnected' && previous !== 'disconnected') {
+    dropped = true
     announcer.assertive(`${props.label}: disconnected.`)
   } else if (next === 'ended') {
     announcer.polite(`${props.label}: ${props.endedText}`)
@@ -595,6 +596,7 @@ function start(el: HTMLElement): void {
     path: props.src,
     getToken: () => session.token(),
     location: terminalLocation(),
+    takeOverIfHeldOnAttach: props.takeOverWhenHeld,
     onData: (data, replay) => {
       if (!replay) {
         t.write(data)

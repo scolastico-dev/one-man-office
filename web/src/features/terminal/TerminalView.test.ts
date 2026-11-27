@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { createTokenStore } from '../../auth/token'
 import { createSession, SESSION, type Session } from '../../session'
+import { announcements } from '../../components/ui/useAnnouncer'
 import { FakeOmo, general as FAKE_GENERAL } from '../../testing/fakeOmo'
 
 const h = vi.hoisted(() => ({
@@ -222,18 +223,25 @@ describe('TerminalView', () => {
     expect(conn().send).toHaveBeenCalledWith('y')
   })
 
-  test('a view that comes back from its own window takes control by itself, once, when the server says it is held', async () => {
-    const w = view({ takeOverWhenHeld: true })
+  test('a view back from its own window asks its first connection to take control, and the others never do', () => {
+    view({ takeOverWhenHeld: true })
+    expect(conn().o.takeOverIfHeldOnAttach).toBe(true)
+    view({ src: '/api/terminals/u/socket' })
+    expect(conn().o.takeOverIfHeldOnAttach).toBe(false)
+  })
+
+  test('connecting again after a drop is announced; taking control from held is not a reconnect', async () => {
+    const w = view()
     conn().o.onState('live')
     conn().o.onState('held')
-    await nextTick()
-    expect(conn().takeOver).toHaveBeenCalledTimes(1)
-    // Held again later (another place took it): the user decides.
     conn().o.onState('live')
-    conn().o.onState('held')
     await nextTick()
-    expect(conn().takeOver).toHaveBeenCalledTimes(1)
-    expect(w.find('[data-terminal-held]').exists()).toBe(true)
+    expect(announcements.polite.value).not.toContain('connected again')
+    conn().o.onState('disconnected', 1000)
+    conn().o.onState('live')
+    await nextTick()
+    expect(announcements.polite.value).toContain('connected again')
+    w.unmount()
   })
 
   test('a new connection empties the screen before its replay, so a reconnect shows the history once', () => {
