@@ -57,6 +57,8 @@ pub fn open_board(
     let target = crate::platform::board_url(config, secret)?;
     let app_nav = app.clone();
     let app_child = app.clone();
+    let nav_origin = config.origin.clone();
+    let child_origin = config.origin.clone();
     let child_config = config.clone();
     let child_secret = secret.to_string();
     let child = features.is_some();
@@ -80,13 +82,15 @@ pub fn open_board(
             show_setup(&app_nav);
             return false;
         }
-        matches!(url.scheme(), "http" | "https") || url.as_str() == "about:blank"
+        crate::links::gate(&app_nav, &nav_origin, url)
     })
     .on_document_title_changed(|window, title| {
         let _ = window.set_title(&omo_ui_core::host_window_title(&title));
     })
     .on_new_window(move |url, features| {
-        if !(matches!(url.scheme(), "http" | "https") || url.as_str() == "about:blank") {
+        // A window that is still empty is a reservation; its later navigation passes the
+        // gate above. Any other address that is not omo's goes to the normal browser.
+        if !crate::links::gate(&app_child, &child_origin, &url) {
             return NewWindowResponse::Deny;
         }
         match open_child(&app_child, &child_config, &child_secret, native, features) {
@@ -155,6 +159,7 @@ pub fn open_board(
         serde_json::json!({
             "url":target.as_str(),
             "origin":config.origin.trim_end_matches('/'),
+            "hosts":crate::links::hosts(app),
             "script":format!("{};{}",bridge(config, secret, native),include_str!("mobile-navigation.js")),
             "auth":config.auth,"username":config.username,"secret":secret,
         }),
@@ -206,15 +211,25 @@ pub fn menu(app: &AppHandle) -> tauri::Result<()> {
 
 pub fn create_setup(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let app_nav = app.clone();
-    let window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+    let builder = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
         .on_navigation(move |url| {
             if url.as_str() == "omo-ui:configure" {
                 show_setup(&app_nav);
                 return false;
             }
-            omo_ui_core::trusted_setup_document(url)
-        })
-        .build()?;
+            if omo_ui_core::trusted_setup_document(url) {
+                return true;
+            }
+            #[cfg(not(target_os = "android"))]
+            crate::links::open_outside(url);
+            false
+        });
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.on_new_window(|url, _| {
+        crate::links::open_outside(&url);
+        NewWindowResponse::Deny
+    });
+    let window = builder.build()?;
     #[cfg(not(target_os = "android"))]
     {
         let handle = app.clone();
@@ -271,10 +286,16 @@ pub fn open_preview(
     .proxy_url(format!("socks5://{proxy}").parse().expect("loopback proxy"))
     .initialization_script(include_str!("preview.js"))
     .on_navigation(move |url| {
-        url.as_str() == "about:blank" || url.origin().ascii_serialization() == navigation_origin
+        let inside = url.as_str() == "about:blank"
+            || url.origin().ascii_serialization() == navigation_origin;
+        if !inside {
+            crate::links::open_outside(url);
+        }
+        inside
     })
     .on_new_window(move |url, features| {
         if url.as_str() != "about:blank" && url.origin().ascii_serialization() != child_origin {
+            crate::links::open_outside(&url);
             return NewWindowResponse::Deny;
         }
         match open_preview(

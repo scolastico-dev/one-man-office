@@ -170,6 +170,21 @@ remote content gets a brown frame saying **omo ui · Host content**, with a nati
 and remain visible when a document requests fullscreen. Native Connection actions
 switch to the trusted view. The host WebView has no Tauri JavaScript command
 interface, and visiting a local-looking URL there never grants setup authority.
+## Links that are not omo's
+
+The ui shows only omo's own pages itself. A link to anything else opens in the computer's normal browser, on every way a page can be reached: a click, a link that asks for a new window or tab, a redirect, and a page opened by script (`window.open`). This holds for the board window and the windows it opens, for the app preview windows, for the Connection screen and, on Android, for the board view.
+
+What the ui shows itself:
+
+- the board's own host (any port) and the hosts below it, which is where app forwards with their own addresses live;
+- the hosts you add in the Connection screen, section **Links**. An entry is a host name; `*` matches any characters, so `*.example.com` covers `docs.example.com` and `a.b.example.com` but not `example.com`, and `wiki.*` covers `wiki.local`. Entries take no scheme, port or path, and a lone `*` is refused. The list is saved for the app (`link-hosts.json` in its configuration folder) and applies to open board windows at once.
+
+Only `http` and `https` addresses without a user name or password are ever handed to the browser; other schemes (`file:`, `javascript:`, `data:`, …) are dropped. The bundled Connection host `tauri.localhost` is never shown as a link target.
+
+A host that omo serves for an app forward under a different domain than the board (`proxy_base_host` outside the board's own host) is not omo's by this rule: add it, for example `*.apps.example.com`.
+
+The policy is `ui/core/src/links.rs` (tests in `ui/core/tests/links.rs`); Android mirrors it in `LinkPolicy.kt`. `ui/tests/links.guard.test.mjs` fails when a window is created without the gate, a handler lets a web address in because of its scheme, or the Android view stops asking the policy.
+
 ## Desktop app previews and local ports
 
 On Linux, Windows and macOS 14 or later, open **Connection…**, then under

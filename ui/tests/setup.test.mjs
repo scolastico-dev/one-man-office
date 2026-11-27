@@ -179,3 +179,28 @@ test('a new connection clears stale app choices and requires a fresh status read
   assert.equal(element('preview-forward').disabled,true);
   assert.match(element('forward-exposure-status').textContent,/Refresh/);
 });
+
+const plain = value => JSON.parse(JSON.stringify(value));
+test('link hosts are listed, added and removed through the native settings command', async () => {
+  const state={android:false,connected:false,polling:false,error:'',link_hosts:['docs.example.com'],config:null};
+  const after={...state,link_hosts:['docs.example.com','*.corp.example']};
+  const ui=await setup(state,{set_link_hosts:after});
+  assert.equal(ui.element('link-hosts').children.length,1);
+  assert.equal(ui.element('link-hosts').children[0].children[0].textContent,'docs.example.com');
+  assert.equal(ui.element('link-hosts-empty').hidden,true);
+  ui.element('link-host').value='  *.corp.example ';
+  await ui.click('add-link-host');
+  assert.deepEqual(plain(ui.calls.at(-1)),['set_link_hosts',{hosts:['docs.example.com','*.corp.example']}]);
+  assert.equal(ui.element('link-hosts').children.length,2);
+  assert.equal(ui.element('link-host').value,'');
+  await ui.clickNode(ui.element('link-hosts').children[0].children[1]);
+  assert.deepEqual(plain(ui.calls.at(-1)),['set_link_hosts',{hosts:['*.corp.example']}]);
+});
+test('an empty link host entry is never sent and an empty list says so', async () => {
+  const state={android:false,connected:false,polling:false,error:'',link_hosts:[],config:null};
+  const ui=await setup(state);
+  assert.equal(ui.element('link-hosts-empty').hidden,false);
+  ui.element('link-host').value='   ';
+  await ui.click('add-link-host');
+  assert.equal(ui.calls.some(([name])=>name==='set_link_hosts'),false);
+});

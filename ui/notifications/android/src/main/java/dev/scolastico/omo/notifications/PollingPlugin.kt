@@ -102,6 +102,11 @@ class PollingPlugin(private val activity:Activity):Plugin(activity) {
             invoke.reject("Cannot open the board. Update Android System WebView.")
         }
     }
+    @Command fun setLinkHosts(invoke:Invoke) {
+        val list=invoke.getArgs().getJSONArray("hosts")
+        board?.setHosts(List(list.length()) {list.getString(it)})
+        invoke.resolve()
+    }
     @Command fun navigateBoard(invoke:Invoke) {
         try {board?.navigate(invoke.getArgs().getString("url"));invoke.resolve()}
         catch(e:Exception) {invoke.reject("Cannot navigate the board.")}

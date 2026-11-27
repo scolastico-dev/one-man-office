@@ -3,6 +3,7 @@ mod android_auth;
 #[cfg(target_os = "android")]
 mod android_notifications;
 mod credentials;
+mod links;
 pub use credentials::RelaySecrets;
 #[cfg(not(target_os = "android"))]
 mod desktop;
@@ -58,12 +59,15 @@ struct Shell {
     operation: Mutex<()>,
     relay: Mutex<Option<std::sync::Arc<omo_ui_core::relay::RelayConnection>>>,
     root: PathBuf,
+    /// Hosts the user added: the ui shows pages of these hosts itself.
+    link_hosts: std::sync::RwLock<Vec<String>>,
     session: Mutex<Session>,
     #[cfg(not(target_os = "android"))]
     desktop: desktop::Desktop,
 }
 #[derive(Clone, Serialize)]
 struct Setup {
+    link_hosts: Vec<String>,
     relay: Option<omo_ui_core::relay::RelayView>,
     config: Option<Config>,
     android: bool,
@@ -117,6 +121,7 @@ fn snapshot(state: &Shell, _app: &AppHandle) -> Result<Setup> {
     let native: serde_json::Value = android_worker(_app).call("status", ())?;
     #[cfg(target_os = "android")]
     return Ok(Setup {
+        link_hosts: links::hosts(_app),
         relay,
         config: s.config.clone(),
         android: true,
@@ -134,6 +139,7 @@ fn snapshot(state: &Shell, _app: &AppHandle) -> Result<Setup> {
     });
     #[cfg(not(target_os = "android"))]
     Ok(Setup {
+        link_hosts: links::hosts(_app),
         relay,
         config: s.config.clone(),
         android: cfg!(target_os = "android"),
@@ -406,6 +412,31 @@ async fn recover(window: WebviewWindow, app: AppHandle, replay: bool) -> Result<
     .await
     .map_err(|_| "Cannot recover the notification cursor.")?
 }
+/// Replaces the hosts the ui shows itself (`*` matches any characters). Applies to open
+/// board windows at once.
+#[tauri::command]
+async fn set_link_hosts(
+    window: WebviewWindow,
+    app: AppHandle,
+    hosts: Vec<String>,
+) -> Result<Setup> {
+    require_setup(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Shell>();
+        let hosts = omo_ui_core::links::normalize_hosts(&hosts)?;
+        omo_ui_core::links::save_link_hosts(&state.root, &hosts)?;
+        *state
+            .link_hosts
+            .write()
+            .map_err(|_| "Link settings are unavailable.")? = hosts.clone();
+        #[cfg(target_os = "android")]
+        android_worker(&app)
+            .call::<serde_json::Value>("setLinkHosts", serde_json::json!({ "hosts": hosts }))?;
+        snapshot(&state, &app)
+    })
+    .await
+    .map_err(|_| "Cannot save the link settings.")?
+}
 #[tauri::command]
 async fn get_forwards(window: WebviewWindow, app: AppHandle) -> Result<serde_json::Value> {
     require_setup(&window)?;
@@ -670,7 +701,8 @@ pub fn run() {
             get_forwards,
             preview_forward,
             expose_forward,
-            stop_forward
+            stop_forward,
+            set_link_hosts
         ])
         .setup(|app| {
             let root = app.path().app_config_dir()?;
@@ -678,11 +710,13 @@ pub fn run() {
                 Ok(c) => (c, String::new()),
                 Err(e) => (None, e),
             };
+            let link_hosts = omo_ui_core::links::load_link_hosts(&root).unwrap_or_default();
             app.manage(Shell {
                 #[cfg(target_os = "android")]
                 operation: Mutex::new(()),
                 relay: Mutex::new(None),
                 root,
+                link_hosts: std::sync::RwLock::new(link_hosts),
                 #[cfg(not(target_os = "android"))]
                 desktop: desktop::Desktop::default(),
                 session: Mutex::new(Session {

@@ -1,0 +1,47 @@
+package dev.scolastico.omo.notifications
+
+import java.net.URI
+
+/**
+ * Which addresses the board WebView shows itself: omo's own pages (the board's host and the hosts
+ * below it) and the hosts the user added. Everything else goes to the normal browser.
+ * Mirrors `omo_ui_core::links::LinkPolicy`; `hosts` are already checked and lowercased by the native side.
+ */
+class LinkPolicy(boardOrigin:String,private val hosts:List<String>) {
+    private val boardHost=hostOf(boardOrigin) ?: ""
+    fun opensInside(url:String):Boolean {
+        if(url=="about:blank") return true
+        val uri=parse(url) ?: return false
+        if(uri.scheme?.lowercase() !in listOf("http","https")) return false
+        val host=hostOf(url) ?: return false
+        if(host.isEmpty() || host==SETUP_HOST) return false
+        if(boardHost.isNotEmpty() && (host==boardHost || (!isAddress(host) && host.endsWith(".$boardHost")))) return true
+        return !isAddress(host) && hosts.any {glob(it,host)}
+    }
+    companion object {
+        /** The bundled connection screen is served from this host. */
+        const val SETUP_HOST="tauri.localhost"
+        private fun parse(url:String):URI? = try {URI(url)} catch(e:Exception) {null}
+        private fun hostOf(url:String):String? {
+            val host=parse(url)?.host ?: return null
+            return host.trimEnd('.').lowercase()
+        }
+        private fun isAddress(host:String) = host.startsWith("[") || host.contains(':') || host.all {it.isDigit() || it=='.'}
+        /** A web address without credentials: the only kind handed to the browser. */
+        fun outsideTarget(url:String):String? {
+            val uri=parse(url) ?: return null
+            val web=uri.scheme?.lowercase() in listOf("http","https")
+            return if(web && !uri.host.isNullOrEmpty() && uri.userInfo==null) url else null
+        }
+        fun glob(pattern:String,text:String):Boolean {
+            var p=0;var t=0;var star=-1;var mark=0
+            while(t<text.length) {
+                if(p<pattern.length && pattern[p]=='*') {star=p;mark=t;p++}
+                else if(p<pattern.length && pattern[p]==text[t]) {p++;t++}
+                else if(star>=0) {p=star+1;mark++;t=mark}
+                else return false
+            }
+            return pattern.substring(p).all {it=='*'}
+        }
+    }
+}
