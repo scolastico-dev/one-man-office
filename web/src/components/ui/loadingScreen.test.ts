@@ -1,30 +1,44 @@
+import { Window as HappyWindow } from 'happy-dom'
 import { expect, test, vi } from 'vitest'
-import { loadingScreenHtml, readLoadingTokens, showLoadingScreen } from './loadingScreen'
+import { loadingScreenCss, readLoadingTokens, showLoadingScreen } from './loadingScreen'
 
-function fakeWindow() {
-  const writes: string[] = []
-  const calls: string[] = []
-  const win = {
-    document: {
-      open: () => { calls.push('open') },
-      write: (s: string) => { writes.push(s) },
-      close: () => { calls.push('close') },
-    },
-  }
-  return { win: win as unknown as Window, writes, calls }
+/** A real blank document, as a reserved window has before its content is there. */
+function blankWindow(): { win: Window; remove: () => void } {
+  const win = new HappyWindow({ url: 'about:blank' })
+  return { win: win as unknown as Window, remove: () => { void win.happyDOM.close() } }
 }
 
-test('the loading screen has a spinner and a status text for assistive technology', () => {
-  const html = loadingScreenHtml()
-  expect(html).toContain('class="spinner"')
-  expect(html).toContain('role="status"')
-  expect(html).toContain('Loading')
+test('the screen has a spinner and a status text for assistive technology', () => {
+  const { win, remove } = blankWindow()
+  showLoadingScreen(win)
+  const doc = win.document
+  expect(doc.querySelector('.spinner')).not.toBeNull()
+  expect(doc.querySelector('p[role="status"]')?.textContent).toBe('Loading…')
+  expect(doc.title).toBe('Loading…')
+  remove()
 })
 
-test('the loading screen uses the board tokens it is given and honours reduced motion', () => {
-  const html = loadingScreenHtml({ '--omo-bg': '#010203', '--omo-accent': '#040506' })
-  expect(html).toContain('--omo-bg:#010203;--omo-accent:#040506')
-  expect(html).toContain('prefers-reduced-motion')
+test('the window keeps the address about:blank, which the reservation checks rely on', () => {
+  const { win, remove } = blankWindow()
+  expect(win.location.href).toBe('about:blank')
+  showLoadingScreen(win)
+  expect(win.location.href).toBe('about:blank')
+  remove()
+})
+
+test('a window that already has the screen is not written again', () => {
+  const { win, remove } = blankWindow()
+  showLoadingScreen(win)
+  showLoadingScreen(win)
+  expect(win.document.querySelectorAll('.spinner')).toHaveLength(1)
+  expect(win.document.querySelectorAll('style')).toHaveLength(1)
+  remove()
+})
+
+test('the css uses the tokens it is given and honours reduced motion', () => {
+  const css = loadingScreenCss({ '--omo-bg': '#010203', '--omo-accent': '#040506' })
+  expect(css).toContain('--omo-bg:#010203;--omo-accent:#040506')
+  expect(css).toContain('prefers-reduced-motion')
 })
 
 test('tokens are read from the page and a value that could break out of the style is dropped', () => {
@@ -37,20 +51,11 @@ test('tokens are read from the page and a value that could break out of the styl
     getPropertyValue: (name: string) => values[name] ?? '',
   } as unknown as CSSStyleDeclaration)
   try {
-    const tokens = readLoadingTokens(document.documentElement)
-    expect(tokens).toEqual({ '--omo-bg': '#111111' })
+    expect(readLoadingTokens(document.documentElement)).toEqual({ '--omo-bg': '#111111' })
     expect(readLoadingTokens(null)).toEqual({})
   } finally {
     spy.mockRestore()
   }
-})
-
-test('it writes the screen into a blank window', () => {
-  const { win, writes, calls } = fakeWindow()
-  showLoadingScreen(win)
-  expect(calls).toEqual(['open', 'close'])
-  expect(writes).toHaveLength(1)
-  expect(writes[0]).toContain('class="spinner"')
 })
 
 test('a window that cannot be written, or none, is left alone', () => {
