@@ -79,9 +79,10 @@ pub fn open_board(
     .disable_drag_drop_handler()
     .enable_clipboard_access()
     .initialization_script(format!(
-        "{};{}",
+        "{};{};{}",
         bridge(config, secret, native),
-        include_str!("outside-links.js")
+        include_str!("outside-links.js"),
+        include_str!("loading-screen.js")
     ))
     .on_navigation(move |url| {
         if url.as_str() == "omo-ui:configure" {
@@ -300,7 +301,9 @@ pub fn open_preview(
     .initialization_script(concat!(
         include_str!("preview.js"),
         "\n",
-        include_str!("outside-links.js")
+        include_str!("outside-links.js"),
+        "\n",
+        include_str!("loading-screen.js")
     ))
     .on_navigation(move |url| {
         url.as_str() == "about:blank" || url.origin().ascii_serialization() == navigation_origin

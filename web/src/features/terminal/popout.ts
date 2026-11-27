@@ -16,6 +16,7 @@
 
 import { shallowRef, type Ref } from 'vue'
 import { closeWindow } from '../../components/ui/closeWindow'
+import { showLoadingScreen } from '../../components/ui/loadingScreen'
 import { keyOf, windowNameOf, windowPathOf, type TerminalTarget, type WindowSizeKind } from './terminalTarget'
 
 export const CHANNEL_NAME = 'omo.terminal-windows'
@@ -248,7 +249,10 @@ export function createPopouts(deps: PopoutDeps): Popouts {
     const w = deps.open('', windowNameOf(t), kind === null ? '' : features(kind))
     if (w === null) return null
     try {
-      if (w.location.href === 'about:blank') w.location.href = windowPathOf(t)
+      if (w.location.href === 'about:blank') {
+        showLoadingScreen(w)
+        w.location.href = windowPathOf(t)
+      }
     } catch {
       // Not readable: a page of another address; leave it.
     }
