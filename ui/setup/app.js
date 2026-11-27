@@ -58,6 +58,7 @@ function render(state, load = false) {
   element('status').textContent = state.connected ? (state.error ? 'Connected. Notification status needs attention.' : state.polling ? 'Connected. System notifications are active.' : 'Connected. Native notification polling is off or unavailable on this server.') : 'Choose your board to connect.';
   element('problem').textContent = state.error;
   element('problem').hidden = !state.error;
+  showLinkHosts(state.link_hosts ?? []);
   element('forwards').hidden = state.android || !state.connected || !state.forward_tunnel;
   modes();
 }
@@ -157,3 +158,27 @@ element('preview-forward').addEventListener('click', () => void forwardAction(as
 element('expose-forward').addEventListener('click', () => void forwardAction(async () => showExposures(await invoke('expose_forward', {id:element('forward-app').value,port:element('forward-port').value}))));
 
 window.addEventListener('omo-forwards-changed', () => void forwardAction(refreshForwards));
+
+function showLinkHosts(hosts) {
+  element('link-hosts').replaceChildren();
+  element('link-hosts-empty').hidden = hosts.length > 0;
+  for (const host of hosts) {
+    const item = document.createElement('li');
+    const text = document.createElement('code');
+    text.textContent = host;
+    const remove = document.createElement('button');
+    remove.type = 'button'; remove.textContent = 'Remove';
+    remove.setAttribute?.('aria-label', `Remove ${host}`);
+    remove.addEventListener('click', () => void action(async () => render(await invoke('set_link_hosts', { hosts: hosts.filter(h => h !== host) }))));
+    item.append(text, remove); element('link-hosts').append(item);
+  }
+}
+async function addLinkHost() {
+  const host = element('link-host').value.trim();
+  if (!host) return;
+  const hosts = current?.link_hosts ?? [];
+  render(await invoke('set_link_hosts', { hosts: hosts.includes(host) ? hosts : [...hosts, host] }));
+  element('link-host').value = '';
+}
+element('add-link-host').addEventListener('click', () => void action(addLinkHost));
+element('link-host').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void action(addLinkHost); } });

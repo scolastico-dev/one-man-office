@@ -56,6 +56,14 @@
     <p id="forward-exposure-status" role="status"></p>
     <ul id="forward-exposures"></ul>
   </section>
+  <section id="links" aria-label="Links">
+    <h2>Links</h2>
+    <p>Pages of your omo open in this app. Every other link opens in your normal browser, unless its host is listed here. Use <code>*</code> as a wildcard, for example <code>*.example.com</code>.</p>
+    <label>Host<input id="link-host" type="text" placeholder="docs.example.com or *.example.com" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <button type="button" id="add-link-host">Add host</button>
+    <p id="link-hosts-empty" class="hint">No hosts added: every link that is not omo’s opens in your normal browser.</p>
+    <ul id="link-hosts"></ul>
+  </section>
   <p class="hint">The board and its features come from your server. Connection settings remain available from the app menu or the board’s Connection button.</p>
 </main>
 </body>
