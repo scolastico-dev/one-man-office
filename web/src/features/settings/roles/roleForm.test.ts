@@ -35,11 +35,12 @@ test('add, move and remove change only what they name', () => {
   expect(list).toEqual(['a/x', 'b/y', 'c/z'])
 })
 
-test('the add options list every model and mark those agents may not choose', () => {
-  const options = addOptions([model('claude/sonnet'), model('claude/fable', false), model('claude/haiku')])
+test('the add options show descriptions, list every model and mark those agents may not choose', () => {
+  const options = addOptions([model('claude/sonnet', true, 'Everyday'), model('claude/fable', false, 'For the CEO'), model('claude/haiku')])
   expect(options.map((o) => o.value)).toEqual(['claude/fable', 'claude/haiku', 'claude/sonnet'])
-  expect(options[0]?.label).toBe('claude/fable (agents cannot choose it for tickets)')
+  expect(options[0]?.label).toBe('claude/fable - For the CEO (agents cannot choose it for tickets)')
   expect(options[1]?.label).toBe('claude/haiku')
+  expect(options[2]?.label).toBe('claude/sonnet - Everyday')
 })
 
 test('every assignment is explained in words; an unknown one is kept', () => {
