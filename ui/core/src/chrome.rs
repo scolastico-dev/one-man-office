@@ -27,6 +27,8 @@ mod close_tests {
         let parse = |s: &str| s.parse::<url::Url>().unwrap();
         assert!(is_close_request(&parse("omo-ui:close")));
         assert!(!is_close_request(&parse("omo-ui:configure")));
-        assert!(!is_close_request(&parse("https://board.example/omo-ui:close")));
+        assert!(!is_close_request(&parse(
+            "https://board.example/omo-ui:close"
+        )));
     }
 }
