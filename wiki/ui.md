@@ -22,9 +22,9 @@ cursors are stored separately in Tauri's app configuration directory for
 the token is supplied to the board's existing `omo.token` mechanism at document
 start. Basic authentication uses the native WebView's authentication challenge.
 
-Use **Connection…** in the native menu or the board's Connection button to
+Use **Connection…** in the tray icon's menu or the board's Connection button to
 change hosts or credentials, reconnect, disconnect or change notifications.
-Closing Connection leaves the board open; the menu/button recreates it when needed.
+Closing Connection leaves the board open; the tray menu or button recreates it when needed.
 Reconnect preserves notification history for the same origin, auth mode and
 username. **Treat as a new server** creates a fresh history when its database
 was replaced. Switching connections closes its board/forward windows. Closing
@@ -581,7 +581,7 @@ all warnings. Never upload the private keystore to either console.
   connection/polling status, errors and pending recovery, never credentials.
   `local_connect({settings:{notifications,remember,stop_with_window}})` discovers,
   installs, attaches or starts the normal desktop omo. Android rejects it.
-- `windows.rs`: remote views, related child windows, the connection menu/button
+- `windows.rs`: remote views, related child windows, the connection button (the tray menu is in `desktop.rs`)
   and window-close dispatch. `desktop.rs` owns the captured local instance,
   serialized native operations, tray, explicit Exit and conditional shutdown.
 - `ui/core/src/local.rs`: normal executable/home discovery, bounded native
@@ -797,7 +797,7 @@ relay loading in an OS WebView and Windows/macOS runtime chrome remain unverifie
 It uses an isolated X server, configuration/cache/temp roots, a standalone HTTP fixture
 and a private D-Bus notification service. Readiness is observed from actual
 accessible controls, HTTP events and native notification signals.
-It also closes and reopens Connection repeatedly through both the menu and board
+It also closes and reopens Connection repeatedly through the board
 button, checking that the active connection and saved address remain available.
 
 ```sh

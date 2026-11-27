@@ -51,11 +51,6 @@ pub(crate) async fn relay_connect(
                 .ok_or("No saved relay connection for this route. Run pair begin on the host and choose Start new pairing.")?;
             config.id = old.id;
         }
-        #[cfg(not(target_os = "android"))]
-        state
-            .desktop
-            .stop_with_window
-            .store(config.stop_with_window, std::sync::atomic::Ordering::SeqCst);
         start(&app, config, settings.new_pair, settings.admission, false)?;
         snapshot(&state, &app)
     }).await.map_err(|_| "Cannot prepare the native relay connection.")?
@@ -95,6 +90,12 @@ pub(crate) fn start(
 ) -> Result<()> {
     stop(app)?;
     let state = app.state::<Shell>();
+    // Connecting and restoring both apply the saved "do not close to the tray" choice.
+    #[cfg(not(target_os = "android"))]
+    state
+        .desktop
+        .stop_with_window
+        .store(config.stop_with_window, std::sync::atomic::Ordering::SeqCst);
     let route = Route::new(
         &config.origin,
         &config.host_id,

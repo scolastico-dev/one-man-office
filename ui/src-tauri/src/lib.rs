@@ -711,6 +711,14 @@ pub fn run() {
                 Err(e) => (None, e),
             };
             let link_hosts = omo_ui_core::links::load_link_hosts(&root).unwrap_or_default();
+            #[cfg(not(target_os = "android"))]
+            let desktop = desktop::Desktop::default();
+            // The saved choice applies from the first window close, before any connection.
+            #[cfg(not(target_os = "android"))]
+            desktop.stop_with_window.store(
+                config.as_ref().is_some_and(|c| c.stop_with_window),
+                std::sync::atomic::Ordering::SeqCst,
+            );
             app.manage(Shell {
                 #[cfg(target_os = "android")]
                 operation: Mutex::new(()),
@@ -718,7 +726,7 @@ pub fn run() {
                 root,
                 link_hosts: std::sync::RwLock::new(link_hosts),
                 #[cfg(not(target_os = "android"))]
-                desktop: desktop::Desktop::default(),
+                desktop,
                 session: Mutex::new(Session {
                     config,
                     error,
