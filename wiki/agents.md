@@ -78,11 +78,17 @@ CEO and is not offered to agents for tickets):
 |---|---|
 | Claude Code | `fable`, `opus`, `sonnet`, `haiku` |
 | Codex | `astra` (`gpt-6-astra`), `sol` (`gpt-6.1-sol`), `luna` (`gpt-5.6-luna`) |
-| Antigravity | `opus` (`claude-opus-4-6-thinking`), `sonnet` (`claude-sonnet-4-6`), `flash-high` (`gemini-3.8-flash-high`), `flash-low` (`gemini-3.8-flash-low`), `gpt-oss` (`gpt-oss-120b-medium`) |
+| Antigravity | `opus` (`claude-opus-5-5-high`), `carbon` (`gemini-4-carbon-high`), `neon` (`gemini-4-neon-high`), `orchestrator` (`gemini-pro-orchestrator-neon`), `sonnet` (`claude-sonnet-5-5-high`), `hydrogen` (`gemini-4-hydrogen-high`) |
 | Gemini CLI | `carbon` (`gemini-4-carbon`), `argon` (`gemini-4-argon`), `hydrogen` (`gemini-4-hydrogen`), `flash` (`gemini-3.8-flash`) |
 
 Antigravity's models come from two quota groups with a weekly limit each
 (Claude and GPT models, Gemini models); see [Usage scripts](#usage-scripts).
+Antigravity has one model id per effort step, so each model's id carries its
+default effort (`high`; the Orchestrator has a fixed one). To change it, edit
+the suffix of the model id in the profile (`gemini-4-neon-medium`). Steps:
+`neon` and `hydrogen` low, medium, high and xhigh; `carbon`, `opus` and
+`sonnet` low, medium and high. The descriptions of the models say what each is
+for.
 
 ## Profiles and models
 
@@ -225,8 +231,8 @@ with your own account before you rely on one.
   refreshes it once when it expired, and asks `chatgpt.com`: `session`,
   `weekly`, and windows of other lengths as `window_<hours>h`.
 - `agy` runs `agy -p /usage --output-format json` (no model turn) and reports
-  `gemini-weekly` and `3p-weekly`. Antigravity's `opus`, `sonnet` and `gpt-oss`
-  count `3p-weekly`, `flash-high` and `flash-low` count `gemini-weekly`.
+  `gemini-weekly` and `3p-weekly`. Antigravity's `opus` and `sonnet`
+  count `3p-weekly`, `carbon`, `neon`, `orchestrator` and `hydrogen` count `gemini-weekly`.
 - Gemini CLI has no script: its models are unmetered.
 
 Scripts run as you, with your accounts' credentials; omo never stores, logs or

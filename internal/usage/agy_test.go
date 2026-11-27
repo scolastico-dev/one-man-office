@@ -83,7 +83,7 @@ func TestAgyDefaultScriptReadsQuotaGroups(t *testing.T) {
 		t.Errorf("3p-weekly used = %v", res.Windows[1].UsedPercent)
 	}
 	log := strings.Join(res.Log, "\n")
-	if !strings.Contains(log, "Claude and GPT models: Models within this group: Claude Sonnet 4.6, Claude Opus 4.6, GPT-OSS 120B") {
+	if !strings.Contains(log, "Claude and GPT models: Models within this group: Claude Opus 5.5, Claude Sonnet 5.5, GPT-OSS 120B") {
 		t.Errorf("log = %q", log)
 	}
 }
@@ -229,14 +229,14 @@ func TestAgyWindowsCountForTheirGroups(t *testing.T) {
 	})
 	got := judge(t, geminiFull)
 	for name, want := range map[string][2]string{
-		"opus": {api.UsageOK, "3p-weekly"}, "sonnet": {api.UsageOK, "3p-weekly"}, "gpt-oss": {api.UsageOK, "3p-weekly"},
-		"flash-high": {api.UsageHard, "gemini-weekly"}, "flash-low": {api.UsageHard, "gemini-weekly"},
+		"opus": {api.UsageOK, "3p-weekly"}, "sonnet": {api.UsageOK, "3p-weekly"},
+		"carbon": {api.UsageHard, "gemini-weekly"}, "neon": {api.UsageHard, "gemini-weekly"}, "orchestrator": {api.UsageHard, "gemini-weekly"}, "hydrogen": {api.UsageHard, "gemini-weekly"},
 	} {
 		if g := got[name]; g.State != want[0] || g.Window != want[1] || g.Note != "" {
 			t.Errorf("agy/%s = %+v, want %s by %s", name, g, want[0], want[1])
 		}
 	}
-	if got["flash-high"].WindowLabel != "Gemini models, weekly" {
-		t.Errorf("label = %q", got["flash-high"].WindowLabel)
+	if got["neon"].WindowLabel != "Gemini models, weekly" {
+		t.Errorf("label = %q", got["neon"].WindowLabel)
 	}
 }

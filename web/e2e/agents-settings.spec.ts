@@ -330,9 +330,9 @@ test.describe('detection', () => {
     expect(args.join(' ')).toContain('--dangerously-skip-permissions')
     await expect(page.locator('[data-profile="agy"]')).toContainText('Antigravity')
     await page.locator('[data-profile="agy"]').click()
-    await expect(listArgs(model(page, 'agy', 'flash-high'), 'Extra arguments')).toHaveCount(3)
-    const agyArgs = await listArgs(model(page, 'agy', 'flash-high'), 'Extra arguments').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))
-    expect(agyArgs).toEqual(['--model', 'gemini-3.8-flash-high', '--dangerously-skip-permissions'])
+    await expect(listArgs(model(page, 'agy', 'orchestrator'), 'Extra arguments')).toHaveCount(3)
+    const agyArgs = await listArgs(model(page, 'agy', 'orchestrator'), 'Extra arguments').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))
+    expect(agyArgs).toEqual(['--model', 'gemini-pro-orchestrator-neon', '--dangerously-skip-permissions'])
 
     // The CEO got the strongest model, which agents may not choose for tickets; the role can still use it.
     await page.goto(omo.url('/settings/roles'))
