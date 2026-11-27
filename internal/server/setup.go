@@ -16,6 +16,7 @@ import (
 
 	"github.com/scolastico-dev/one-man-office/internal/agentsetup"
 	"github.com/scolastico-dev/one-man-office/internal/api"
+	"github.com/scolastico-dev/one-man-office/internal/lspsetup"
 	"github.com/scolastico-dev/one-man-office/internal/prompts"
 	"github.com/scolastico-dev/one-man-office/internal/session"
 	"github.com/scolastico-dev/one-man-office/internal/settings"
@@ -38,6 +39,9 @@ type setupState struct {
 	// checkExpired replaces the check timer in tests, so expiry can follow
 	// a command-start barrier instead of racing process scheduling.
 	checkExpired <-chan time.Time
+	// lspLookPath replaces exec.LookPath for the language-server detection
+	// when set; tests only.
+	lspLookPath func(string) (string, error)
 }
 
 // registerSetup adds the routes that detect agent programs, check the agent
@@ -47,9 +51,25 @@ func (s *Server) registerSetup(mux *http.ServeMux) {
 	s.registerRoutes(mux, []apiRoute{
 		{"POST /api/agent-setup/detect", s.postDetect, userOnly},
 		{"POST /api/settings/agent-env/check", s.postEnvCheck, userOnly},
+		{"POST /api/settings/lsp/detect", s.postLSPDetect, userOnly},
 		{"POST /api/prompts/{name}/preview", s.postPromptPreview, userOnly},
 		{"POST /api/profiles/{name}/catalog-models", s.postCatalogModels, userOnly},
 	})
+}
+
+// postLSPDetect answers the catalog of common languages with the language
+// servers found on PATH (looked up through lspLookPath, never run).
+func (s *Server) postLSPDetect(w http.ResponseWriter, r *http.Request) {
+	var req struct{}
+	if err := decodeSettings(w, r, &req); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	look := s.setup.lspLookPath
+	if look == nil {
+		look = exec.LookPath
+	}
+	writeJSON(w, http.StatusOK, api.LSPCatalog{Languages: lspsetup.Detect(look)})
 }
 
 // ---- detection ----

@@ -165,8 +165,14 @@ Revisions: `GET` answers carry a `revision` (16 hex characters of the file's SHA
 Language-server configuration: `api/lsp.go` exports `LSPSettings`, `LSPServer`
 and `LSPFileSelector`; `General.LSP` lives in `settings.yaml` and the existing
 user-only settings GET/PUT/PATCH flow. Defaults: `servers: []`,
-`debounce: 500ms` (0s–1m), `force_chat: []` (Profile.CLI values; chat overrides
-an active MCP notification listener). Named stdio registrations have explicit
+`debounce: 500ms` (0s–1m). How issues reach an agent is `Profile.LSPDelivery`
+(`lsp_delivery` in the profile file: `""` automatic, `chat` always chat even
+with an active MCP listener, `mcp` never typed, validated in `settings/profiles.go`;
+the engine reads it from the session's profile by name when it tells a report, so
+changes apply at once); the LSP page lists every profile with a select that PUTs
+the profile (`LspProfileOverview.vue`) and keeps no setting of its own. The guided
+setup is `internal/lspsetup` (catalog of common languages, `Detect` only looks names
+up) behind the user-only `POST /api/settings/lsp/detect`, shown by `LspSetup.vue`. Named stdio registrations have explicit
 enablement, command/args/literal env, ordered `{pattern, language_id}` selectors,
 and opaque JSON objects `initialization_options`/`configuration`. The cwd is
 always the managed worktree root; there is no install or cwd option. First
@@ -194,7 +200,7 @@ discarded or its registration is removed.
 Delivery (`engine/lspnotify.go`): the engine subscribes to the manager and a
 queue goroutine tells each `Report.Sessions` entry once, over its confirmed MCP
 notification stream (`Options.Listeners`, the server's `mcpserver.Listeners`)
-unless the session's profile program is in `force_chat`, and otherwise through
+unless the session's profile has `lsp_delivery: chat` (with `mcp` nothing is typed), and otherwise through
 `Engine.Notify` (chat / `omo ai wait`). `Listeners.Notify` is true only when an
 established stream took the write; a stream is registered at its `GET /mcp`
 with `Accept: text/event-stream` as an agent identity (`mcpserver/listen.go`),

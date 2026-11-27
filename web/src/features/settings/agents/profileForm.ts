@@ -7,7 +7,7 @@
 // carried in `raw` and sent back exactly as it was read. The server decides
 // what is valid; this file only converts.
 import { ApiError } from '../../../api/client'
-import type { DetachedRole, FileError, Profile, ProfileInUse, ProfileModel } from '../../../api/types'
+import type { DetachedRole, FileError, LSPDelivery, Profile, ProfileInUse, ProfileModel } from '../../../api/types'
 import { visibleText } from '../../../components/ui/visibleText'
 import { unplacedErrors as sharedUnplaced } from '../unplacedErrors'
 
@@ -22,6 +22,13 @@ export const CLI_OPTIONS = [
 
 /** The programs omo suggests models for ("Add missing models"): every one but custom. */
 export const CATALOG_CLIS: readonly string[] = CLI_OPTIONS.map((o) => o.value).filter((cli) => cli !== 'custom')
+
+/** The ways language-server issues can reach an agent, as the profile form and the LSP page offer them. */
+export const LSP_DELIVERY_OPTIONS: { value: LSPDelivery; label: string }[] = [
+  { value: '', label: 'Automatic: MCP while the agent listens, chat otherwise' },
+  { value: 'chat', label: 'Always chat: type the issues into the terminal' },
+  { value: 'mcp', label: 'Only MCP: never type issues into the terminal' },
+]
 
 /** "Claude Code" for `claude`; an unknown type as it is. */
 export function cliLabel(cli: string): string {
@@ -73,6 +80,8 @@ export interface ProfileForm {
   retries: number | null
   /** Go duration text; empty: the program's default. */
   retry_wait: string
+  /** How language-server issues reach this profile's agents. */
+  lsp_delivery: LSPDelivery
   models: ModelForm[]
   /** The profile as loaded (null for a profile not stored yet). */
   raw: Profile | null
@@ -110,6 +119,7 @@ export function blankForm(name: string, cli: string): ProfileForm {
     delay: '',
     retries: null,
     retry_wait: '',
+    lsp_delivery: '',
     models: [newModel('default')],
     raw: null,
   }
@@ -131,6 +141,7 @@ export function toForm(p: Profile): ProfileForm {
     delay: d.delay ?? '',
     retries: d.retries ?? null,
     retry_wait: d.retry_wait ?? '',
+    lsp_delivery: p.lsp_delivery ?? '',
     models: Object.keys(models)
       .sort((a, b) => a.localeCompare(b))
       .map((name) => {
@@ -194,6 +205,7 @@ export function toProfile(f: ProfileForm): Profile {
     account_dir: f.account_dir,
     usage_script: f.usage_script,
     prompt_delivery: delivery,
+    lsp_delivery: f.lsp_delivery,
     models,
   }
 }
@@ -231,7 +243,7 @@ export function rowErrors(fieldErrors: Readonly<Record<string, string>>, prefix:
   return out
 }
 
-const PLACED_PROFILE = /^(cli|command|args|args\.\d+|env|env\.[^.]+|account_dir|usage_script|prompt_delivery\.(inject|delay|retries|retry_wait)|models)$/
+const PLACED_PROFILE = /^(cli|command|args|args\.\d+|env|env\.[^.]+|account_dir|usage_script|prompt_delivery\.(inject|delay|retries|retry_wait)|lsp_delivery|models)$/
 const PLACED_MODEL = /^(args|args\.\d+|env|env\.[^.]+|usage_windows|usage_windows\.\d+|description)$/
 
 /**

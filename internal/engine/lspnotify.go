@@ -2,7 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 
@@ -98,26 +97,30 @@ func (e *Engine) stopLSPDelivery() {
 	}
 }
 
-// sessionCLI is the program of a live session's profile; "" for an unknown
-// session.
-func (e *Engine) sessionCLI(id string) string {
+// sessionLSPDelivery is the LSP delivery setting of a live session's profile,
+// as the profile is now; "" (automatic) for an unknown session or profile.
+func (e *Engine) sessionLSPDelivery(id string) string {
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	if en := e.entries[id]; en != nil {
-		return en.cli
+	en := e.entries[id]
+	name := ""
+	if en != nil {
+		name = en.profile
 	}
-	return ""
+	e.mu.Unlock()
+	if p, ok := e.st.Profile(name); ok {
+		return p.LSPDelivery
+	}
+	return api.LSPDeliveryAuto
 }
 
 // deliverLSP tells each session of the report about its new issues: over its
 // MCP notification stream when it has a confirmed one, and in chat otherwise.
-// The explicit force-chat setting, by program, wins over a stream. A session
+// The profile's lsp_delivery setting wins over a stream (chat) or forbids chat (mcp). A session
 // is never told twice.
 func (e *Engine) deliverLSP(r lsp.Report) {
 	if len(r.Issues) == 0 {
 		return
 	}
-	force := e.st.General().LSP.ForceChat
 	manager := e.lsp
 	for _, session := range r.Sessions {
 		// An issue ignored after the report was queued is not told.
@@ -138,7 +141,13 @@ func (e *Engine) deliverLSP(r lsp.Report) {
 		if text == "" {
 			continue
 		}
-		if e.o.Listeners != nil && !slices.Contains(force, e.sessionCLI(session)) && e.o.Listeners.Notify(session, text) {
+		way := e.sessionLSPDelivery(session)
+		if way != api.LSPDeliveryChat && e.o.Listeners != nil && e.o.Listeners.Notify(session, text) {
+			continue
+		}
+		if way == api.LSPDeliveryMCP {
+			// Forced to MCP: the issues stay unreported until a confirmed
+			// notification stream exists (a new report is made when they change).
 			continue
 		}
 		e.deliverNotification(session, func() string { return agents.NotificationLine(render()) }, false)

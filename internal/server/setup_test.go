@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -588,6 +589,7 @@ func TestSetupRoutesAreUserOnly(t *testing.T) {
 	}{
 		{"POST", "/api/agent-setup/detect", struct{}{}},
 		{"POST", "/api/settings/agent-env/check", api.AgentEnvCheck{Env: map[string]string{"X": "`touch " + marker + "`"}}},
+		{"POST", "/api/settings/lsp/detect", struct{}{}},
 		{"POST", "/api/prompts/developer/preview", api.PromptUpdate{Text: "x"}},
 		{"POST", "/api/profiles/developer/catalog-models", struct{}{}},
 	}
@@ -686,5 +688,34 @@ func TestAddCatalogModels(t *testing.T) {
 	wantStatus(t, rec.Code, http.StatusForbidden)
 	if codex, _ := s.settings.Profile("codex"); len(codex.Models) != 1 {
 		t.Errorf("an agent's request added models: %+v", codex.Models)
+	}
+}
+
+func TestLSPDetectRouteReportsServersOnPath(t *testing.T) {
+	s := newTestServer(t)
+	s.setup.lspLookPath = func(name string) (string, error) {
+		if name == "gopls" {
+			return "/opt/fake/gopls", nil
+		}
+		return "", errors.New("not found")
+	}
+	b := newBrowser(t, s)
+	resp := b.do("POST", "/api/settings/lsp/detect", struct{}{}, bearer(s))
+	wantStatus(t, resp.StatusCode, http.StatusOK)
+	got := decodeBody[api.LSPCatalog](t, resp.Body)
+	if len(got.Languages) == 0 {
+		t.Fatal("no languages")
+	}
+	for _, l := range got.Languages {
+		if want := l.ID == "go"; l.Detected != want {
+			t.Errorf("%s detected = %v", l.ID, l.Detected)
+		}
+		if l.ID == "go" && (l.Path != "/opt/fake/gopls" || l.Server.Command != "gopls") {
+			t.Errorf("go = %+v", l)
+		}
+	}
+	// Nothing is registered by looking.
+	if n := len(s.settings.General().LSP.Servers); n != 0 {
+		t.Errorf("%d servers registered by the detection", n)
 	}
 }

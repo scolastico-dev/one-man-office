@@ -297,3 +297,27 @@ func TestDeleteProfileDetachesRoles(t *testing.T) {
 		t.Fatal("deleted twice")
 	}
 }
+
+func TestProfileLSPDeliveryIsValidatedAndRoundTrips(t *testing.T) {
+	s, home, _ := openTest(t)
+	p := claudeProfile()
+	p.LSPDelivery = "sometimes"
+	err := s.PutProfileIf("", p)
+	wantCode(t, err, api.CodeValidation)
+	if !strings.Contains(err.Error(), "lsp_delivery") {
+		t.Fatalf("the refusal does not name the field: %v", err)
+	}
+	for _, way := range []string{api.LSPDeliveryChat, api.LSPDeliveryMCP, api.LSPDeliveryAuto} {
+		p.LSPDelivery = way
+		if err := s.PutProfileIf("", p); err != nil {
+			t.Fatalf("%q refused: %v", way, err)
+		}
+		reopened, err := Open(home, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := reopened.Profile("claude"); got.LSPDelivery != way || len(reopened.Errors()) != 0 {
+			t.Fatalf("%q came back as %q (errors %v)", way, got.LSPDelivery, reopened.Errors())
+		}
+	}
+}

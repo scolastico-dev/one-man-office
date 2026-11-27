@@ -51,7 +51,7 @@ func (f *fakeListeners) received(session string) []string {
 
 // lspNotifyHarness runs the production LSP runtime with the fake language
 // server of TestEngineLSPHelper in the real worktrees the harness makes.
-func lspNotifyHarness(t *testing.T, forceChat ...string) (*harness, *fakeListeners) {
+func lspNotifyHarness(t *testing.T, delivery ...string) (*harness, *fakeListeners) {
 	t.Helper()
 	h := newHarness(t)
 	exe, err := os.Executable()
@@ -62,7 +62,9 @@ func lspNotifyHarness(t *testing.T, forceChat ...string) (*harness, *fakeListene
 	g.LSP = api.LSPSettings{
 		Servers: []api.LSPServer{{Name: "fake", Enabled: true, Command: exe, Args: []string{"-test.run=^TestEngineLSPHelper$"},
 			Env: map[string]string{"ENGINE_LSP_HELPER": "1"}, Files: []api.LSPFileSelector{{Pattern: "*.txt", LanguageID: "text"}}}},
-		ForceChat: append([]string{}, forceChat...),
+	}
+	for _, way := range delivery {
+		setLSPDelivery(t, h, way)
 	}
 	if err := h.st.SetGeneralIf("", g); err != nil {
 		t.Fatal(err)
@@ -74,6 +76,20 @@ func lspNotifyHarness(t *testing.T, forceChat ...string) (*harness, *fakeListene
 	h.e.subscribeLSP()
 	h.typeAtOnce()
 	return h, listeners
+}
+
+// setLSPDelivery sets the LSP delivery of the harness agent's profile, as the
+// profile page does.
+func setLSPDelivery(t *testing.T, h *harness, way string) {
+	t.Helper()
+	prof, ok := h.st.Profile("fake")
+	if !ok {
+		t.Fatal("the harness has no profile fake")
+	}
+	prof.LSPDelivery = way
+	if err := h.st.PutProfileIf("", prof); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // diagnose makes the fake language server report message in dev's worktree
@@ -150,17 +166,43 @@ func TestLSPDisconnectedListenerNoLongerSuppressesChat(t *testing.T) {
 	}
 }
 
-func TestLSPForceChatWinsOverAnActiveListener(t *testing.T) {
-	h, listeners := lspNotifyHarness(t, "custom")
+func TestLSPChatDeliveryOfTheProfileWinsOverAnActiveListener(t *testing.T) {
+	h, listeners := lspNotifyHarness(t, api.LSPDeliveryChat)
 	dev := h.lspDeveloper("Forced")
-	if cli := h.e.sessionCLI(dev.ID); cli != "custom" {
-		t.Fatalf("the harness agent runs %q, the test forces custom", cli)
-	}
 	listeners.set(dev.ID, true)
 	h.diagnose(dev, "a.txt", "forced problem")
 	h.waitFor("the chat line", func() bool { return hasLine(h.chatLines(dev.ID), "forced problem") })
 	if got := listeners.received(dev.ID); len(got) != 0 {
-		t.Fatalf("force-chat still used the listener: %v", got)
+		t.Fatalf("forced chat still used the listener: %v", got)
+	}
+}
+
+func TestLSPMCPDeliveryOfTheProfileNeverTypesAnIssue(t *testing.T) {
+	h, listeners := lspNotifyHarness(t, api.LSPDeliveryMCP)
+	dev := h.lspDeveloper("Forced to MCP")
+	// No listener: the report is dropped, not typed.
+	h.diagnose(dev, "a.txt", "unheard problem")
+	listeners.set(dev.ID, true)
+	h.diagnose(dev, "a.txt", "heard problem")
+	// Reports are delivered in order, so the second one's arrival means the
+	// first one was already decided.
+	h.waitFor("the MCP notification", func() bool { return len(listeners.received(dev.ID)) == 1 })
+	if lines := h.chatLines(dev.ID); hasLine(lines, "problem") {
+		t.Fatalf("forced MCP typed an issue: %v", lines)
+	}
+}
+
+func TestLSPDeliveryChangeOnTheProfileAppliesToARunningSession(t *testing.T) {
+	h, listeners := lspNotifyHarness(t)
+	dev := h.lspDeveloper("Switched")
+	listeners.set(dev.ID, true)
+	h.diagnose(dev, "a.txt", "before the switch")
+	h.waitFor("the MCP notification", func() bool { return len(listeners.received(dev.ID)) == 1 })
+	setLSPDelivery(t, h, api.LSPDeliveryChat)
+	h.diagnose(dev, "a.txt", "after the switch")
+	h.waitFor("the chat line", func() bool { return hasLine(h.chatLines(dev.ID), "after the switch") })
+	if got := listeners.received(dev.ID); len(got) != 1 {
+		t.Fatalf("the listener received %v after the switch", got)
 	}
 }
 

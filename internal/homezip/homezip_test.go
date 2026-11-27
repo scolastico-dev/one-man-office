@@ -75,7 +75,7 @@ func (h *testHome) fill(t *testing.T) {
 	g.AgentEnv = map[string]string{"GIT_AUTHOR_NAME": "Someone", "TOKEN": "secret-value"}
 	g.Limits.Tasks = 3
 	g.LSP = api.LSPSettings{
-		Debounce: api.Duration(750 * time.Millisecond), ForceChat: []string{api.CLICodex},
+		Debounce: api.Duration(750 * time.Millisecond),
 		Servers: []api.LSPServer{{
 			Name: "go", Enabled: true, Command: "gopls", Args: []string{"serve"}, Env: map[string]string{"MODE": "literal"},
 			Files:                 []api.LSPFileSelector{{Pattern: "*.go", LanguageID: "go"}},

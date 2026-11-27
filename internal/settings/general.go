@@ -68,7 +68,7 @@ func Defaults() General {
 		Branches:    api.BranchSettings{Template: branchname.Default},
 		PluginLists: []string{},
 		MCP:         api.MCPSettings{Enabled: true, Inject: api.MCPInject{Claude: true, Codex: true}},
-		LSP:         api.LSPSettings{Servers: []api.LSPServer{}, Debounce: Duration(500 * time.Millisecond), ForceChat: []string{}},
+		LSP:         api.LSPSettings{Servers: []api.LSPServer{}, Debounce: Duration(500 * time.Millisecond)},
 	}
 }
 

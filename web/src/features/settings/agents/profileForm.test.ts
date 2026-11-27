@@ -25,6 +25,7 @@ const stored = (): Profile =>
     account_dir: '~/.claude-work',
     usage_script: 'claude-usage',
     prompt_delivery: { inject: false, delay: '5s' },
+    lsp_delivery: 'chat',
     models: {
       opus: { args: ['--model', 'opus'], env: { TOKEN_X: 'tok-1' }, usage_windows: ['5h', '7d'], description: 'Strongest.' },
       sonnet: { args: [], env: null, usage_windows: null, selectable: false, description: '' },
@@ -155,4 +156,15 @@ test('profileForm: Antigravity has no account variable and is offered models', (
   expect(accountHintText('custom')).toContain('A custom program')
   expect(blankForm('x', 'agy').command).toBe('agy')
   expect([...CATALOG_CLIS]).toEqual(['claude', 'codex', 'agy', 'gemini'])
+})
+
+test('profileForm: the language-server delivery is edited, kept and defaults to automatic', () => {
+  expect(blankForm('new', 'claude').lsp_delivery).toBe('')
+  const f = toForm(stored())
+  expect(f.lsp_delivery).toBe('chat')
+  f.lsp_delivery = 'mcp'
+  expect(toProfile(f).lsp_delivery).toBe('mcp')
+  f.lsp_delivery = ''
+  expect(toProfile(f).lsp_delivery).toBe('')
+  expect(unplacedErrors({ lsp_delivery: 'lsp_delivery must be empty, chat or mcp' }, [])).toEqual([])
 })

@@ -20,7 +20,7 @@ func TestLSPSettingsAPI(t *testing.T) {
 	b := newBrowser(t, s)
 	start := lastEventID(t, s)
 	initial := body[api.SettingsResponse](t, asUser(b, s, "GET", "/api/settings", nil))
-	if initial.Settings.LSP.Servers == nil || len(initial.Settings.LSP.Servers) != 0 || initial.Settings.LSP.ForceChat == nil || initial.Settings.LSP.Debounce != api.Duration(500*time.Millisecond) {
+	if initial.Settings.LSP.Servers == nil || len(initial.Settings.LSP.Servers) != 0 || initial.Settings.LSP.Debounce != api.Duration(500*time.Millisecond) {
 		t.Fatalf("default LSP = %+v", initial.Settings.LSP)
 	}
 	registration := api.LSPServer{
@@ -29,7 +29,7 @@ func TestLSPSettingsAPI(t *testing.T) {
 		InitializationOptions: map[string]any{"nested": map[string]any{"list": []any{true, nil, "value"}}},
 		Configuration:         map[string]any{"gopls": map[string]any{"staticcheck": true}},
 	}
-	want := api.LSPSettings{Servers: []api.LSPServer{registration}, Debounce: api.Duration(time.Second), ForceChat: []string{api.CLICodex}}
+	want := api.LSPSettings{Servers: []api.LSPServer{registration}, Debounce: api.Duration(time.Second)}
 	put := initial.Settings
 	put.LSP = want
 	resp := withIfMatch(b, s, "PUT", "/api/settings", put, `"`+initial.Revision+`"`)
@@ -49,11 +49,10 @@ func TestLSPSettingsAPI(t *testing.T) {
 	// A server list replaces whole registrations, including their opaque JSON
 	// objects; nested null is a legitimate server option on both PUT and PATCH.
 	registration.Configuration = map[string]any{"reset": nil}
-	resp = withIfMatch(b, s, "PATCH", "/api/settings", map[string]any{"lsp": map[string]any{"servers": []api.LSPServer{registration}, "force_chat": []string{}}}, `"`+saved.Revision+`"`)
+	resp = withIfMatch(b, s, "PATCH", "/api/settings", map[string]any{"lsp": map[string]any{"servers": []api.LSPServer{registration}}}, `"`+saved.Revision+`"`)
 	wantStatus(t, resp.StatusCode, http.StatusOK)
 	saved = body[api.SettingsResponse](t, resp)
 	want.Servers[0] = registration
-	want.ForceChat = []string{}
 	if !reflect.DeepEqual(saved.Settings.LSP, want) {
 		t.Fatalf("list/object replacement = %+v", saved.Settings.LSP)
 	}
@@ -137,8 +136,7 @@ func TestLSPSettingsAPIRefusals(t *testing.T) {
 	}{
 		{`{"lsp":{"debounce":"-1s"}}`, "lsp.debounce", 422},
 		{`{"lsp":{"debounce":"not-a-duration"}}`, "lsp.debounce", 400},
-		{`{"lsp":{"force_chat":["other"]}}`, "lsp.force_chat.0", 422},
-		{`{"lsp":{"force_chat":null}}`, "lsp.force_chat", 400},
+		{`{"lsp":{"force_chat":["codex"]}}`, "lsp", 400},
 		{`{"lsp":{"servers":null}}`, "lsp.servers", 400},
 		{`{"lsp":{"servers":[null]}}`, "lsp.servers.0", 400},
 		{`{"lsp":{"servers":[{"name":"go"}]}}`, "lsp.servers.0.command", 422},

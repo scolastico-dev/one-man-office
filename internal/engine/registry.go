@@ -23,6 +23,9 @@ type entry struct {
 	delivery agents.Delivery
 	// cli is the program of the session's profile (api.CLIClaude, ...).
 	cli string
+	// profile is the name of the session's profile; the LSP delivery setting
+	// is read from it when an issue is told, so a change applies at once.
+	profile string
 	// started is when the process was started, by the engine's clock.
 	started time.Time
 	// ready is set once the agent acknowledged its start (omo ai ready).

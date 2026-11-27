@@ -186,7 +186,7 @@ test('the LSP page keeps invalid JSON edits when leaving is cancelled and discar
   const { w, router } = await mountSettings('/settings/lsp?project=demo')
   expect(current(w)).toEqual(['lsp'])
   expect(title(w)).toBe('LSP')
-  await w.findAll('button').find((b) => b.text() === 'Add language server')!.trigger('click')
+  await w.findAll('button').find((b) => b.text() === 'Add custom language server')!.trigger('click')
   await w.get('[data-field="lsp.servers.0.configuration"]').setValue('{')
   const leaving = router.push('/settings/limits?project=demo')
   await flushPromises()
