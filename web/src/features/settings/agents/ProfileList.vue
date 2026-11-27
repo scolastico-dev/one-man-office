@@ -48,7 +48,9 @@ const itemOf = (n: string) => props.profiles.find((x) => x.name === n)
           <span class="profiles__meta">not saved yet</span>
         </p>
       </template>
-      <slot v-if="selected === n" name="detail" :entry="n" />
+      <div v-if="selected === n" class="profiles__detail">
+        <slot name="detail" :entry="n" />
+      </div>
     </li>
   </ul>
 </template>
@@ -81,6 +83,10 @@ const itemOf = (n: string) => props.profiles.find((x) => x.name === n)
 .profiles__row[aria-current='true'] {
   border-left-color: var(--omo-accent);
   background: var(--omo-select);
+}
+/* The profile's form is as wide as the page's column, with its Save bar on it: it takes back the frame and padding of the section around the list. */
+.profiles__detail {
+  margin: 0 calc(var(--omo-space) * -3 - var(--omo-border)) calc(var(--omo-space) * -4 - var(--omo-border));
 }
 .profiles__row--new {
   margin: 0;
