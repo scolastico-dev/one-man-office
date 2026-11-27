@@ -123,6 +123,17 @@ test('failure events never retry pairing and a new ceremony requires its own use
   assert.equal(ui.calls.at(-1)[0],'relay_connect');
   assert.equal(ui.calls.at(-1)[1].settings.new_pair,true);
 });
+test('desktop relay connect carries the do-not-close-to-the-tray checkbox',async()=>{
+  const state={android:false,connected:false,error:'',config:{mode:'relay',origin:'https://relay.example',host_id:'office',auth:'none',remember:true,stop_with_window:true},relay:{phase:'failed'}};
+  const ui=await setup(state);
+  assert.equal(ui.field('stop_with_window').checked,true);
+  await ui.click('new-pair');
+  assert.equal(ui.calls.at(-1)[0],'relay_connect');
+  assert.equal(ui.calls.at(-1)[1].settings.stop_with_window,true);
+  ui.field('stop_with_window').checked=false;
+  await ui.click('new-pair');
+  assert.equal(ui.calls.at(-1)[1].settings.stop_with_window,false);
+});
 test('desktop forward controls require a connected server with negotiated tunnel support', async () => {
   for (const [android,connected,forward_tunnel,visible] of [[true,true,true,false],[false,false,true,false],[false,true,false,false],[false,true,true,true]]) {
     const {element}=await setup({android,connected,forward_tunnel,polling:false,error:''});
