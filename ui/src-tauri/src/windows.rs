@@ -42,6 +42,7 @@ pub fn bridge(config: &Config, secret: &str, native: bool) -> String {
         "secret":token,
         "native":native,
         "capture":cfg!(target_os="android"),
+        "closeWindow":cfg!(not(target_os="android")),
     });
     format!("({})({});", include_str!("bridge.js"), data)
 }
@@ -57,6 +58,7 @@ pub fn open_board(
     let target = crate::platform::board_url(config, secret)?;
     let app_nav = app.clone();
     let app_child = app.clone();
+    let nav_label = label.clone();
     let nav_origin = config.origin.clone();
     let child_origin = config.origin.clone();
     let child_config = config.clone();
@@ -84,6 +86,15 @@ pub fn open_board(
     .on_navigation(move |url| {
         if url.as_str() == "omo-ui:configure" {
             show_setup(&app_nav);
+            return false;
+        }
+        if omo_ui_core::is_close_request(url) {
+            // Only a window the page opened closes this way; the main board window stays.
+            if child {
+                if let Some(window) = app_nav.get_webview_window(&nav_label) {
+                    let _ = window.destroy();
+                }
+            }
             return false;
         }
         crate::links::navigation_allowed(&app_nav, &nav_origin, url)

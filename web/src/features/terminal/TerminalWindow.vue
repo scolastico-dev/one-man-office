@@ -12,6 +12,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import { listAgents } from '../../api/endpoints'
 import type { AgentSession } from '../../api/types'
 import UiButton from '../../components/ui/UiButton.vue'
+import { closeWindow } from '../../components/ui/closeWindow'
 import { visibleText } from '../../components/ui/visibleText'
 import { boardLocation } from '../../locations'
 import { useSession } from '../../session'
@@ -117,7 +118,7 @@ function onState(state: string) {
 
 /** Closes this window; a window the browser does not let a page close goes to the board instead. */
 function leave(after: () => void): void {
-  window.close()
+  closeWindow(window)
   setTimeout(() => {
     if (!window.closed) after()
   }, CLOSE_CHECK_MS)

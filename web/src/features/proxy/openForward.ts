@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import type { ApiClient } from '../../api/client'
 import { openProxyForward } from '../../api/endpoints'
+import { closeWindow } from '../../components/ui/closeWindow'
 
 /** Shared by ticket and overall lists so repeated activation cannot issue duplicate Opens. */
 export const openingForwards = reactive(new Set<string>())
@@ -20,7 +21,7 @@ export function reserveOpenTab(): Window | null {
 
 export function closeUnusedTab(tab: Window | null): void {
   try {
-    if (tab && !tab.closed && tab.location.href === 'about:blank') tab.close()
+    if (tab && !tab.closed && tab.location.href === 'about:blank') closeWindow(tab)
   } catch { /* A cross-origin page now belongs to the user. */ }
 }
 

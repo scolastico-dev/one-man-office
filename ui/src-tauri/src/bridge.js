@@ -14,10 +14,15 @@
   } else {
     try { window.localStorage.removeItem('omo.token'); } catch { /* no stored token */ }
   }
-  Object.defineProperty(window, '__OMO_NATIVE_UI__', { value: Object.freeze({ notifications: config.native }), configurable: true });
+  Object.defineProperty(window, '__OMO_NATIVE_UI__', { value: Object.freeze({ notifications: config.native, closeWindow: config.closeWindow === true }), configurable: true });
   if (config.native) {
     // Also covers a server board built before it knew the native-ui marker.
     Object.defineProperty(window, 'Notification', { value: undefined, configurable: true });
+  }
+  if (config.closeWindow) {
+    // The webview engines destroy only the page on window.close(), and leave an empty window behind:
+    // the shell closes the window itself when it sees this address (see `close_request`).
+    window.close = () => { window.location.href = 'omo-ui:close'; };
   }
   const configure = () => {
     if (window !== window.top || document.getElementById('omo-ui-connection')) return;
