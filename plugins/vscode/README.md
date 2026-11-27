@@ -136,6 +136,12 @@ files; it retains Node's promisify metadata. OpenVSCode's private overlay prepen
 `vscode-userdata-store`. A fresh challenge verifies that recording is active
 before the bridge mutates browser preferences. Publisher updates must recheck
 these internal paths and storage APIs. Verified publisher files remain unchanged.
+Both renderers also get `browser-clipboard.cjs` prepended. `navigator.clipboard`
+is missing in a page that is not a secure context (a plain-http host name, the
+`.omo` name of the omo ui) and a web view may refuse the read permission; the
+editor then says it cannot read the browser's clipboard. The script keeps the
+native calls and, when one is missing or refused, writes with the copy command
+and reads through a small field the user pastes into (Escape cancels).
 Native pending records live in `profiles/<editor>/preference-history/`;
 OpenVSCode keeps its pending journal in its browser user-data store. A journal
 record is bounded to 32 MiB; the browser journal also bounds the total to 32 MiB

@@ -76,7 +76,7 @@ test('OpenVSCode renderer history lives in a private overlay without changing pu
  const options={editor:'openvscode',root:artifact,profile,state,data:f.root,user:path.join(profile,'portable','user-data'),local:null};
  prepareProfile(options);
  const overlay=path.join(state,'publisher',relative);
- assert.match(fs.readFileSync(overlay,'utf8'),/installBrowserHistory/);assert.equal(fs.readFileSync(original,'utf8'),content);
+ assert.match(fs.readFileSync(overlay,'utf8'),/installBrowserHistory/);assert.match(fs.readFileSync(overlay,'utf8'),/installClipboardFallback/);assert.equal(fs.readFileSync(original,'utf8'),content);
  fs.unlinkSync(overlay);fs.linkSync(original,overlay);
  prepareProfile(options);
  assert.equal(fs.readFileSync(original,'utf8'),content,'an old publisher hard link must never be written through');
@@ -91,7 +91,7 @@ for (const editor of ['code-server', 'openvscode']) test(editor + ' supplies des
  fs.mkdirSync(path.dirname(original),{recursive:true});fs.writeFileSync(original,content);
  const result=prepareProfile({editor,root:artifact,profile,state,data:f.root,user:path.join(profile,'portable','user-data'),local:null,secretCapability:'fixture-capability'});
  const overlaid=fs.readFileSync(path.join(state,'publisher',relative),'utf8');
- assert.match(overlaid,/fixture-capability/);assert.match(overlaid,/createSecretProvider/);
+ assert.match(overlaid,/fixture-capability/);assert.match(overlaid,/createSecretProvider/);assert.match(overlaid,/installClipboardFallback/);
  assert.equal(fs.readFileSync(original,'utf8'),content);
  assert.ok(result.preload,'both editors must receive the overlay root preload');
 });
