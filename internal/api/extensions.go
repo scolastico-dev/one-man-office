@@ -1,6 +1,9 @@
 package api
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Values of SkillSet.Update.
 const (
@@ -153,6 +156,25 @@ type PluginButton struct {
 	PerWorktree bool   `json:"per_worktree,omitempty"`
 }
 
+// PluginMCPAction declares an action of a plugin that omo's MCP server
+// offers as the tool plugin.<plugin>.<name>: the call runs the plugin's
+// manual hook Action with the arguments.
+type PluginMCPAction struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// Action names a global manual hook of the plugin.
+	Action string `json:"action"`
+	// InputSchema is a JSON Schema of type object for the arguments; empty
+	// for an action without arguments.
+	InputSchema json.RawMessage `json:"input_schema,omitempty"`
+	// Audience says who is offered the action: external (clients not tied
+	// to an omo agent session, the default), omo (agents omo started) or
+	// all. AudienceConfig names a string key of the plugin's configuration
+	// whose value replaces it.
+	Audience       string `json:"audience,omitempty"`
+	AudienceConfig string `json:"audience_config,omitempty"`
+}
+
 // PluginFrontend names public files relative to the installed plugin.
 // The zero value serializes to {}, for a plugin without frontend code.
 type PluginFrontend struct {
@@ -193,6 +215,10 @@ type PluginInfo struct {
 	Buttons      []PluginButton      `json:"buttons"`
 	Frontend     PluginFrontend      `json:"frontend"`
 	ConfigFields []PluginConfigField `json:"config_fields"`
+	// Requires names the plugins this one needs installed and enabled.
+	Requires []string `json:"requires"`
+	// MCPActions are the actions the plugin adds to omo's MCP server.
+	MCPActions []PluginMCPAction `json:"mcp_actions"`
 	// ContentID hashes the manifest and public frontend files on load.
 	ContentID string `json:"content_id"`
 }

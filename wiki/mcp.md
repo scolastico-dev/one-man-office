@@ -39,6 +39,17 @@ token, an OAuth grant) gets none of them, only the relayed servers marked
 its ticket; a connection from outside has neither. In your own shell, use
 `omo ai` (it acts as you).
 
+## Actions of plugins
+
+A [plugin](plugins.md#mcp-actions) can add tools, named
+`plugin.<plugin>.<action>`, that call one of its actions. Each action has an
+audience: by default only connections that belong to no agent session omo
+started (a program you started yourself, a personal token, an OAuth grant) are
+offered it; agents omo started are not. The plugin's configuration can widen
+that to agents omo started or to everyone. The official
+[pushover-mcp plugin](../plugins/pushover-mcp/README.md) is an example: with it
+an agent started outside of omo sends you a Pushover notification.
+
 ## How agents reach omo
 
 **Claude Code and Codex** sessions that omo starts get omo's MCP entry on their

@@ -1,6 +1,6 @@
 {
   "name": "pushover",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Pushover notifications when a ticket needs your attention or an agent asks you a question",
   "default_config": {
     "user_key": "",
@@ -27,6 +27,15 @@
       "description": "Send a test notification",
       "scope": "global",
       "lua": "test.lua",
+      "timeout": "30s"
+    },
+    {
+      "event": "manual",
+      "name": "send",
+      "description": "Send a notification for a plugin that requires this one",
+      "scope": "global",
+      "hidden": true,
+      "lua": "send.lua",
       "timeout": "30s"
     }
   ]

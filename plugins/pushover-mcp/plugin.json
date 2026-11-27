@@ -1,0 +1,51 @@
+{
+  "name": "pushover-mcp",
+  "version": "1.0.0",
+  "description": "An MCP action with which agents send a notification through the pushover plugin",
+  "requires": ["pushover"],
+  "default_config": {
+    "audience": "external"
+  },
+  "config_fields": [
+    {
+      "key": "audience",
+      "label": "Who may send",
+      "type": "select",
+      "choices": [
+        { "value": "external", "label": "Agents started outside of omo" },
+        { "value": "omo", "label": "Agents started by omo" },
+        { "value": "all", "label": "All agents" }
+      ]
+    }
+  ],
+  "hooks": [
+    {
+      "event": "manual",
+      "name": "notify",
+      "description": "Send a notification through the pushover plugin",
+      "scope": "global",
+      "hidden": true,
+      "lua": "notify.lua",
+      "timeout": "30s"
+    }
+  ],
+  "mcp_actions": [
+    {
+      "name": "notify",
+      "description": "Send a push notification to the user's phone through Pushover. Use it for what the user should see right away, such as finished work or a question that blocks you.",
+      "action": "notify",
+      "audience_config": "audience",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "The text of the notification." },
+          "title": { "type": "string", "maxLength": 250, "description": "A short title. Default: a generic one." },
+          "url": { "type": "string", "maxLength": 512, "description": "An http(s) address the notification links to." },
+          "priority": { "type": "integer", "minimum": -2, "maximum": 1, "description": "-2 and -1 are quiet, 0 normal, 1 high. Default 0." }
+        },
+        "required": ["message"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

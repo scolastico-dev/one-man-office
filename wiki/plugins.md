@@ -79,6 +79,7 @@ it). The plugin's log keeps its last 500 lines, newest last.
 | [discord](../plugins/discord/README.md) | The same as a message in a Discord channel through a webhook. Button: "Send a test message". |
 | [vscode](../plugins/vscode/README.md) | Opens ticket worktrees, projectless task working directories and sidebar project repositories in code-server or OpenVSCode through omo’s sign-in; downloads verified pinned builds and stops idle editors. Microsoft’s choice is visible but unavailable pending confirmation of its terms for this integration. |
 | [pause-notice](../plugins/pause-notice/README.md) | Tells every running agent to halt when you switch on **Paused**, and to continue when you switch it off. Without it the pause only keeps omo from starting new agents (see [Pause and stop all agents](concepts.md#pause-and-stop-all-agents)). |
+| [pushover-mcp](../plugins/pushover-mcp/README.md) | An MCP action, `plugin.pushover-mcp.notify`, with which agents send a Pushover notification through the pushover plugin (it requires it). By default only agents started outside of omo are offered the action; the setting `audience` changes that. |
 | [pull-base](../plugins/pull-base/README.md) | Before a story or a task without a story starts, checks whether the branch checked out in each project folder is behind its upstream and asks to pull it first, or pulls it by itself. It gates the move to Ready For Dev or to In Progress (your choice), fast-forwards only, and **changes the checked-out branch of the project folder when it pulls**. Settings: mode, automatic pull, fetch timeout. |
 
 The VS Code plugin edits folders directly alongside agents, with no locking.
@@ -207,6 +208,8 @@ its absolute path (press **Update** after each change).
 | `buttons` | Optional list of up to 64 button declarations; see below. |
 | `frontend` | Optional `{script, assets?}` with confined public paths; see below. |
 | `config_fields` | Optional list of up to 64 configuration controls; see below. |
+| `requires` | Optional list of up to 16 plugin names this plugin needs; see [Requiring plugins](#requiring-plugins). |
+| `mcp_actions` | Optional list of up to 32 actions added to omo's MCP server; see [MCP actions](#mcp-actions). |
 
 `plugin.json` is one JSON object of at most 64 KiB, without trailing data.
 `hooks` may be empty or omitted. Every hook has an `event` and exactly one of:
@@ -246,7 +249,6 @@ errors with replacement guidance; they are not compatibility aliases:
 |---|---|
 | `startup`, `load` | Use a hook with event `omo_started`. |
 | `unload`, `shutdown` | There is no shutdown hook event. |
-| `requires` | Install plugins independently; there are no plugin dependencies. |
 | `roles`, `manual_args` | Only the user runs manual actions; requests select ticket/project identifiers rather than arbitrary arguments. |
 | `javascript`, `files` | Use `frontend.script` / `frontend.assets`. |
 
@@ -566,6 +568,76 @@ overflow fails the run. Stderr keeps its final 64 KiB, contributing at most
 50 nonempty log lines of 500 characters per run. Manual stdout supplies the
 answer; stderr supplies diagnostics.
 
+### Requiring plugins
+
+`"requires": ["pushover"]` lists plugins (by their installed names; letters,
+digits, `.`, `_`, `-`) that must be installed and enabled for this plugin to
+run. Names are unique, a plugin does not list itself, and the old form of
+objects with a `source` is refused with a message that says so.
+
+- **Installing.** When the plugin is installed or updated, a required plugin
+  that has no settings yet is installed from omo's own plugin list (the one
+  named `Available plugins`), with the same acknowledgement rule as an install
+  of its own, and so are the plugins it requires in turn (at most eight levels).
+  If the list does not name a required plugin, or cannot be read, the install
+  fails with a message on the field `requires`. This is checked before the new
+  tree replaces anything: an installed plugin (an update, or a changed source)
+  stays as it was, and the plugins installed on the way are removed again. The
+  plugins a required plugin that is already installed requires are checked too.
+- **Running.** A plugin whose required plugin is not among the settings, is
+  disabled, has no readable installed tree or is itself unusable for the same
+  reason (through any chain; a cycle of requirements counts) is `invalid` with
+  the message "requires the plugin "x", which is not installed, enabled and
+  usable"; none of its
+  hooks, timers or MCP actions run. It loads again with the next settings
+  reload after the requirement is met. A disabled required plugin is not
+  enabled by omo.
+- **Calling.** `omo.call_plugin` reaches only the plugins in `requires`; see
+  the helper table. Removing a required plugin is not refused: the plugin that
+  needs it stops running until it is installed again.
+
+`GET /api/plugins` answers `requires` in each `PluginInfo`.
+
+### MCP actions
+
+`mcp_actions` adds tools to omo's MCP server (`/mcp`). Each entry:
+
+```json
+"mcp_actions": [{
+  "name": "notify",
+  "description": "Send a notification.",
+  "action": "notify",
+  "input_schema": {"type": "object", "properties": {"message": {"type": "string"}}, "required": ["message"]},
+  "audience_config": "audience"
+}]
+```
+
+| Field | Rule |
+|---|---|
+| `name` | 1 to 48 letters, digits, `_` or `-`, unique in the plugin. The tool is `plugin.<plugin>.<name>`. |
+| `description` | Visible text on one line, at most 1,000 bytes. The tool's description adds that it is an action of the plugin. |
+| `action` | The name of a `global` manual hook of the plugin that a call runs. Mark it `hidden` so it gets no button. |
+| `input_schema` | Optional JSON Schema with `"type": "object"`, at most 16 KiB. Default `{"type":"object"}`. omo checks every call's arguments against it (a refusal is a tool error) and publishes it as the tool's input schema. |
+| `audience` | Who is offered the action: `external` (default), `omo` or `all`. |
+| `audience_config` | Optional: a key of `default_config` with a string value of `external`, `omo` or `all`; the plugin's configuration value of that key (when valid) replaces `audience`, so the user can choose. Pair it with a `select` in `config_fields`. |
+
+Audiences. `omo` is an agent session omo started (it reaches `/mcp` with its
+session). `external` is every other connection: a program started outside of
+omo that connects with a personal access token or an OAuth grant, or over the
+socket without a session. An action is neither listed for nor callable by
+anyone outside its audience (the call answers "unknown tool"). Without a
+setting, an action is therefore **not** offered to agents omo started.
+
+A call runs the manual hook with `event.data.arguments` (the validated
+arguments) and `event.data.caller` (`{kind = "external" | "omo", via = <credential>}`;
+never a session id). The hook's message is the tool's text result; an error of
+the hook is a tool error. The hook runs like a manual action: at most one
+manual hook of a plugin at a time (a call meanwhile fails with "an action of
+this plugin is already running"), its own time limit, only while the plugin
+runs (all requirements met). MCP actions are listed in `GET /api/plugins`
+(`mcp_actions`) and are subject to the switch that turns off omo's MCP
+endpoint.
+
 ### Lua hooks
 
 A Lua hook's file is the body of a function: `return` ends it and gives its
@@ -592,6 +664,7 @@ bytecode. `print` writes to the plugin's log. The globals:
 | `omo.store_get(key)`, `omo.store_set(key, value)`, `omo.store_delete(key)`, `omo.store_keys()` | the plugin's own storage in omo's database: keys of 1 to 200 bytes, values up to 64 KiB as JSON, at most 1,000 keys |
 | `omo.data_dir()` | the plugin's absolute data folder, or `nil, error` |
 | `omo.agents()` | array of the agents running now, the CEO included: a list of tables with `terminal` (the id of its web terminal), `name`, `role`, `model`, `purpose`, `project` and `ticket` (`nil` for the CEO); or `nil, error` |
+| `omo.call_plugin(plugin, action, arguments)` | runs the global manual hook `action` of a plugin this plugin lists in `requires`, with the `arguments` table (a table with string keys, at most 64 KiB as JSON; default empty) as `event.data.arguments` and `{kind = "plugin", plugin = <this plugin>}` as `event.data.caller`. Returns the hook's answer message as a string, or `nil` and why. A plugin not in `requires`, a plugin that is not loaded and an action that does not exist are refused; a run of that plugin's manual hooks already going on gives "an action of this plugin is already running" |
 | `omo.send_to_agent(terminal, text)` | hands that agent a message the way omo's own notifications do: one line with `omo: ` in front (line breaks become spaces, at most 1,000 characters), submitted once nobody types in that terminal. Input is at most 4096 bytes and must not be blank. Returns `true`, or `nil` and why |
 | `omo.json_decode(text)` | decoded value, or `nil, error`; valid JSON null also returns nil without an error |
 | `omo.json_encode(value)` | JSON text, or `nil, error`; rejects cycles, unsupported values and non-finite numbers |

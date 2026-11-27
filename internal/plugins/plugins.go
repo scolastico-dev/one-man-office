@@ -164,6 +164,10 @@ type Manifest struct {
 	Buttons       []api.PluginButton      `json:"buttons,omitempty"`
 	Frontend      api.PluginFrontend      `json:"frontend,omitzero"`
 	ConfigFields  []api.PluginConfigField `json:"config_fields,omitempty"`
+	// Requires names plugins that must be installed and enabled for this
+	// one to run; MCPActions are tools this plugin adds to omo's MCP server.
+	Requires      []string              `json:"requires,omitempty"`
+	MCPActions    []api.PluginMCPAction `json:"mcp_actions,omitempty"`
 	contentID     string
 	manifestHash  [32]byte
 	frontendFiles map[string]frontendFile // immutable per-file digests computed at load
@@ -228,7 +232,6 @@ var removedFields = map[string]string{
 	"load":        "use hooks with event omo_started",
 	"unload":      "there is no shutdown event; use omo_started for start-up",
 	"shutdown":    "there is no shutdown event; use omo_started for start-up",
-	"requires":    "plugins have no dependencies any more; install each plugin by itself",
 	"roles":       "only the user runs manual actions",
 	"manual_args": "manual actions take no arguments",
 	"javascript":  "use frontend.script and frontend.assets",
@@ -252,7 +255,7 @@ var removedEvents = map[string]string{
 	"company_shutdown": "use omo_started for start-up; there is no shutdown event",
 }
 
-var manifestFields = map[string]bool{"name": true, "version": true, "description": true, "default_config": true, "hooks": true, "buttons": true, "frontend": true, "config_fields": true}
+var manifestFields = map[string]bool{"name": true, "version": true, "description": true, "default_config": true, "hooks": true, "buttons": true, "frontend": true, "config_fields": true, "requires": true, "mcp_actions": true}
 
 var hookFields = map[string]bool{
 	"event": true, "lua": true, "command": true, "timeout": true, "interval": true,
@@ -621,6 +624,7 @@ type plugin struct {
 	codeID     string
 	secrets    []string
 	hooks      []*hook
+	requires   []string
 
 	startup chan job
 	queue   chan job
@@ -771,6 +775,7 @@ func (m *Manager) Load(settings []api.PluginSettings) map[string]error {
 	m.mu.Unlock()
 	known := m.knownRuntimes()
 
+	usable := m.usablePlugins(list)
 	var entries []*entry
 	seen := map[string]bool{}
 	for _, s := range list {
@@ -810,6 +815,11 @@ func (m *Manager) Load(settings []api.PluginSettings) map[string]error {
 				e.state, e.message = StateNotInstalled, err.Error()
 				errs[s.Name] = err
 			case err != nil:
+				e.state, e.message = StateInvalid, cutRunes(err.Error(), maxErrorRunes)
+				errs[s.Name] = err
+			case unmetRequirement(usable, man) != nil:
+				p.cancel()
+				err := unmetRequirement(usable, man)
 				e.state, e.message = StateInvalid, cutRunes(err.Error(), maxErrorRunes)
 				errs[s.Name] = err
 			default:
@@ -966,7 +976,7 @@ func (m *Manager) open(s api.PluginSettings) (*plugin, Manifest, error) {
 	}
 	p := &plugin{
 		name: s.Name, dir: dir, config: config, configJSON: string(configJSON),
-		secrets: configSecrets(config), queue: make(chan job, QueueSize), startup: make(chan job, 1),
+		requires: man.Requires, secrets: configSecrets(config), queue: make(chan job, QueueSize), startup: make(chan job, 1),
 	}
 	p.ctx, p.cancel = context.WithCancel(m.ctx)
 	ok := false
@@ -1422,6 +1432,8 @@ func (e *entry) infoLocked() api.PluginInfo {
 		LastEvent:    e.lastEvent,
 		Hooks:        []api.PluginHook{},
 		Buttons:      append([]api.PluginButton{}, e.manifest.Buttons...),
+		Requires:     append([]string{}, e.manifest.Requires...),
+		MCPActions:   append([]api.PluginMCPAction{}, e.manifest.MCPActions...),
 		Frontend:     e.manifest.Frontend,
 		ConfigFields: append([]api.PluginConfigField{}, e.manifest.ConfigFields...),
 		ContentID:    e.manifest.contentID,

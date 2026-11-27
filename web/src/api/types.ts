@@ -1455,6 +1455,20 @@ export interface PluginConfigField {
   choices?: PluginConfigChoice[]
 }
 
+/** An action of a plugin that omo's MCP server offers as the tool `plugin.<plugin>.<name>`. */
+export interface PluginMCPAction {
+  name: string
+  description: string
+  /** The plugin's global manual hook the call runs. */
+  action: string
+  /** JSON Schema (type object) of the arguments. */
+  input_schema?: unknown
+  /** `external` (default), `omo` or `all`. */
+  audience?: string
+  /** A string key of the configuration whose value replaces the audience. */
+  audience_config?: string
+}
+
 export type PluginState = 'ready' | 'running' | 'error' | 'disabled' | 'not_installed' | 'invalid'
 
 export interface PluginInfo {
@@ -1472,6 +1486,10 @@ export interface PluginInfo {
   buttons: PluginButton[]
   frontend: PluginFrontend
   config_fields: PluginConfigField[]
+  /** The plugins this one needs installed and enabled (always sent; optional here so fixtures of older tests stay valid). */
+  requires?: string[]
+  /** The actions the plugin adds to omo's MCP server (always sent; optional here like `requires`). */
+  mcp_actions?: PluginMCPAction[]
   /** Manifest and public file SHA-256, recomputed on load. */
   content_id: string
 }

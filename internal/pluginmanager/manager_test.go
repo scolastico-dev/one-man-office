@@ -274,7 +274,7 @@ func TestInstallRefusesBadSource(t *testing.T) {
 	files := demoFiles("v1")
 	files["old/plugin.json"] = `{"name":"old","hooks":[{"event":"prompt_render","lua":"x.lua"}]}`
 	files["old/x.lua"] = "return 1\n"
-	files["deps/plugin.json"] = `{"name":"deps","requires":["other"],"hooks":[]}`
+	files["deps/plugin.json"] = `{"name":"deps","requires":[{"name":"other","source":"https://example.invalid/other.git"}],"hooks":[]}`
 	files["badlua/plugin.json"] = `{"name":"badlua","hooks":[{"event":"timer","interval":"1m","lua":"x.lua"}]}`
 	files["badlua/x.lua"] = "this is not lua (\n"
 	files["nolua/plugin.json"] = `{"name":"nolua","hooks":[{"event":"timer","interval":"1m","lua":"missing.lua"}]}`

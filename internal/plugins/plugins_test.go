@@ -257,7 +257,6 @@ func TestManifestRefusesOldEvents(t *testing.T) {
 		}
 	}
 	for _, c := range []struct{ field, raw string }{
-		{"requires", `{"requires":[{"name":"x","source":"https://example.invalid/x.git"}],"hooks":[]}`},
 		{"roles", `{"hooks":[{"event":"manual","name":"a","description":"d","lua":"x.lua","roles":["pm"]}]}`},
 		{"manual_args", `{"hooks":[{"event":"manual","name":"a","description":"d","lua":"x.lua","manual_args":true}]}`},
 		{"javascript", `{"hooks":[{"event":"timer","interval":"1m","lua":"x.lua","javascript":"a.js"}]}`},
@@ -269,6 +268,7 @@ func TestManifestRefusesOldEvents(t *testing.T) {
 		}
 	}
 	for _, c := range []struct{ name, raw, want string }{
+		{"old requires with sources", `{"requires":[{"name":"x","source":"https://example.invalid/x.git"}],"hooks":[]}`, "requires must be a list of plugin names"},
 		{"unknown event", "{\"hooks\":[{\"event\":\"ticket_\u202edeleted\",\"lua\":\"x.lua\"}]}", "unknown event \"ticket_\\u202edeleted\""},
 		{"unknown field", `{"hooks":[],"bogus":1}`, `unknown field "bogus"`},
 		{"both", `{"hooks":[{"event":"ticket_moved","lua":"x.lua","command":["x"]}]}`, "exactly one of lua and command"},
@@ -301,7 +301,7 @@ func TestOldPluginFailsToLoadWithFixedMessage(t *testing.T) {
 	e := newEnv(t)
 	e.plugin("old", `{"name":"old","requires":[{"name":"x","source":"https://example.invalid/x.git"}],"hooks":[{"event":"prompt_render","lua":"x.lua"}]}`, map[string]string{"x.lua": ""})
 	errs := e.load(enabled("old", nil))
-	want := `"requires" is no longer available: plugins have no dependencies any more; install each plugin by itself`
+	want := `requires must be a list of plugin names (the old form with a source for each plugin is not accepted: list the names and install the plugins by their own sources)`
 	if errs["old"] == nil || errs["old"].Error() != want {
 		t.Fatalf("load error = %v", errs["old"])
 	}

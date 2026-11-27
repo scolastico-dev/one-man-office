@@ -19,6 +19,11 @@ const maxRequestBody = 4 << 20
 // own tool names never contain it.
 const relayedSeparator = "__"
 
+// actionPrefix starts the name of every tool a plugin adds
+// (plugin.<plugin>.<action>); no omo tool name and no relayed tool name of a
+// server that omo accepts starts with it (relayed names hold "__").
+const actionPrefix = "plugin."
+
 const (
 	agentInstructions = "omo's board tools, named after the `omo ai` commands (`omo ai ticket show` is the tool ticket_show), " +
 		"and the tools of the servers omo relays, named <server>__<tool>. `omo ai wait` is no tool: run it in the terminal. " +
@@ -27,7 +32,8 @@ const (
 		"answer it with the tool lsp_confirm; until you do, and whenever the stream is gone, issues come as an `omo:` line in the terminal. " +
 		"A wrong report is silenced with the tool lsp_ignore."
 	noSessionInstructions = "This connection is not tied to an omo agent session, so it offers none of omo's board tools: " +
-		"use the `omo ai` commands in the terminal for those. The tools here belong to the servers omo relays, named <server>__<tool>."
+		"use the `omo ai` commands in the terminal for those. The tools here belong to the servers omo relays, named <server>__<tool>, " +
+		"and to plugins, named plugin.<plugin>.<action>."
 )
 
 // NewHandler returns the Streamable HTTP handler of /mcp. It expects the
@@ -125,6 +131,9 @@ func (h *handler) middleware(id Identity) mcp.Middleware {
 					for _, t := range h.relayed(ctx, id) {
 						lr.Tools = append(lr.Tools, t)
 					}
+					if h.o.Actions != nil {
+						lr.Tools = append(lr.Tools, h.o.Actions.Tools(id)...)
+					}
 				}
 				return res, err
 			case "tools/call":
@@ -143,6 +152,9 @@ func (h *handler) middleware(id Identity) mcp.Middleware {
 					if cmd.CommandLineOnly {
 						return toolError(fmt.Sprintf("%s is no MCP tool; run `omo ai %s` in the terminal", name, words)), nil
 					}
+				}
+				if strings.HasPrefix(name, actionPrefix) {
+					return h.callAction(ctx, id, cr)
 				}
 				if strings.Contains(name, relayedSeparator) {
 					return h.callRelayed(ctx, id, cr)
@@ -175,6 +187,29 @@ func (h *handler) relayed(ctx context.Context, id Identity) []*mcp.Tool {
 		out = append(out, &t)
 	}
 	return out
+}
+
+// callAction calls the MCP action of a plugin; only a tool listed for id is
+// called.
+func (h *handler) callAction(ctx context.Context, id Identity, req *mcp.CallToolRequest) (mcp.Result, error) {
+	name := req.Params.Name
+	listed := false
+	if h.o.Actions != nil {
+		for _, t := range h.o.Actions.Tools(id) {
+			listed = listed || t.Name == name
+		}
+	}
+	if !listed {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown tool %q", name)}
+	}
+	res, err := h.o.Actions.Call(ctx, id, name, req.Params.Arguments)
+	if err != nil {
+		return toolError(err.Error()), nil
+	}
+	if res == nil {
+		return toolError(fmt.Sprintf("%s gave no answer", name)), nil
+	}
+	return res, nil
 }
 
 // callRelayed calls a relayed tool; only a tool listed for id is called.
