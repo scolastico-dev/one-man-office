@@ -8,7 +8,7 @@ import ScriptTest from './ScriptTest.vue'
 import { mountIn, setup } from './usageTesting'
 
 const profiles = (...names: string[]): ProfilesResponse =>
-  ({ profiles: names.map((name) => ({ name, cli: 'custom', command: 'x', args: [], env: {}, account_dir: '', usage_script: '', prompt_delivery: {}, models: {} })), errors: [] }) as ProfilesResponse
+  ({ profiles: names.map((name) => ({ name, cli: 'custom', command: 'x', args: [], env: {}, account_dir: '', usage_script: '', prompt_delivery: {}, lsp_delivery: '', models: {} })), errors: [] }) as ProfilesResponse
 
 const usage = { soft_percent: 90, hard_percent: 98, refresh_interval: '5m', windows: { b: { soft_percent: 50 } } }
 

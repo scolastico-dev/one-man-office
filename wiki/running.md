@@ -204,6 +204,14 @@ through **Reject**, with a comment. Use that review action only when the work
 needs another round. New warnings keep their source separately and clear
 when their cause is resolved. A CEO you stopped stays stopped after upgrading.
 
+Earlier versions wrote `lsp.force_chat` (agent programs forced to chat for
+language-server issues) into `settings.yaml`, as `[]` on every save. Now the
+choice is the agent profile's `lsp_delivery`. The old key still loads: at the
+first start (or when such a file appears) every profile of a listed program
+that has no `lsp_delivery` gets `lsp_delivery: chat`, and `settings.yaml` is
+written again without the key. Settings exports made by earlier versions import
+the same way.
+
 ## Docker
 
 The omo container files are `docker/omo/Dockerfile` and

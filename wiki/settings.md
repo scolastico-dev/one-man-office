@@ -125,7 +125,19 @@ edits the `lsp` group in `settings.yaml`, also available through the user-only
 `GET`, `PUT` and `PATCH /api/settings` routes. Enabled registrations run in
 the managed worktrees used by agents. No language server is installed automatically.
 
-**Add language server** adds an initially disabled registration. Set its unique
+**Set up language servers** lists the common languages (Go, TypeScript and
+JavaScript, Python, Rust, C and C++, Java, C#, PHP, Ruby, Lua, shell scripts,
+YAML, JSON, HTML, CSS, Vue, Kotlin, Zig, Markdown) as checkboxes, each with
+where its server program was found on `PATH` or the line that installs it.
+**Autodetect** looks again and ticks the languages whose program was found and
+that are not registered yet; you can tick or untick any language, then **Add
+selected** adds a registration for each to the draft (switched on when the
+program was found, switched off with the install line shown when it was not;
+omo installs nothing). Looking runs no program: it only looks names up
+(`POST /api/settings/lsp/detect`, user-only, nothing is stored). The catalog is
+`internal/lspsetup`.
+
+**Add custom language server** adds an initially disabled registration. Set its unique
 name, **Command**, literal **Arguments** (one per row), **Environment overrides**
 and **File selection** (pattern and language ID). **Move up** and **Move down**
 change selector priority; the first matching selector wins. **Initialization
@@ -135,11 +147,15 @@ server** removes a registration from the draft. Registrations run in managed
 worktrees, with the worktree root as their working directory.
 
 Under **Reporting issues**, set **Debounce** (`500ms` by default, `0s` to disable
-the delay, at most `1m`). **Force chat by agent program** explicitly selects chat
-delivery for Claude Code, Codex, Antigravity, Gemini or Custom agents. The fallback
-sends a chat message even when the agent is listening for MCP notifications. A
-program left off uses MCP when the agent is listening, with chat as the fallback
-otherwise.
+the delay, at most `1m`). **How issues reach each agent profile** lists every
+agent profile (custom ones too) with its choice: *Automatic* (MCP while the
+agent listens, chat otherwise), *Always chat* (typed into the terminal even
+while the agent listens for MCP notifications) or *Only MCP* (never typed; the
+issues of a report that no confirmed stream takes are dropped until they
+change). The choice is the profile's own `lsp_delivery` setting, also on the
+**Agents** page: the LSP page keeps no setting of its own for it, a change there
+writes that profile at once (no **Save**) and a change on the Agents page shows
+there.
 
 Changes take effect only after **Save**; **Discard** restores stored values.
 The page asks before leaving with unsaved edits, places server field errors
@@ -152,7 +168,6 @@ The default for existing and new installations is:
 lsp:
   servers: []
   debounce: 500ms
-  force_chat: []
 ```
 
 An example registration (the executable must already be available):
@@ -160,7 +175,6 @@ An example registration (the executable must already be available):
 ```yaml
 lsp:
   debounce: 500ms
-  force_chat: [codex]
   servers:
     - name: go
       enabled: true
@@ -190,7 +204,6 @@ lsp:
 | `servers[].initialization_options` | JSON object for the LSP `initialize` request's `initializationOptions`, default `{}`. |
 | `servers[].configuration` | JSON object of server settings for LSP configuration requests and changes, default `{}`. |
 | `debounce` | Quiet interval before reporting changed diagnostics, `500ms` by default; `0s` disables the delay, maximum `1m`. |
-| `force_chat` | Unique agent program (`Profile.CLI`) values from `claude`, `codex`, `agy`, `gemini`, `custom`; default `[]`. For a listed program, chat delivery takes precedence even when its agent has an active MCP notification listener. |
 
 Each opaque JSON object may contain text, finite numbers, booleans, null,
 lists and objects with text keys, nested at most 64 levels, and encode to at
@@ -216,8 +229,8 @@ in YAML.
 
 The group uses the existing strict settings store, revisions (`If-Match`),
 hand-edit notifications, last-valid-state handling and backup/import flow.
-`PATCH {"lsp":{"debounce":"1s"}}` keeps registrations and delivery overrides.
-Patching `servers` or `force_chat` replaces that whole list; server objects
+`PATCH {"lsp":{"debounce":"1s"}}` keeps the registrations.
+Patching `servers` replaces that whole list; server objects
 inside a new list are complete replacements. Opaque options/configuration
 objects allow nested null values; null settings fields are refused on PATCH.
 The complete encoded `settings.yaml` must also fit the store's 1 MiB file
@@ -299,9 +312,11 @@ of them once:
   tools, listing them, being injected with omo's MCP entry or advertising a
   capability does not count either.
 - **Everything else** (no stream, a stream whose probe is unanswered, a stream
-  that was closed or failed, or a program in `force_chat`): the report is typed into the terminal as one
+  that was closed or failed, or a profile with `lsp_delivery: chat`): the report is typed into the terminal as one
   `omo:` line, or returned by `omo ai wait`, like every other notification.
-  `force_chat` wins even while a stream is open.
+  `lsp_delivery: chat` wins even while a stream is open; with `lsp_delivery: mcp` the report is
+  never typed (it is dropped when no confirmed stream takes it). The setting is read from the
+  session's profile when a report is told, so a change applies to running agents at once.
 
 How a stream is opened:
 
@@ -453,4 +468,4 @@ stay in use.
 | `branches` | `template: omo/{slug}` |
 | `plugin_lists` | `[]` |
 | `mcp` | `enabled: true`, `inject: {claude: true, codex: true}` |
-| `lsp` | `servers: []`, `debounce: 500ms`, `force_chat: []` |
+| `lsp` | `servers: []`, `debounce: 500ms` |

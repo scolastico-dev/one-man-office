@@ -1,6 +1,6 @@
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, expect, test } from 'vitest'
-import type { LSPServer } from '../../../api/types'
+import type { LSPCatalog, LSPServer, Profile } from '../../../api/types'
 import { general } from '../../../testing/fakeOmo'
 import { harness, mountWith, ok, refuse } from '../../create/dialogTesting'
 import LspPage from './LspPage.vue'
@@ -20,18 +20,44 @@ const server = (name = 'go'): LSPServer => ({
   initialization_options: { nested: { keep: null } }, configuration: { gopls: { staticcheck: true } },
 })
 
-async function mountPage(servers: LSPServer[] = []) {
+const catalogServer = (name: string, command: string): LSPServer => ({
+  name, enabled: false, command, args: ['--stdio'], env: {}, files: [{ pattern: `*.${name}`, language_id: name }],
+  initialization_options: {}, configuration: {},
+})
+const catalog: LSPCatalog = {
+  languages: [
+    { id: 'go', name: 'Go', server: catalogServer('go', 'gopls'), install: 'go install gopls', detected: true, path: '/bin/gopls' },
+    { id: 'rust', name: 'Rust', server: catalogServer('rust', 'rust-analyzer'), install: 'rustup component add rust-analyzer', detected: false, path: '' },
+    { id: 'lua', name: 'Lua', server: catalogServer('lua', 'lua-language-server'), install: 'install lua-language-server', detected: true, path: '/bin/lua-language-server' },
+  ],
+}
+const profile = (name: string, cli: string, lsp_delivery: Profile['lsp_delivery'] = ''): Profile => ({
+  name, cli, command: name, args: [], env: {}, account_dir: '', usage_script: '', prompt_delivery: {}, lsp_delivery,
+  models: { m: { args: [], env: {}, usage_windows: [], description: '' } }, revision: `rev-${name}`,
+})
+
+async function mountPage(servers: LSPServer[] = [], profiles: Profile[] = []) {
   const stored = structuredClone(general)
   stored.lsp.servers = servers
   const h = await harness((o) => { o.settings = stored })
   active = h
+  h.respond.profiles = { profiles, errors: [] }
   h.respond.write = (s) => {
+    if (s.path === '/api/settings/lsp/detect') return ok(catalog)
+    if (s.path.startsWith('/api/profiles/')) {
+      const put = { ...(s.body as Profile), revision: 'rev-new' }
+      h.respond.profiles = { profiles: profiles.map((p) => (p.name === put.name ? put : p)), errors: [] }
+      return ok(put)
+    }
     Object.assign(stored, structuredClone(s.body))
     return ok({ settings: stored, errors: [], revision: 'r2', home: '/h' })
   }
   w = await mountWith(h, LspPage, {})
+  await flushPromises()
   return { h, stored }
 }
+/** What was sent to the settings, not the profile or detection calls. */
+const settingsSent = (h: Awaited<ReturnType<typeof harness>>) => h.sent.filter((s) => s.path === '/api/settings')
 const button = (text: string) => w!.findAll('button').find((b) => b.text() === text)!
 const field = (name: string) => w!.get(`[data-field="${name}"]`)
 async function save() {
@@ -42,7 +68,7 @@ async function save() {
 // Dropping any editable field from the payload breaks this round trip.
 test('adds and saves a complete registration with literal arguments, environment and JSON objects', async () => {
   const { h, stored } = await mountPage()
-  await button('Add language server').trigger('click')
+  await button('Add custom language server').trigger('click')
   await field('lsp.servers.0.name').setValue('typescript')
   await field('lsp.servers.0.enabled').trigger('click')
   await field('lsp.servers.0.command').setValue('typescript-language-server')
@@ -56,8 +82,8 @@ test('adds and saves a complete registration with literal arguments, environment
   await field('lsp.servers.0.initialization_options').setValue('{"nested":{"keep":null}}')
   await field('lsp.servers.0.configuration').setValue('{"diagnostics":true}')
   await save()
-  expect(h.sent).toEqual([{ method: 'PATCH', path: '/api/settings', ifMatch: '0', body: {
-    lsp: { debounce: '500ms', force_chat: [], servers: [{
+  expect(settingsSent(h)).toEqual([{ method: 'PATCH', path: '/api/settings', ifMatch: '0', body: {
+    lsp: { debounce: '500ms', servers: [{
       name: 'typescript', enabled: true, command: 'typescript-language-server', args: ['--stdio'], env: { TOKEN: '$TOKEN `literal`' },
       files: [{ pattern: '*.ts', language_id: 'typescript' }], initialization_options: { nested: { keep: null } }, configuration: { diagnostics: true },
     }] },
@@ -87,21 +113,77 @@ test('edits existing registrations and selector order, then removes a registrati
   expect(stored.lsp.servers).toEqual([])
 })
 
-test('persists debounce and explicit chat overrides for every supported agent program', async () => {
+test('persists the debounce and keeps no setting for forcing the way of LSP support', async () => {
   const { stored } = await mountPage()
   await field('lsp.debounce').setValue('0s')
-  for (const cli of ['claude', 'codex', 'agy', 'gemini', 'custom']) await w!.get(`[data-force-chat="${cli}"]`).trigger('click')
   await save()
-  expect(stored.lsp).toEqual({ servers: [], debounce: '0s', force_chat: ['claude', 'codex', 'agy', 'gemini', 'custom'] })
-  await w!.get('[data-force-chat="codex"]').trigger('click')
-  await save()
-  expect(stored.lsp.force_chat).toEqual(['claude', 'agy', 'gemini', 'custom'])
-  expect(w!.text()).toContain('even when the agent is listening')
+  expect(stored.lsp).toEqual({ servers: [], debounce: '0s' })
+  expect(w!.find('[data-force-chat]').exists()).toBe(false)
   expect(w!.text()).toContain('managed worktrees')
 })
 
+test('the overview lists every profile, custom ones too, and a change writes only that profile', async () => {
+  const profiles = [profile('claude', 'claude'), profile('homebrew', 'custom', 'mcp'), profile('codex', 'codex', 'chat')]
+  const { h, stored } = await mountPage([], profiles)
+  const select = (name: string) => w!.get(`[data-lsp-delivery="${name}"]`).element as HTMLSelectElement
+  expect(w!.findAll('[data-lsp-profile]').map((row) => row.attributes('data-lsp-profile'))).toEqual(['claude', 'homebrew', 'codex'])
+  expect([select('claude').value, select('homebrew').value, select('codex').value]).toEqual(['', 'mcp', 'chat'])
+  const before = structuredClone(stored.lsp)
+  await w!.get('[data-lsp-delivery="homebrew"]').setValue('chat')
+  await flushPromises()
+  const puts = h.sent.filter((s) => s.path.startsWith('/api/profiles/'))
+  expect(puts).toHaveLength(1)
+  expect(puts[0]).toMatchObject({ method: 'PUT', path: '/api/profiles/homebrew', ifMatch: 'rev-homebrew' })
+  expect(puts[0]!.body).toMatchObject({ name: 'homebrew', cli: 'custom', lsp_delivery: 'chat' })
+  expect(settingsSent(h)).toEqual([])
+  expect(stored.lsp).toEqual(before)
+  expect(select('homebrew').value).toBe('chat')
+})
+
+test('a change made on the profile page shows in the overview', async () => {
+  const { h } = await mountPage([], [profile('claude', 'claude')])
+  h.respond.profiles = { profiles: [profile('claude', 'claude', 'chat')], errors: [] }
+  h.omo.emit('settings.changed', { section: 'profiles', name: 'claude', source: 'api' })
+  await flushPromises()
+  expect((w!.get('[data-lsp-delivery="claude"]').element as HTMLSelectElement).value).toBe('chat')
+})
+
+test('a refused profile change is shown beside that profile and the stored choice stays', async () => {
+  const { h } = await mountPage([], [profile('claude', 'claude')])
+  h.respond.write = (s) => (s.path.startsWith('/api/profiles/') ? refuse('stale_settings', 'The profile changed on disk.', undefined, 409) : ok(catalog))
+  await w!.get('[data-lsp-delivery="claude"]').setValue('mcp')
+  await flushPromises()
+  expect(w!.get('[data-lsp-profile="claude"]').text()).toContain('The profile changed on disk.')
+  expect((w!.get('[data-lsp-delivery="claude"]').element as HTMLSelectElement).value).toBe('')
+})
+
+test('autodetect ticks the servers found, the guided list adds the ticked languages, and a missing program is added switched off', async () => {
+  const { stored } = await mountPage()
+  expect(w!.findAll('[data-lsp-language]').map((row) => row.attributes('data-lsp-language'))).toEqual(['go', 'rust', 'lua'])
+  expect(w!.get('[data-lsp-language="rust"]').text()).toContain('rustup component add rust-analyzer')
+  await w!.get('[data-lsp-autodetect]').trigger('click')
+  await flushPromises()
+  const ticked = () => w!.findAll<HTMLInputElement>('[data-lsp-choose]').filter((c) => c.element.checked).map((c) => c.attributes('data-lsp-choose'))
+  expect(ticked()).toEqual(['go', 'lua'])
+  await w!.get('[data-lsp-choose="lua"]').setValue(false)
+  await w!.get('[data-lsp-choose="rust"]').setValue(true)
+  await w!.get('[data-lsp-add-chosen]').trigger('click')
+  await save()
+  expect(stored.lsp.servers.map((x) => [x.name, x.enabled])).toEqual([['go', true], ['rust', false]])
+  // What is set up cannot be added twice.
+  expect(w!.get('[data-lsp-choose="go"]').attributes('disabled')).toBeDefined()
+  expect(w!.get('[data-lsp-language="go"]').text()).toContain('Already added')
+})
+
+test('a custom language server is still added by hand next to the guided setup', async () => {
+  await mountPage()
+  await button('Add custom language server').trigger('click')
+  expect((field('lsp.servers.0.command').element as HTMLInputElement).value).toBe('')
+  expect(w!.find('[data-field="lsp.servers.0.files.0.pattern"]').exists()).toBe(true)
+})
+
 test.each([
-  ['lsp.debounce', 'bad debounce'], ['lsp.force_chat.0', 'bad program'],
+  ['lsp.debounce', 'bad debounce'],
   ['lsp.servers.0.name', 'bad name'], ['lsp.servers.0.command', 'bad command'],
   ['lsp.servers.0.args.0', 'bad argument'], ['lsp.servers.0.env.MODE', 'bad environment'],
   ['lsp.servers.0.files.0.pattern', 'bad pattern'], ['lsp.servers.0.files.0.language_id', 'bad language'],
@@ -120,7 +202,7 @@ test.each(['{', '[]', 'null', '1', '{"large":1e999}'])('invalid JSON %s blocks s
   const { h } = await mountPage([server()])
   await field('lsp.servers.0.configuration').setValue(text)
   await save()
-  expect(h.sent).toEqual([])
+  expect(settingsSent(h)).toEqual([])
   expect(field('lsp.servers.0.configuration').attributes('aria-invalid')).toBe('true')
   await button('Discard').trigger('click')
   expect(JSON.parse((field('lsp.servers.0.configuration').element as HTMLTextAreaElement).value)).toEqual({ gopls: { staticcheck: true } })
@@ -211,7 +293,7 @@ test('invalid JSON stays with the surviving registration when an earlier one is 
   await w!.get('[data-lsp-server="0"] [data-remove-server]').trigger('click')
   expect((field('lsp.servers.0.configuration').element as HTMLTextAreaElement).value).toBe('{')
   await save()
-  expect(h.sent).toEqual([])
+  expect(settingsSent(h)).toEqual([])
   await field('lsp.servers.0.configuration').setValue('{"fixed":true}')
   await save()
   expect(stored.lsp.servers[0]!.name).toBe('other')

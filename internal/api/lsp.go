@@ -7,9 +7,6 @@ type LSPSettings struct {
 	// Debounce is the quiet interval before reporting changed diagnostics;
 	// default 500ms, 0s disables the delay, maximum 1m.
 	Debounce Duration `yaml:"debounce" json:"debounce"`
-	// ForceChat lists Profile.CLI values whose notifications must go to chat,
-	// taking precedence over an active MCP notification listener.
-	ForceChat []string `yaml:"force_chat" json:"force_chat"`
 }
 
 // LSPServer registers one named stdio server. Its working directory is always
@@ -73,4 +70,28 @@ type LSPConfirmRequest struct {
 // over MCP instead of in the terminal.
 type LSPConfirmResult struct {
 	Confirmed bool `json:"confirmed"`
+}
+
+// LSPCatalog is the answer of POST /api/settings/lsp/detect: the common
+// languages omo knows a language server for, each with the registration the
+// guided setup would add and whether its executable was found on PATH.
+type LSPCatalog struct {
+	Languages []LSPCatalogLanguage `json:"languages"`
+}
+
+// LSPCatalogLanguage is one language of the guided setup.
+type LSPCatalogLanguage struct {
+	// ID is the stable key of the language and the name of its registration.
+	ID string `json:"id"`
+	// Name is the language as a person says it.
+	Name string `json:"name"`
+	// Server is the registration the setup adds (not enabled; the setup
+	// enables it when the executable was found).
+	Server LSPServer `json:"server"`
+	// Install tells in one line how to get the executable; omo installs
+	// nothing.
+	Install string `json:"install"`
+	// Detected is true when Server.Command was found on PATH, at Path.
+	Detected bool   `json:"detected"`
+	Path     string `json:"path"`
 }

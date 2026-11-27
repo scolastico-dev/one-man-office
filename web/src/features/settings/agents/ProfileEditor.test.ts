@@ -14,7 +14,7 @@ const claude = (): Profile => ({
   env: { ANTHROPIC_API_KEY: 'sk-ant-1', HTTPS_PROXY: '$OMO_PROXY' },
   account_dir: '',
   usage_script: 'claude-usage',
-  prompt_delivery: {},
+  prompt_delivery: {}, lsp_delivery: '',
   models: {
     sonnet: { args: ['--model', 'sonnet'], env: { FOO: 'bar' }, usage_windows: ['5h'], description: 'Everyday.' },
   },
@@ -369,7 +369,7 @@ const codex = (): Profile => ({
   env: {},
   account_dir: '',
   usage_script: '',
-  prompt_delivery: {},
+  prompt_delivery: {}, lsp_delivery: '',
   models: { sol: { args: ['--model', 'gpt-6.1-sol'], env: {}, usage_windows: [], description: 'Mine.' } },
   revision: '1111111111111111',
 })
@@ -415,4 +415,17 @@ test('editor: "Add missing models" waits for unsaved changes, and is not offered
 
   const custom = await mountIn(s, ProfileEditor, { name: 'mine' })
   expect(custom.find('[data-add-catalog-models]').exists()).toBe(false)
+})
+
+test('editor: the language-server delivery of the profile is chosen and saved with it', async () => {
+  const s = await setup()
+  s.state.profiles = { profiles: [claude()], errors: [] }
+  s.state.write = (sent) => ({ ...(sent.body as Profile), revision: 'next' })
+  const w = await mountIn(s, ProfileEditor, { name: 'claude' })
+  expect((w.get('[data-lsp-delivery]').element as HTMLSelectElement).value).toBe('')
+  await w.get('[data-lsp-delivery]').setValue('chat')
+  await saveButton(w).trigger('click')
+  await flushPromises()
+  expect(s.sent).toHaveLength(1)
+  expect(s.sent[0]!.body).toMatchObject({ name: 'claude', lsp_delivery: 'chat' })
 })

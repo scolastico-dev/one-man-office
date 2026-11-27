@@ -15,7 +15,7 @@ import (
 	"github.com/scolastico-dev/one-man-office/internal/homefile"
 )
 
-const lspJSON = `{"servers":[{"name":"go","enabled":true,"command":"gopls","args":["serve"],"env":{"MODE":"${LITERAL}"},"files":[{"pattern":"*.go","language_id":"go"},{"pattern":"go.mod","language_id":"go.mod"}],"initialization_options":{"nested":{"list":[true,null,"x"]}},"configuration":{"gopls":{"staticcheck":true}}}],"debounce":"750ms","force_chat":["codex","custom"]}`
+const lspJSON = `{"servers":[{"name":"go","enabled":true,"command":"gopls","args":["serve"],"env":{"MODE":"${LITERAL}"},"files":[{"pattern":"*.go","language_id":"go"},{"pattern":"go.mod","language_id":"go.mod"}],"initialization_options":{"nested":{"list":[true,null,"x"]}},"configuration":{"gopls":{"staticcheck":true}}}],"debounce":"750ms"}`
 
 func lspGeneral(t *testing.T) General {
 	t.Helper()
@@ -41,7 +41,7 @@ func lspWire(t *testing.T, g General) string {
 
 func TestLSPDefaultsAndRoundTrip(t *testing.T) {
 	s, home, _ := openTest(t)
-	wantDefault := `{"servers":[],"debounce":"500ms","force_chat":[]}`
+	wantDefault := `{"servers":[],"debounce":"500ms"}`
 	if got := lspWire(t, s.General()); got != wantDefault {
 		t.Fatalf("default LSP = %s, want %s", got, wantDefault)
 	}
@@ -75,8 +75,6 @@ func TestLSPValidation(t *testing.T) {
 	cases := []struct{ field, patch string }{
 		{"lsp.debounce", `{"debounce":"-1ms"}`},
 		{"lsp.debounce", `{"debounce":"61s"}`},
-		{"lsp.force_chat.0", `{"force_chat":["unknown"]}`},
-		{"lsp.force_chat.1", `{"force_chat":["codex","codex"]}`},
 		{"lsp.servers.0.name", `{"servers":[{"name":"Bad name"}]}`},
 		{"lsp.servers.1.name", `{"servers":[{"name":"go","command":"gopls","files":[{"pattern":"*.go","language_id":"go"}]},{"name":"go"}]}`},
 		{"lsp.servers.0.command", `{"servers":[{"name":"go","command":" "}]}`},
@@ -192,7 +190,6 @@ func TestLSPCopyIsolation(t *testing.T) {
 	g := lspGeneral(t)
 	want := lspWire(t, g)
 	mutate := func(g *General) {
-		g.LSP.ForceChat[0] = api.CLIClaude
 		m := &g.LSP.Servers[0]
 		m.Args[0] = "changed"
 		m.Env["MODE"] = "changed"

@@ -21,6 +21,7 @@ import type {
   DescriptionUpdate,
   DescriptionVersion,
   DetectResult,
+  LSPCatalog,
   DiffBase,
   DiffContext,
   DiffFile,
@@ -419,6 +420,11 @@ export function addCatalogModels(c: ApiClient, name: string, revision: string): 
 
 export function detectAgents(c: ApiClient): R<DetectResult> {
   return c.send('POST', '/api/agent-setup/detect', {})
+}
+
+/** The common languages with the language servers found on PATH; registers nothing. */
+export function detectLspServers(c: ApiClient): R<LSPCatalog> {
+  return c.send('POST', '/api/settings/lsp/detect', {})
 }
 
 export function putRole(c: ApiClient, r: RoleSettings, revision: string): R<RoleSettings> {

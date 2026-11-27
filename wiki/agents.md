@@ -100,6 +100,10 @@ agent program with one account:
   `GEMINI_CLI_HOME` for this profile's agents. Sign in once with that variable
   set.
 - **Usage script**: which script reports this account's usage (see below).
+- **Language-server issues** (`lsp_delivery`): how [language-server](settings.md#language-servers)
+  issues reach this profile's agents: automatic (MCP while the agent listens,
+  chat otherwise), always chat, or only MCP. Settings → LSP shows the choice of
+  every profile and changes it too.
 - **Advanced: start-prompt delivery**: how omo hands the program its start
   prompt (by default on, after 3 s, 3 retries every 30 s while the agent shows
   no output).
