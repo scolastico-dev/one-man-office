@@ -31,7 +31,7 @@ task's merge into its story; a PM's own forward belongs to the story.
 |---|---|---|---|
 | Claude Code | `claude` | `CLAUDE_CONFIG_DIR` | `--dangerously-skip-permissions` |
 | Codex | `codex` | `CODEX_HOME` | `--dangerously-bypass-approvals-and-sandbox` |
-| Antigravity | `opus` (`claude-opus-5-5-high`), `carbon` (`gemini-4-carbon-high`), `neon` (`gemini-4-neon-high`), `orchestrator` (`gemini-pro-orchestrator-neon`), `sonnet` (`claude-sonnet-5-5-high`), `hydrogen` (`gemini-4-hydrogen-high`) |
+| Antigravity | `agy` | none: its login stays in `~/.gemini/antigravity-cli` | `--dangerously-skip-permissions` |
 | Gemini CLI | `gemini` | `GEMINI_CLI_HOME` | `--yolo` |
 
 Install and sign in to the programs yourself, as your user, before omo starts
