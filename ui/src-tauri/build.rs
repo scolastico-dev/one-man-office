@@ -11,6 +11,7 @@ fn main() {
             "preview_forward",
             "expose_forward",
             "stop_forward",
+            "set_link_hosts",
         ]),
     ))
     .expect("Tauri build configuration failed");

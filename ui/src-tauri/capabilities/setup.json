@@ -16,6 +16,7 @@
     "allow-preview-forward",
     "allow-expose-forward",
     "allow-stop-forward",
+    "allow-set-link-hosts",
     "allow-relay-connect",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
