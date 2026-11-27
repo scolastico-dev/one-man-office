@@ -483,6 +483,9 @@ def run(args):
                 wait_for("Disconnect removes the board window", lambda: not windows(fixture.label), app)
                 setup = wait_for("visible disconnected Connection window", lambda: windows("omo ui · Connection", True, False), app)[0]
                 close_window(setup)
+                # Closing the last window hides to the tray; only the tray's Exit ends the app.
+                wait_for("disconnected Connection window hidden", lambda: windows("omo ui · Connection", False, False), app)
+                menu(item, "Exit omo")
             else:
                 close_window(board)
             if not stop and name != "owned-disconnect":
