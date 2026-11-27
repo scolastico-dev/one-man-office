@@ -2,6 +2,7 @@ package agentsetup
 
 import (
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -359,38 +360,48 @@ func TestAddMissingModels(t *testing.T) {
 	}
 }
 
-// The Antigravity profile carries models of both of its quota groups: the
-// Claude and GPT-OSS models share one weekly window (3p-weekly), the Gemini
-// models the other (gemini-weekly). The model ids are those `agy models`
-// lists. Opus is for the CEO only, as fable is; the PM and the reviewer get
-// sonnet and the developer Gemini Flash, so the two groups share the work.
+// The Antigravity profile sets up exactly six models over its two quota
+// groups: the Gemini models and the Orchestrator share gemini-weekly, the
+// Claude models 3p-weekly. The model ids are those `agy models` lists, each
+// with its default effort (high; the Orchestrator has a fixed one). Opus is
+// for the CEO only; the PM and the reviewer get carbon and the developer the
+// Orchestrator. xhigh is offered only by neon and hydrogen.
 func TestAgyModelsSpanBothQuotaGroups(t *testing.T) {
 	agy, ok := Catalog(api.CLIAgy)
 	if !ok || agy.Command != "agy" || agy.UsageScript != "agy" {
 		t.Fatalf("agy = %+v", agy)
 	}
-	if got := Strength(api.CLIAgy); !reflect.DeepEqual(got, []string{"opus", "sonnet", "flash-high", "flash-low", "gpt-oss"}) {
+	if got := Strength(api.CLIAgy); !reflect.DeepEqual(got, []string{"opus", "carbon", "neon", "orchestrator", "sonnet", "hydrogen"}) {
 		t.Fatalf("strength %v", got)
+	}
+	if len(agy.Models) != 6 {
+		t.Fatalf("agy has %d models", len(agy.Models))
 	}
 	for name, want := range map[string]struct {
 		id         string
 		selectable bool
 		window     string
+		efforts    string
 	}{
-		"opus":       {"claude-opus-4-6-thinking", false, "3p-weekly"},
-		"sonnet":     {"claude-sonnet-4-6", true, "3p-weekly"},
-		"flash-high": {"gemini-3.8-flash-high", true, "gemini-weekly"},
-		"flash-low":  {"gemini-3.8-flash-low", true, "gemini-weekly"},
-		"gpt-oss":    {"gpt-oss-120b-medium", true, "3p-weekly"},
+		"opus":         {"claude-opus-5-5-high", false, "3p-weekly", "Efforts: low, medium, high;"},
+		"carbon":       {"gemini-4-carbon-high", true, "gemini-weekly", "Efforts: low, medium, high;"},
+		"neon":         {"gemini-4-neon-high", true, "gemini-weekly", "Efforts: low, medium, high, xhigh;"},
+		"orchestrator": {"gemini-pro-orchestrator-neon", true, "gemini-weekly", "Fixed effort"},
+		"sonnet":       {"claude-sonnet-5-5-high", true, "3p-weekly", "Efforts: low, medium, high;"},
+		"hydrogen":     {"gemini-4-hydrogen-high", true, "gemini-weekly", "Efforts: low, medium, high, xhigh;"},
 	} {
 		m := agy.Models[name]
 		if !reflect.DeepEqual(m.Args, []string{"--model", want.id, "--dangerously-skip-permissions"}) || m.Selectable == nil || *m.Selectable != want.selectable ||
-			!reflect.DeepEqual(m.UsageWindows, []string{want.window}) || m.Description == "" || strings.Contains(m.Description, "\n") {
+			!reflect.DeepEqual(m.UsageWindows, []string{want.window}) || m.Description == "" || strings.Contains(m.Description, "\n") ||
+			!strings.Contains(m.Description, want.efforts) {
 			t.Fatalf("agy/%s = %+v", name, m)
+		}
+		if strings.Contains(m.Description, "xhigh") != (name == "neon" || name == "hydrogen") {
+			t.Errorf("agy/%s offers xhigh wrongly: %q", name, m.Description)
 		}
 	}
 	p := Detect(lookup("agy"), nil, emptyRoles())
-	for role, want := range map[string]string{"ceo": "agy/opus", "pm": "agy/sonnet", "developer": "agy/flash-high", "reviewer": "agy/sonnet"} {
+	for role, want := range map[string]string{"ceo": "agy/opus", "pm": "agy/carbon", "developer": "agy/orchestrator", "reviewer": "agy/carbon"} {
 		if got := roleByName(t, p, role); !reflect.DeepEqual(got.Models, []string{want}) {
 			t.Fatalf("%s = %v, want %s", role, got.Models, want)
 		}
@@ -407,5 +418,25 @@ func TestEverySupportedCLIHasACatalogEntry(t *testing.T) {
 	}
 	if len(catalog) != len(agentcli.Supported) {
 		t.Errorf("catalog has %d entries for %d supported programs", len(catalog), len(agentcli.Supported))
+	}
+}
+
+// The wiki and CLAUDE.md name the Antigravity models of the catalog; they
+// fail here when one of the places is not changed with the catalog.
+func TestAgyModelsAreDocumented(t *testing.T) {
+	agy, _ := Catalog(api.CLIAgy)
+	for _, file := range []string{"../../wiki/agents.md", "../../CLAUDE.md"} {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, m := range agy.Models {
+			if !strings.Contains(string(raw), "`"+name+"`") {
+				t.Errorf("%s does not name agy model %s", file, name)
+			}
+			if file == "../../wiki/agents.md" && !strings.Contains(string(raw), "`"+m.Args[1]+"`") {
+				t.Errorf("%s does not name the id %s", file, m.Args[1])
+			}
+		}
 	}
 }

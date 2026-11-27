@@ -70,10 +70,11 @@ func geminiModel(name, id, description string, selectable bool) catalogModel {
 }
 
 // agyModel is a model of the agy (Antigravity CLI) profile: its model id as
-// `agy models` lists it and the weekly window of its quota group. Antigravity
-// meters its models in groups that share one weekly limit: the Gemini models
-// count gemini-weekly, the Claude and GPT-OSS models 3p-weekly (the bucket
-// ids its /usage command reports).
+// `agy models` lists it (Antigravity has one id per effort step, so the id
+// carries the default effort) and the weekly window of its quota group.
+// Antigravity meters its models in groups that share one weekly limit: the
+// Gemini models and the Orchestrator count gemini-weekly, the Claude models
+// 3p-weekly (the bucket ids its /usage command reports).
 func agyModel(name, id, window, description string, selectable bool) catalogModel {
 	return catalogModel{
 		name:        name,
@@ -99,15 +100,20 @@ var catalog = []catalogEntry{
 		codexModel("luna", "gpt-5.6-luna", "Fast and light; for small tasks.", true),
 	}},
 	// Antigravity serves models of two quota groups. Opus is the fable
-	// tier (only for the CEO), sonnet the opus tier; the developer's
-	// middle pick is Gemini Flash (High), so the work spreads over both
-	// groups' weekly limits.
+	// tier (only for the CEO); carbon is the strongest Gemini model, then
+	// neon, the Orchestrator, sonnet and the cheap hydrogen. The developer's
+	// middle pick is the Orchestrator, so the work spreads over the PM's and
+	// reviewer's carbon and the CEO's Claude quota. The id of each model
+	// carries its default effort; a description names the steps the model
+	// supports (xhigh only neon and hydrogen; the Orchestrator has a fixed
+	// effort).
 	{cli: api.CLIAgy, command: "agy", usageScript: "agy", models: []catalogModel{
-		agyModel("opus", "claude-opus-4-6-thinking", "3p-weekly", "Claude Opus 4.6 (Thinking); strongest, for the CEO.", false),
-		agyModel("sonnet", "claude-sonnet-4-6", "3p-weekly", "Claude Sonnet 4.6 (Thinking); strong, for planning and review.", true),
-		agyModel("flash-high", "gemini-3.8-flash-high", "gemini-weekly", "Gemini 3.8 Flash (High); for everyday development.", true),
-		agyModel("flash-low", "gemini-3.8-flash-low", "gemini-weekly", "Gemini 3.8 Flash (Low); fast, for small tasks.", true),
-		agyModel("gpt-oss", "gpt-oss-120b-medium", "3p-weekly", "GPT-OSS 120B (Medium); open model, for small tasks.", true),
+		agyModel("opus", "claude-opus-5-5-high", "3p-weekly", "Claude Opus 5.5 (high); Claude's strongest, for the CEO. Efforts: low, medium, high; set in the id suffix.", false),
+		agyModel("carbon", "gemini-4-carbon-high", "gemini-weekly", "Gemini 4 Carbon (high); deep reasoning, strongest and most expensive Gemini; for architecture and hard problems. Efforts: low, medium, high; set in the id suffix.", true),
+		agyModel("neon", "gemini-4-neon-high", "gemini-weekly", "Gemini 4 Neon (high); Antigravity's default, deep reasoning; for planning, review and complex development. Efforts: low, medium, high, xhigh; set in the id suffix.", true),
+		agyModel("orchestrator", "gemini-pro-orchestrator-neon", "gemini-weekly", "Orchestrator (Neon planner, Hydrogen executor); for features, bug fixes, refactoring and multi-file debugging. Fixed effort. Carbon planner: id gemini-pro-orchestrator.", true),
+		agyModel("sonnet", "claude-sonnet-5-5-high", "3p-weekly", "Claude Sonnet 5.5 (high); balanced; for planning, review and everyday development. Efforts: low, medium, high; set in the id suffix.", true),
+		agyModel("hydrogen", "gemini-4-hydrogen-high", "gemini-weekly", "Gemini 4 Hydrogen (high); fast, cheapest Gemini 4, the Orchestrator's executor; for everyday development and small tasks. Efforts: low, medium, high, xhigh; set in the id suffix.", true),
 	}},
 	// Gemini mirrors the Claude tiers too: carbon is the fable tier,
 	// argon the opus and sonnet tiers, hydrogen and flash the light ones.

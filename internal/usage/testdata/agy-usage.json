@@ -18,7 +18,7 @@
       "groups": [
         {
           "name": "Gemini Models",
-          "description": "Models within this group: Gemini 3.8 Flash",
+          "description": "Models within this group: Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Argon, Gemini 4 Hydrogen, Orchestrator (Neon), Orchestrator (Carbon), Orchestrator (Argon), Gemini 3.8 Flash",
           "buckets": [
             {
               "id": "gemini-weekly",
@@ -32,7 +32,7 @@
         },
         {
           "name": "Claude and GPT models",
-          "description": "Models within this group: Claude Sonnet 4.6, Claude Opus 4.6, GPT-OSS 120B",
+          "description": "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5, GPT-OSS 120B",
           "buckets": [
             {
               "id": "3p-weekly",

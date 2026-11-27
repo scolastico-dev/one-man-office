@@ -196,10 +196,10 @@ func TestDetectRouteCreatesEverySupportedProgram(t *testing.T) {
 	if !ok || agy.CLI != api.CLIAgy || agy.Command != "agy" || agy.UsageScript != "agy" {
 		t.Fatalf("agy profile = %+v", agy)
 	}
-	if !slices.Contains(agy.Models["flash-high"].Args, "--dangerously-skip-permissions") {
-		t.Errorf("agy/flash-high args = %v", agy.Models["flash-high"].Args)
+	if !slices.Contains(agy.Models["orchestrator"].Args, "--dangerously-skip-permissions") {
+		t.Errorf("agy/orchestrator args = %v", agy.Models["orchestrator"].Args)
 	}
-	if got := roleModels(t, s, "developer"); !slices.Contains(got, "agy/flash-high") {
+	if got := roleModels(t, s, "developer"); !slices.Contains(got, "agy/orchestrator") {
 		t.Errorf("developer = %v", got)
 	}
 }
