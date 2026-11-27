@@ -173,6 +173,11 @@ func validateProfile(p Profile) error {
 	if p.UsageScript != "" && !idPattern.MatchString(p.UsageScript) {
 		return fieldErr("usage_script", "usage_script must be the name of a script matching %s", idPattern)
 	}
+	switch p.LSPDelivery {
+	case api.LSPDeliveryAuto, api.LSPDeliveryChat, api.LSPDeliveryMCP:
+	default:
+		return fieldErr("lsp_delivery", "lsp_delivery must be empty, chat or mcp")
+	}
 	d := p.PromptDelivery
 	if d.Delay != nil && *d.Delay < 0 {
 		return fieldErr("prompt_delivery.delay", "prompt_delivery.delay must not be negative")

@@ -37,7 +37,7 @@ const profile = (name: string, models: string[]): Profile => ({
   env: null,
   account_dir: '',
   usage_script: '',
-  prompt_delivery: {},
+  prompt_delivery: {}, lsp_delivery: '',
   models: Object.fromEntries(models.map((m) => [m, { args: null, env: null, usage_windows: null, description: '' }])),
 })
 

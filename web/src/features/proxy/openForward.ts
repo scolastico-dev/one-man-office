@@ -2,6 +2,7 @@ import { reactive } from 'vue'
 import type { ApiClient } from '../../api/client'
 import { openProxyForward } from '../../api/endpoints'
 import { closeWindow } from '../../components/ui/closeWindow'
+import { showLoadingScreen } from '../../components/ui/loadingScreen'
 
 /** Shared by ticket and overall lists so repeated activation cannot issue duplicate Opens. */
 export const openingForwards = reactive(new Set<string>())
@@ -12,6 +13,7 @@ export function reserveOpenTab(): Window | null {
   try {
     tab = window.open('about:blank', '_blank')
     if (tab) tab.opener = null
+    showLoadingScreen(tab)
     return tab
   } catch {
     closeUnusedTab(tab)

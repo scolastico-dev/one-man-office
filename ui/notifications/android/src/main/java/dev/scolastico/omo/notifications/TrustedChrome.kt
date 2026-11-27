@@ -8,6 +8,8 @@ import android.webkit.WebView
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 /** App-owned frame outside both documents. Only native view switching sets trust. */
 class TrustedChrome(private val activity:Activity, private val setup:WebView) {
@@ -32,7 +34,13 @@ class TrustedChrome(private val activity:Activity, private val setup:WebView) {
         parent.removeView(setup)
         frame.orientation=LinearLayout.VERTICAL
         val padding=(4*activity.resources.displayMetrics.density).toInt()
-        frame.setPadding(padding,padding,padding,padding)
+        // Both documents and the native caption share one safe viewport. Consume
+        // these insets here so WebView does not apply the same safe area again.
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { view,insets ->
+            val safe=insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(safe.left,safe.top,safe.right,safe.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
         val header=LinearLayout(activity)
         caption.setTextColor(Color.WHITE)
         caption.setPadding(padding*2,padding*2,padding*2,padding*2)
@@ -44,6 +52,7 @@ class TrustedChrome(private val activity:Activity, private val setup:WebView) {
         frame.addView(browser)
         frame.addView(setup,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
         parent.addView(frame,index,layout)
+        ViewCompat.requestApplyInsets(frame)
         showSetup()
     }
     fun showBoard(view:WebView) {

@@ -112,6 +112,11 @@ type UISettings struct {
 	// ScreenReaderMode gives screen reader software a text copy of the
 	// output of every terminal in the web app; nothing changes visibly.
 	ScreenReaderMode bool `yaml:"screen_reader_mode" json:"screen_reader_mode"`
+	// TerminalShell is the shell the terminals the user opens start: a
+	// program name found on PATH or an absolute path, without arguments.
+	// Empty means the user's default shell (the login shell of the account
+	// omo runs as). A shell that cannot be found refuses the terminal.
+	TerminalShell string `yaml:"terminal_shell" json:"terminal_shell"`
 }
 
 // CEOSettings switches the CEO agent and its powers.
@@ -281,19 +286,32 @@ func DefaultAssignment(role string) string {
 // and an item of GET /api/profiles. Its JSON names equal the keys of
 // profiles/<name>.yaml; the name comes from the file name.
 type Profile struct {
-	Name           string                  `yaml:"-" json:"name"`
-	CLI            string                  `yaml:"cli" json:"cli"`
-	Command        string                  `yaml:"command" json:"command"`
-	Args           []string                `yaml:"args" json:"args"`
-	Env            map[string]string       `yaml:"env" json:"env"`
-	AccountDir     string                  `yaml:"account_dir" json:"account_dir"`
-	UsageScript    string                  `yaml:"usage_script" json:"usage_script"`
-	PromptDelivery PromptDelivery          `yaml:"prompt_delivery,omitempty" json:"prompt_delivery"`
-	Models         map[string]ProfileModel `yaml:"models" json:"models"`
+	Name           string            `yaml:"-" json:"name"`
+	CLI            string            `yaml:"cli" json:"cli"`
+	Command        string            `yaml:"command" json:"command"`
+	Args           []string          `yaml:"args" json:"args"`
+	Env            map[string]string `yaml:"env" json:"env"`
+	AccountDir     string            `yaml:"account_dir" json:"account_dir"`
+	UsageScript    string            `yaml:"usage_script" json:"usage_script"`
+	PromptDelivery PromptDelivery    `yaml:"prompt_delivery,omitempty" json:"prompt_delivery"`
+	// LSPDelivery forces how language-server issues reach agents of this
+	// profile: LSPDeliveryChat always types them into the terminal even
+	// while the agent listens for MCP notifications, LSPDeliveryMCP only
+	// uses a confirmed MCP notification stream and never types them, and ""
+	// (the default) uses MCP when the agent listens and chat otherwise.
+	LSPDelivery string                  `yaml:"lsp_delivery,omitempty" json:"lsp_delivery"`
+	Models      map[string]ProfileModel `yaml:"models" json:"models"`
 	// Revision identifies the content of the profile's file for If-Match. It is
 	// ignored in PUT bodies.
 	Revision string `yaml:"-" json:"revision,omitempty"`
 }
+
+// Values of Profile.LSPDelivery.
+const (
+	LSPDeliveryAuto = ""
+	LSPDeliveryChat = "chat"
+	LSPDeliveryMCP  = "mcp"
+)
 
 // PromptDelivery controls how the start prompt reaches the CLI. A missing
 // value means the default of the profile's CLI.

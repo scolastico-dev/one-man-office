@@ -556,6 +556,8 @@ export interface UISettings {
   open_tickets_as_page: boolean
   /** Screen reader software gets a text copy of the output of every terminal. */
   screen_reader_mode: boolean
+  /** The shell the terminals the user opens start: a program name on PATH or an absolute path; empty is the user's default shell. */
+  terminal_shell: string
 }
 
 export interface BranchSettings {
@@ -656,8 +658,22 @@ export interface LSPSettings {
   servers: LSPServer[]
   /** Quiet interval before reporting diagnostics: 0s–1m, default 500ms. */
   debounce: Duration
-  /** Profile CLI values forcing chat delivery even with an active MCP listener. */
-  force_chat: CLI[]
+}
+
+/** The answer of `POST /api/settings/lsp/detect`: the common languages with the servers found on PATH. */
+export interface LSPCatalog {
+  languages: LSPCatalogLanguage[]
+}
+
+export interface LSPCatalogLanguage {
+  id: string
+  name: string
+  /** The registration the setup adds; not enabled. */
+  server: LSPServer
+  /** One line telling how to get the executable; omo installs nothing. */
+  install: string
+  detected: boolean
+  path: string
 }
 
 export interface LSPServer {
@@ -746,6 +762,9 @@ export interface ProfileModel {
   description: string
 }
 
+/** The values of `Profile.lsp_delivery`. */
+export type LSPDelivery = '' | 'chat' | 'mcp'
+
 export interface Profile {
   name: string
   cli: string
@@ -755,6 +774,8 @@ export interface Profile {
   account_dir: string
   usage_script: string
   prompt_delivery: PromptDelivery
+  /** How language-server issues reach agents of the profile: '' (MCP when listening, else chat), 'chat' or 'mcp' (never typed). */
+  lsp_delivery: LSPDelivery
   models: Record<string, ProfileModel> | null
   /** Identifies the profile's file, for If-Match; ignored in PUT bodies. */
   revision?: string

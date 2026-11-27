@@ -140,7 +140,7 @@ func TestDetectRecognizesAgy(t *testing.T) {
 }
 
 func TestPrepareStartsAgyInteractivelyInATrustedFolder(t *testing.T) {
-	args := []string{"--model", "gemini-3.8-flash-high", "--dangerously-skip-permissions"}
+	args := []string{"--model", "gemini-4-neon-high", "--dangerously-skip-permissions"}
 	launch := Prepare(Agy, "agy", args, map[string]string{"KEEP": "yes"}, `/work/"odd" repo`, "run omo ready", true, true, "")
 	want := append(append([]string(nil), args...),
 		"--settings", `{"trustedWorkspaces":["/work/\"odd\" repo"]}`,

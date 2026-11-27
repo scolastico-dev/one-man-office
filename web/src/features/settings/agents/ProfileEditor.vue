@@ -42,6 +42,7 @@ import {
   cliLabel,
   CATALOG_CLIS,
   CLI_OPTIONS,
+  LSP_DELIVERY_OPTIONS,
   detachedText,
   detachQuestion,
   errorsOfProfile,
@@ -365,6 +366,14 @@ function finishDelete(text: string) {
           />
           <UiButton class="profile-editor__browse" aria-label="Browse… for the account folder" data-account-browse @click="browseAccount">Browse…</UiButton>
         </div>
+        <SelectField
+          v-model="draft.lsp_delivery"
+          label="Language-server issues"
+          :options="LSP_DELIVERY_OPTIONS"
+          :error="fe['lsp_delivery']"
+          hint="How language-server issues reach this profile's agents. Always chat also types them while the agent listens for MCP notifications; only MCP drops them while it does not."
+          data-lsp-delivery
+        />
         <details class="profile-editor__advanced" :open="Boolean(fe['prompt_delivery.inject'] || fe['prompt_delivery.delay'] || fe['prompt_delivery.retries'] || fe['prompt_delivery.retry_wait']) || undefined">
           <summary>Advanced: start-prompt delivery</summary>
           <div class="profile-editor__advanced-body">

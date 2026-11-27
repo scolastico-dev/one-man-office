@@ -25,7 +25,6 @@ const (
 // cloneLSP isolates all mutable registration data and normalizes absent
 // collections to arrays/objects, including the opaque nested JSON values.
 func cloneLSP(l api.LSPSettings) api.LSPSettings {
-	l.ForceChat = append([]string{}, l.ForceChat...)
 	l.Servers = append([]api.LSPServer{}, l.Servers...)
 	for i := range l.Servers {
 		m := &l.Servers[i]
@@ -47,19 +46,6 @@ func cloneLSP(l api.LSPSettings) api.LSPSettings {
 func validateLSP(l api.LSPSettings) error {
 	if l.Debounce < 0 || time.Duration(l.Debounce) > time.Minute {
 		return fieldErr("lsp.debounce", "lsp.debounce must be between 0s and 1m")
-	}
-	seenCLI := map[string]bool{}
-	for i, cli := range l.ForceChat {
-		key := "lsp.force_chat." + strconv.Itoa(i)
-		switch cli {
-		case api.CLIClaude, api.CLICodex, api.CLIAgy, api.CLIGemini, api.CLICustom:
-		default:
-			return fieldErr(key, "%s must be claude, codex, agy, gemini or custom", key)
-		}
-		if seenCLI[cli] {
-			return fieldErr(key, "%s repeats an agent program", key)
-		}
-		seenCLI[cli] = true
 	}
 	if len(l.Servers) > maxLSPServers {
 		return fieldErr("lsp.servers", "lsp.servers may hold at most %d registrations", maxLSPServers)

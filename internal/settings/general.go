@@ -1,6 +1,9 @@
 package settings
 
 import (
+	"bytes"
+	"errors"
+	"io"
 	"maps"
 	"net/url"
 	"os"
@@ -14,6 +17,7 @@ import (
 	"github.com/scolastico-dev/one-man-office/internal/branchname"
 	"github.com/scolastico-dev/one-man-office/internal/discover"
 	"github.com/scolastico-dev/one-man-office/internal/homefile"
+	"gopkg.in/yaml.v3"
 )
 
 // General holds the general settings (settings.yaml). Its YAML keys and JSON
@@ -68,7 +72,7 @@ func Defaults() General {
 		Branches:    api.BranchSettings{Template: branchname.Default},
 		PluginLists: []string{},
 		MCP:         api.MCPSettings{Enabled: true, Inject: api.MCPInject{Claude: true, Codex: true}},
-		LSP:         api.LSPSettings{Servers: []api.LSPServer{}, Debounce: Duration(500 * time.Millisecond), ForceChat: []string{}},
+		LSP:         api.LSPSettings{Servers: []api.LSPServer{}, Debounce: Duration(500 * time.Millisecond)},
 	}
 }
 
@@ -77,6 +81,8 @@ const (
 	maxInWorkLimit    = 64
 	maxTimeoutsLimit  = 100
 	maxWorkspaceRoots = 32
+	// maxTerminalShell is the longest ui.terminal_shell.
+	maxTerminalShell  = 4096
 	maxIgnorePatterns = 100
 	minHealthAfter    = time.Minute
 	maxHealthAfter    = 7 * 24 * time.Hour
@@ -188,6 +194,9 @@ func (g General) Validate() error {
 				return fieldErr(pkey, "%s must be a folder name or a path below the root, may use * ? and [ ], must not use ** and must not start or end with /", pkey)
 			}
 		}
+	}
+	if err := validateTerminalShell(g.UI.TerminalShell); err != nil {
+		return err
 	}
 	if err := validateImages(g.Images); err != nil {
 		return err
@@ -504,7 +513,7 @@ func (s *Store) generalKind() *kind {
 		file:    s.generalPath(),
 		limit:   homefile.MaxSettingsFile,
 		load: func(_ string, data []byte) error {
-			g, err := decodeGeneral(data)
+			g, legacy, found, err := decodeGeneralLegacy(data)
 			if err != nil {
 				return err
 			}
@@ -513,6 +522,9 @@ func (s *Store) generalKind() *kind {
 				return err
 			}
 			s.general = g
+			if found {
+				s.legacyForceChat, s.hasLegacyForceChat = legacy, true
+			}
 			return nil
 		},
 		drop: func(string) bool {
@@ -525,6 +537,63 @@ func (s *Store) generalKind() *kind {
 // decodeGeneral reads the content of settings.yaml over the defaults. A
 // file without agent_env gets the default environment.
 func decodeGeneral(data []byte) (General, error) {
+	g, _, _, err := decodeGeneralLegacy(data)
+	return g, err
+}
+
+// decodeGeneralLegacy is decodeGeneral that also accepts the key
+// lsp.force_chat, which earlier versions wrote (as [] on every save) before
+// forcing the way of LSP support moved to the agent profile. The key is
+// dropped; legacy holds the agent programs it listed and found says whether
+// the key was there.
+func decodeGeneralLegacy(data []byte) (g General, legacy []string, found bool, err error) {
+	data, legacy, found = dropLegacyForceChat(data)
+	g, err = decodeGeneralStrict(data)
+	return g, legacy, found, err
+}
+
+// dropLegacyForceChat removes lsp.force_chat from a settings document when
+// its value is a list of text (or null). Anything else is left for the strict
+// decoder to refuse.
+func dropLegacyForceChat(data []byte) ([]byte, []string, bool) {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	var doc yaml.Node
+	if err := dec.Decode(&doc); err != nil {
+		return data, nil, false
+	}
+	var extra yaml.Node
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return data, nil, false
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return data, nil, false
+	}
+	top := doc.Content[0]
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		if top.Content[i].Value != "lsp" || top.Content[i+1].Kind != yaml.MappingNode {
+			continue
+		}
+		group := top.Content[i+1]
+		for j := 0; j+1 < len(group.Content); j += 2 {
+			if group.Content[j].Value != "force_chat" {
+				continue
+			}
+			var list []string
+			if err := group.Content[j+1].Decode(&list); err != nil {
+				return data, nil, false
+			}
+			group.Content = append(group.Content[:j], group.Content[j+2:]...)
+			out, err := yaml.Marshal(&doc)
+			if err != nil {
+				return data, nil, false
+			}
+			return out, list, true
+		}
+	}
+	return data, nil, false
+}
+
+func decodeGeneralStrict(data []byte) (General, error) {
 	d := Defaults()
 	g := d
 	g.AgentEnv = nil
@@ -573,4 +642,43 @@ func LoadGeneral(path string) General {
 		return Defaults()
 	}
 	return g
+}
+
+// validateTerminalShell checks ui.terminal_shell: empty (the user's default
+// shell), a program name for PATH, or an absolute path of any system (a
+// settings file may come from another one). Whether the program exists is
+// checked when a terminal starts, on the machine that runs it.
+func validateTerminalShell(v string) error {
+	const key = "ui.terminal_shell"
+	if v == "" {
+		return nil
+	}
+	if len(v) > maxTerminalShell {
+		return fieldErr(key, "%s may be at most %d characters", key, maxTerminalShell)
+	}
+	if hasHidden(v) {
+		return fieldErr(key, "%s must not hold control, invisible or direction characters", key)
+	}
+	if strings.TrimSpace(v) != v {
+		return fieldErr(key, "%s must not start or end with a space", key)
+	}
+	if !strings.ContainsAny(v, `/\`) {
+		if strings.ContainsAny(v, " \t") {
+			return fieldErr(key, "%s is one program, without arguments: a name on PATH or an absolute path", key)
+		}
+		return nil
+	}
+	if !absoluteAnywhere(v) {
+		return fieldErr(key, "%s must be a program name on PATH or an absolute path", key)
+	}
+	return nil
+}
+
+// absoluteAnywhere reports whether p is an absolute path on Unix or Windows.
+func absoluteAnywhere(p string) bool {
+	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\\`) {
+		return true
+	}
+	return len(p) >= 3 && (p[1] == ':') && (p[2] == '\\' || p[2] == '/') &&
+		(p[0]|0x20 >= 'a' && p[0]|0x20 <= 'z')
 }

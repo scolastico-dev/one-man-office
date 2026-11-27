@@ -156,6 +156,11 @@ type Store struct {
 	skills   map[string]SkillSet
 	plugins  map[string]PluginSettings
 	mcp      map[string]MCPServer
+	// hasLegacyForceChat is set when settings.yaml held the old key
+	// lsp.force_chat (legacyForceChat: its agent programs); migrateLegacy
+	// moves it to the profiles and clears it.
+	hasLegacyForceChat bool
+	legacyForceChat    []string
 }
 
 // Open loads the settings below root (the omo home). It creates the settings
@@ -207,6 +212,7 @@ func Open(root string, o Options) (*Store, error) {
 	if _, err := s.scan(); err != nil {
 		return nil, err
 	}
+	s.migrateLegacyLocked()
 	return s, nil
 }
 
@@ -218,6 +224,7 @@ func (s *Store) Reload() []Change {
 	defer s.opMu.Unlock()
 	s.mu.Lock()
 	changes, _ := s.scan()
+	changes = append(changes, s.migrateLegacyLocked()...)
 	s.mu.Unlock()
 	for i := range changes {
 		changes[i].FromDisk = true
