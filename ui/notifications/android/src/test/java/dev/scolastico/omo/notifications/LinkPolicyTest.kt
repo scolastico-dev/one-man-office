@@ -55,4 +55,10 @@ class LinkPolicyTest {
         assertTrue(p.opensInside(p.localize("http://omo-relay.invalid/proxy/ab/")!!))
         listOf("http://127.0.0.1:8090/","https://omo-relay.invalid/","http://x.omo-relay.invalid/","http://omo-relay.invalid.evil.example/","https://example.com/","javascript:alert(1)","http://u:p@omo-relay.invalid/").forEach {assertNull(it,p.localize(it))}
     }
+    @Test fun registered_apps_at_their_tunnel_address_open_inside_and_nothing_like_it_does() {
+        val p=policy()
+        val id="0123456789abcdef0123456789abcdef"
+        listOf("http://my-app-$id.omo/","http://app-$id.omo:80/start?q=a%20b","http://APP-$id.omo/x").forEach {assertTrue(it,p.opensInside(it));assertTrue(it,LinkPolicy.isApp(it))}
+        listOf("https://app-$id.omo/","http://app-$id.omo:8080/","http://app-$id.omo.example/","http://$id.omo/","http://app-0123456789abcdef0123456789abcde.omo/","http://app-0123456789ABCDEF0123456789abcdef.omo/","http://a_b-$id.omo/","http://u:p@app-$id.omo/","http://omo/").forEach {assertFalse(it,p.opensInside(it));assertFalse(it,LinkPolicy.isApp(it))}
+    }
 }

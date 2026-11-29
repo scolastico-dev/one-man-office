@@ -18,6 +18,7 @@ class LinkPolicy(private val boardOrigin:String,private val hosts:List<String>) 
         if(host.isEmpty() || host==SETUP_HOST) return false
         // Another port of the board's host is another service (an agent's dev server, say).
         if(boardHost.isNotEmpty() && portOf(url)==boardPort && (host==boardHost || (!isAddress(host) && host.endsWith(".$boardHost")))) return true
+        if(isApp(url)) return true
         return !isAddress(host) && hosts.any {glob(it,host)}
     }
     /**
@@ -46,6 +47,17 @@ class LinkPolicy(private val boardOrigin:String,private val hosts:List<String>) 
             return if(uri.port!=-1) uri.port else if(uri.scheme?.lowercase()=="https") 443 else 80
         }
         private fun isAddress(host:String) = host.startsWith("[") || host.contains(':') || host.all {it.isDigit() || it=='.'}
+        private val APP_HOST=Regex("^(?i:[a-z0-9-]{1,29})-[0-9a-f]{32}\\.(?i:omo)$")
+        /**
+         * A registered app at its tunnel address `http://<name>-<id>.omo/`, which the app's proxy
+         * (see [AppProxy]) carries to omo; the same shape the Rust side serves.
+         */
+        fun isApp(url:String):Boolean {
+            val uri=parse(url) ?: return false
+            if(uri.scheme!="http" || uri.userInfo!=null || (uri.port!=-1 && uri.port!=80)) return false
+            val host=uri.host ?: return false
+            return APP_HOST.matches(host)
+        }
         /** A web address without credentials: the only kind handed to the browser. */
         fun outsideTarget(url:String):String? {
             val uri=parse(url) ?: return null

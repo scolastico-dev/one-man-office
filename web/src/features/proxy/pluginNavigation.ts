@@ -20,16 +20,18 @@ export async function navigatePluginResult(client: ApiClient, action: () => Prom
     if (result.forward_id && result.url) throw new Error('The plugin returned two destinations.')
     let url = result.url
     let hidden = result.hide_browser_controls === true
+    let tunnel = ''
     if (url && !safeAddress(url)) throw new Error('The plugin returned an unsafe address.')
     if (result.forward_id) {
       if (!/^[a-f0-9]{32}$/.test(result.forward_id)) throw new Error('The plugin returned an invalid forward.')
       if (!tab || tab.closed) navigateReservedTab(tab, '')
       const opened = (await openProxyForward(client, result.forward_id)).data
       url = opened.url
+      tunnel = opened.tunnel_url ?? ''
       hidden ||= opened.hide_browser_controls === true
     }
     if (!active()) throw new Error('The plugin is no longer active.')
-    if (url) navigateReservedTab(tab, url, hidden)
+    if (url) navigateReservedTab(tab, url, hidden, tunnel)
     else closeUnusedTab(tab)
     return result
   } catch (e) {
