@@ -149,6 +149,8 @@ omo relay connect https://relay.example --client-id office
 omo relay connect https://relay.example --new-id
 # Read an optional admission password privately from standard input:
 omo relay connect https://relay.example --password-stdin
+# Without --password-stdin, connect in a terminal asks for the password
+# (no echo) when the relay answers 401.
 omo relay status
 omo relay disconnect
 
@@ -177,7 +179,8 @@ is allowed for explicit loopback development. Origins have no trailing slash,
 path, credentials, query or fragment. DNS names must already be ASCII, including
 IDNA A-labels. Name collisions keep the saved id: status reports collision and
 retries after 1, 2, 4, 8, 16 and then 30 seconds, capped. Admission denial is
-shown separately. The host Pings every 20 seconds and closes/redials when its
+shown separately: `omo relay status` reports `admission_denied` and says that the
+relay requires a password and the one omo has is missing or wrong. The host Pings every 20 seconds and closes/redials when its
 Pong is missing within 10 seconds, independently of application traffic.
 Dial/upgrade and registration each have a 30-second deadline, so a silent peer
 also triggers reconnection. At most 128 UI endpoints and 128 polls are admitted

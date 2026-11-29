@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/scolastico-dev/one-man-office/internal/api"
 	"github.com/scolastico-dev/one-man-office/internal/apiclient"
+	"github.com/spf13/cobra"
 )
 
 func TestRelayHumanCommands(t *testing.T) {
@@ -135,5 +137,73 @@ func TestRelayAcceptLeadingHyphenValues(t *testing.T) {
 		if _, err := execute(t.Context(), append([]string{"relay", "pair", "accept"}, args...)...); err == nil || err.Error() != "provide either PIN or --public-key" {
 			t.Fatalf("credential selection validation: %v", err)
 		}
+	}
+}
+
+func TestRelayConnectAsksForPasswordOn401(t *testing.T) {
+	isolate(t)
+	oldClient, oldTerm, oldRead, oldEvery := newRelayClient, inputIsTerminal, readRelayPassword, relayWatchEvery
+	t.Cleanup(func() {
+		newRelayClient, inputIsTerminal, readRelayPassword, relayWatchEvery = oldClient, oldTerm, oldRead, oldEvery
+	})
+	relayWatchEvery = 0
+	inputIsTerminal = func(io.Reader) bool { return true }
+	asked := 0
+	readRelayPassword = func(*cobra.Command) (string, error) { asked++; return "typed-secret", nil }
+	var sent []*string
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/relay/connect":
+			var req api.RelayConnectRequest
+			json.NewDecoder(r.Body).Decode(&req)
+			sent = append(sent, req.Password)
+			json.NewEncoder(w).Encode(api.RelayStatus{State: "retrying", Enabled: true})
+		case "/api/relay/status":
+			state := "admission_denied"
+			if len(sent) > 1 {
+				state = "connected"
+			}
+			json.NewEncoder(w).Encode(api.RelayStatus{State: state, Enabled: true})
+		}
+	})
+	newRelayClient = func() (*apiclient.Client, error) {
+		return apiclient.NewWithTransport(apiclient.HandlerTransport(handler), ""), nil
+	}
+	cmd := Root("test")
+	cmd.SetArgs([]string{"relay", "connect", "https://relay.example"})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	if e := cmd.ExecuteContext(context.Background()); e != nil {
+		t.Fatal(e)
+	}
+	if asked != 1 || len(sent) != 2 || sent[0] != nil || sent[1] == nil || *sent[1] != "typed-secret" {
+		t.Fatal(asked, sent)
+	}
+	if !strings.HasPrefix(out.String(), "The relay requires a password.") || !strings.Contains(out.String(), "connected") || strings.Contains(out.String(), "typed-secret") {
+		t.Fatal(out.String())
+	}
+}
+
+func TestRelayStatusExplainsAdmissionDenied(t *testing.T) {
+	isolate(t)
+	old := newRelayClient
+	t.Cleanup(func() { newRelayClient = old })
+	newRelayClient = func() (*apiclient.Client, error) {
+		return apiclient.NewWithTransport(apiclient.HandlerTransport(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(api.RelayStatus{State: "admission_denied", Origin: "https://relay.example"})
+		})), ""), nil
+	}
+	cmd := Root("test")
+	cmd.SetArgs([]string{"relay", "status"})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	if e := cmd.ExecuteContext(context.Background()); e != nil {
+		t.Fatal(e)
+	}
+	if !strings.Contains(out.String(), "relay requires a password, and the one omo has is missing or wrong") {
+		t.Fatal(out.String())
 	}
 }
