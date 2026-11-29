@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(not(target_os = "android"))]
 use std::time::Duration;
 use std::{path::PathBuf, sync::Mutex};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 #[cfg(not(target_os = "android"))]
 use tauri_plugin_notification::NotificationExt;
 
