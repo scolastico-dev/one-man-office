@@ -1135,6 +1135,7 @@ func (s *Server) dispatchPluginEvents(ctx context.Context, att map[int]string) {
 			for _, e := range evs {
 				s.stopTasksForEvent(toAPIEvent(e))
 				for _, pe := range pluginEvents(toAPIEvent(e), att, ticket, s.Address()) {
+					s.addMergeTargets(ctx, &pe)
 					s.plugins.m.Dispatch(pe)
 				}
 				after = e.ID

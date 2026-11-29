@@ -97,6 +97,7 @@ func TicketPayload(t api.TicketSummary, address string) map[string]any {
 		"type":       string(t.Type),
 		"title":      cutText(t.Title, MaxTextBytes),
 		"column":     string(t.Column),
+		"resolution": string(t.Resolution),
 		"story":      story,
 		"projects":   projects,
 		"supervisor": string(t.Supervisor),
