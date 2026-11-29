@@ -318,6 +318,7 @@ impl LocalManager {
             remember: false,
             stop_with_window: false,
             auto_connect: true,
+            device_name: String::new(),
         };
         let secret = if !token.is_empty() {
             config.auth = Auth::Token;

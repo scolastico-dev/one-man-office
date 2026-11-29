@@ -13,6 +13,7 @@ fn config() -> Config {
         remember: false,
         stop_with_window: false,
         auto_connect: true,
+        device_name: String::new(),
     }
 }
 fn notice(id: &str) -> Notice {

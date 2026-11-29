@@ -2,21 +2,54 @@ const invoke = window.__TAURI__.core.invoke;
 const form = document.querySelector('#connection');
 const field = (name) => form.elements.namedItem(name);
 const element = (id) => document.getElementById(id);
+const STEPS = {
+  local: ['choose', 'options'],
+  direct: ['choose', 'server', 'secret', 'options'],
+  relay: ['choose', 'server', 'secret', 'device', 'options', 'host-begin', 'accept'],
+};
+const TITLES = { choose: 'Option', server: 'Server', secret: 'Sign in', device: 'Device', options: 'Options', 'host-begin': 'Host', accept: 'Accept' };
+const ALL_STEPS = ['choose', 'server', 'secret', 'device', 'host-begin', 'accept', 'options'];
+const RELAY_STATUS = {pairing:'Proving the host and this device…',awaiting_accept:'Accept on the host. The board opens automatically.',connecting:'Reconnecting with saved trust…',ready:'Relay connected.',reconnecting:'Connection lost. Reconnecting with saved trust…',unavailable:'Host or relay unavailable. Retrying saved trust only.',failed:'Pairing failed or expired. Reconnect saved trust, or explicitly start a new pairing.',cancelled:'Cancelled. Reconnect saved trust, or explicitly start a new pairing.'};
+const PAIRING_PHASES = ['pairing', 'awaiting_accept', 'connecting', 'reconnecting', 'unavailable'];
 let current;
 let busy = false;
-function modes() {
-  const local = field('mode').value === 'local';
-  const relay = field('mode').value === 'relay';
-  element('direct').hidden = local || relay;
-  element('direct').disabled = local || relay;
-  element('relay').hidden = !relay;
-  element('relay').disabled = !relay;
-  element('local-hint').hidden = !local;
+let position = 0;
+const mode = () => field('mode').value || '';
+const steps = () => STEPS[mode()] || STEPS.direct.slice(0, 1);
+const step = () => steps()[Math.min(position, steps().length - 1)];
+function sameRelay(config) {
+  return config?.mode === 'relay' && config.origin === field('relay_origin').value.trim().replace(/\/+$/, '') && config.host_id === field('host_id').value.trim();
+}
+function show() {
+  const list = steps();
+  position = Math.min(position, list.length - 1);
+  const now = list[position];
+  for (const name of ALL_STEPS) element('step-' + name).hidden = name !== now;
+  element('progress').replaceChildren();
+  list.forEach((name, index) => {
+    const item = document.createElement('li');
+    item.textContent = TITLES[name];
+    item.className = index < position ? 'done' : index === position ? 'current' : '';
+    element('progress').append(item);
+  });
   const auth = field('auth').value;
+  element('server-direct').hidden = mode() !== 'direct';
+  element('server-relay').hidden = mode() !== 'relay';
+  element('secret-direct').hidden = mode() !== 'direct';
+  element('secret-relay').hidden = mode() !== 'relay';
+  element('token-help').hidden = auth !== 'token';
   element('username-label').hidden = auth !== 'basic';
   element('secret-label').hidden = auth === 'none';
   element('remember-label').hidden = auth === 'none';
   element('secret-title').textContent = auth === 'basic' ? 'Password' : 'Login token';
+  const last = position === list.length - 1;
+  const connecting = ['local', 'direct'].includes(mode()) && now === 'options';
+  element('back').hidden = position === 0 || now === 'accept';
+  element('next').hidden = now === 'accept' && !['failed', 'cancelled'].includes(current?.relay?.phase);
+  element('next').textContent = connecting ? 'Connect' : now === 'host-begin' ? 'Start pairing' : now === 'accept' ? 'Start a new pairing' : 'Next';
+  element('reconnect').hidden = !(now === 'host-begin' && sameRelay(current?.config));
+  element('reconnect-hint').hidden = element('reconnect').hidden;
+  if (last && now === 'accept') element('back').hidden = !['failed', 'cancelled'].includes(current?.relay?.phase);
 }
 function render(state, load = false) {
   if (!state.connected || current?.forward_generation !== state.forward_generation) {
@@ -25,43 +58,50 @@ function render(state, load = false) {
     for (const id of ['preview-forward','expose-forward']) element(id).disabled = true;
     if (state.connected) element('forward-exposure-status').textContent = 'Refresh apps and status to see active previews and exposures.';
   }
+  const first = current === undefined;
   current = state;
   if (load && state.config) {
-    for (const name of ['mode','origin','auth','username','notification_mode']) field(name).value = state.config[name];
+    field('mode').value = state.config.mode;
+    for (const name of ['origin','auth','username','notification_mode']) field(name).value = state.config[name];
     field('relay_origin').value = state.config.mode === 'relay' ? state.config.origin : '';
     field('host_id').value = state.config.host_id || '';
     field('relay_allow_loopback_http').checked = !!state.config.relay_allow_loopback_http;
     for (const name of ['remember','notifications','stop_with_window']) field(name).checked = state.config[name];
     field('auto_connect').checked = state.config.auto_connect ?? true;
   }
-  const localOption = field('mode').querySelector('option[value=local]');
-  if (!state.android && localOption) { localOption.hidden = false; localOption.disabled = false; }
+  if (load && !field('device_name').value) field('device_name').value = state.config?.device_name || state.device_name || '';
   if (state.android) {
-    field('mode').querySelector('option[value=local]')?.remove();
-    element('mode-label').hidden = false;
-    if (field('mode').value === 'local') field('mode').value = 'direct';
+    element('option-local').hidden = true;
+    if (mode() === 'local') field('mode').value = 'direct';
     element('stop-with-window-label').hidden = true;
     element('close-hint').hidden = true;
     field('stop_with_window').checked = false;
+    // Android's default is the foreground mode, until the user saved another choice.
+    if (load && !state.config) field('notification_mode').value = 'foreground';
+  } else {
+    element('option-local').hidden = false;
   }
   const relay = state.relay;
   const info = relay?.phase === 'awaiting_accept' ? relay.pairing : null;
-  element('pairing').hidden = !info;
+  element('pair-info').hidden = !info;
   element('pair-pin').textContent = info?.pin || '';
   element('pair-command').textContent = info ? `omo relay pair accept ${info.pin}` : '';
   element('pair-public-key').textContent = info?.public_key || '';
   element('pair-key-command').textContent = info ? `omo relay pair accept --public-key ${info.public_key} -- ${info.aid}` : '';
-  element('relay-status').textContent = {pairing:'Proving the host and this device…',awaiting_accept:'Accept on the host. The board opens automatically.',connecting:'Reconnecting with saved trust…',ready:'Relay connected.',reconnecting:'Connection lost. Reconnecting with saved trust…',unavailable:'Host or relay unavailable. Retrying saved trust only.',failed:'Pairing failed or expired. Reconnect saved trust, or explicitly start a new pairing.',cancelled:'Cancelled. Reconnect saved trust, or explicitly start a new pairing.'}[relay?.phase] || '';
-  element('disconnect').hidden = !state.connected && !['pairing','awaiting_accept','connecting','reconnecting','unavailable'].includes(relay?.phase);
+  element('relay-status').textContent = RELAY_STATUS[relay?.phase] || '';
+  // A pairing in progress, from this window or an earlier one, belongs on its own step.
+  if (mode() === 'relay' && PAIRING_PHASES.includes(relay?.phase)) position = steps().indexOf('accept');
+  else if (first && state.connected && mode()) position = steps().length - 1;
+  element('disconnect').hidden = !state.connected && !PAIRING_PHASES.includes(relay?.phase);
   element('notification-mode-label').hidden = !state.android;
   element('saved-hint').hidden = !(state.connected || state.config?.remember);
   element('recovery').hidden = !state.recovery;
-  element('status').textContent = state.connected ? (state.error ? 'Connected. Notification status needs attention.' : state.polling ? 'Connected. System notifications are active.' : 'Connected. Native notification polling is off or unavailable on this server.') : 'Choose your board to connect.';
+  element('status').textContent = state.connected ? (state.error ? 'Connected. Notification status needs attention.' : state.polling ? 'Connected. System notifications are active.' : 'Connected. Native notification polling is off or unavailable on this server.') : 'Choose how to reach your omo.';
   element('problem').textContent = state.error;
   element('problem').hidden = !state.error;
   showLinkHosts(state.link_hosts ?? []);
   element('forwards').hidden = state.android || !state.connected || !state.forward_tunnel;
-  modes();
+  show();
 }
 async function action(fn) {
   if (busy) return;
@@ -76,37 +116,57 @@ async function action(fn) {
     for (const button of form.querySelectorAll('button')) button.disabled = false;
   }
 }
-form.addEventListener('change', modes);
-form.addEventListener('submit', (event) => {
-  event.preventDefault();
-  void action(async () => {
-    if (field('mode').value === 'relay') {
-      await relayAction(false);
-      return;
-    }
-    if (field('mode').value === 'local') {
-      const settings = Object.fromEntries(['notifications','remember','stop_with_window','auto_connect'].map(name => [name, field(name).checked]));
-      render(await invoke('local_connect', { settings }), true);
-      return;
-    }
-    const settings = Object.fromEntries(['mode','origin','auth','username','secret','notification_mode'].map(name => [name, field(name).value]));
-    for (const name of ['notifications','remember','reset_identity','stop_with_window','auto_connect']) settings[name] = field(name).checked;
-    const state = await invoke('connect', { settings });
-    field('secret').value = '';
-    field('reset_identity').checked = false;
-    render(state, true);
-  });
-});
+function missing() {
+  const now = step();
+  if (now === 'choose' && !mode()) return 'Pick one of the options.';
+  if (now === 'server' && mode() === 'direct' && !field('origin').value.trim()) return 'Enter the board address.';
+  if (now === 'server' && mode() === 'relay' && (!field('relay_origin').value.trim() || !field('host_id').value.trim())) return 'Enter the relay address and the host client id.';
+  if (now === 'secret' && mode() === 'direct' && field('auth').value === 'basic' && !field('username').value.trim()) return 'Enter the username.';
+  if (now === 'device' && !field('device_name').value.trim()) return 'Give this device a name.';
+  return '';
+}
+function problem(text) {
+  element('problem').textContent = text;
+  element('problem').hidden = !text;
+}
+async function finish() {
+  if (mode() === 'local') {
+    const settings = Object.fromEntries(['notifications','remember','stop_with_window','auto_connect'].map(name => [name, field(name).checked]));
+    render(await invoke('local_connect', { settings }), true);
+    return;
+  }
+  const settings = Object.fromEntries(['mode','origin','auth','username','secret','notification_mode'].map(name => [name, field(name).value]));
+  for (const name of ['notifications','remember','reset_identity','stop_with_window','auto_connect']) settings[name] = field(name).checked;
+  const state = await invoke('connect', { settings });
+  field('secret').value = '';
+  field('reset_identity').checked = false;
+  render(state, true);
+}
+form.addEventListener('change', () => { if (current) show(); });
+form.addEventListener('submit', (event) => { event.preventDefault(); void advance(); });
+element('next').addEventListener('click', () => void advance());
+element('back').addEventListener('click', () => { position = Math.max(0, position - 1); problem(''); show(); });
+async function advance() {
+  const now = step();
+  const wrong = missing();
+  if (wrong) { problem(wrong); return; }
+  problem('');
+  if (now === 'accept') { position = steps().indexOf('host-begin'); show(); return; }
+  if (now === 'host-begin') { await action(() => relayAction(true)); return; }
+  if (now === 'options' && mode() !== 'relay') { await action(finish); return; }
+  position += 1;
+  show();
+}
+element('reconnect').addEventListener('click', () => void action(() => relayAction(false)));
 element('disconnect').addEventListener('click', () => void action(async () => render(await invoke('disconnect'))));
 for (const [id,replay] of [['replay',true],['baseline',false]]) element(id).addEventListener('click', () => void action(async () => render(await invoke('recover',{replay}))));
 window.addEventListener('focus', () => { if (!busy) void invoke('get_setup').then(state => render(state)).catch(() => {}); });
 void action(async () => render(await invoke('get_setup'), true));
 
 async function relayAction(newPair) {
-  const settings = {origin:field('relay_origin').value,host_id:field('host_id').value,admission:field('admission').value || null,new_pair:newPair,relay_allow_loopback_http:field('relay_allow_loopback_http').checked,notifications:field('notifications').checked,notification_mode:field('notification_mode').value,stop_with_window:field('stop_with_window').checked,auto_connect:field('auto_connect').checked};
+  const settings = {origin:field('relay_origin').value,host_id:field('host_id').value,admission:field('admission').value || null,new_pair:newPair,relay_allow_loopback_http:field('relay_allow_loopback_http').checked,notifications:field('notifications').checked,notification_mode:field('notification_mode').value,stop_with_window:field('stop_with_window').checked,auto_connect:field('auto_connect').checked,device_name:field('device_name').value.trim()};
   try { render(await invoke('relay_connect',{settings}),true); } finally { field('admission').value=''; }
 }
-element('new-pair').addEventListener('click',()=>void action(()=>relayAction(true)));
 window.__TAURI__.event?.listen('relay-state', event=>render(event.payload));
 let forwardBusy = false;
 function showExposures(exposures) {

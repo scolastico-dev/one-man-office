@@ -3,47 +3,98 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>omo ui · Connection</title><link rel="stylesheet" href="style.css"><script src="app.js" type="module"></script></head>
 <body>
 <main>
-  <header><span class="mark" aria-hidden="true">omo</span><h1>Your office, connected.</h1><p>Open your omo board in its own window.</p></header>
-  <form id="connection">
-    <label id="mode-label">Connect to<select name="mode"><option value="direct">An external omo host directly</option><option value="relay">An external omo host through relay</option><option value="local" hidden disabled>Local omo</option></select></label>
-    <p id="local-hint" hidden>Connect to the local omo server, or install and start it if needed. An existing server stays independent.</p>
-    <fieldset id="direct">
-      <label>Board address<input name="origin" type="url" required placeholder="http://localhost:8090" autocomplete="url" spellcheck="false"></label>
-      <p class="hint">Use the origin only. Paste the login token separately.</p>
-      <label>Authentication<select name="auth"><option value="token">Login token</option><option value="basic">Username and password</option><option value="none">No authentication</option></select></label>
-      <label id="username-label" hidden>Username<input name="username" autocomplete="username" spellcheck="false"></label>
-      <label id="secret-label"><span id="secret-title">Login token</span><input name="secret" type="password" autocomplete="current-password" spellcheck="false"></label>
-      <p id="saved-hint" class="hint" hidden>Leave the secret empty to reuse your current or saved credentials.</p>
-      <label class="check" id="remember-label"><input type="checkbox" name="remember">Remember credentials in the system credential store</label>
-      <details><summary>Connection identity</summary><p class="hint">If the database at this address was replaced, start a new notification history for it.</p><label class="check"><input name="reset_identity" type="checkbox">Treat as a new server</label></details>
-    </fieldset>
-    <fieldset id="relay" hidden disabled>
-      <label>Relay origin<input name="relay_origin" type="url" required placeholder="https://relay.example" spellcheck="false"></label>
-      <label>Host client id<input name="host_id" required maxlength="64" pattern="[A-Za-z0-9_-]+" spellcheck="false"></label>
-      <label>Relay admission password (optional)<input name="admission" type="password" autocomplete="off"></label>
-      <p class="hint">Admission only lets you use the relay. Your native device key authenticates to omo and stays in the system credential store.</p>
-      <p>For a fresh ceremony, run <code>omo relay pair begin</code> locally on the host, then choose Start new pairing. After mutual proof, accept the command shown here. Acceptance opens the board automatically.</p>
-      <p class="hint">Connect uses saved trust only. After cancellation or expiry, start a new ceremony explicitly. If a previous attempt may have been accepted, unregister that device on the host before replacing it.</p>
-      <label class="check"><input name="relay_allow_loopback_http" type="checkbox">Allow HTTP for a local loopback relay</label>
-      <button type="button" id="new-pair">Start new pairing</button>
-      <p id="relay-status" role="status"></p>
-    </fieldset>
-    <section id="pairing" hidden aria-live="polite">
-      <h2>Accept on your omo host</h2>
-      <p>Compare this six-digit PIN on the host:</p><strong id="pair-pin"></strong>
-      <pre id="pair-command"></pre>
-      <details><summary>Advanced</summary><p>Accept using the entire raw public key instead of the PIN:</p><pre id="pair-public-key"></pre><pre id="pair-key-command"></pre></details>
+  <header><span class="mark" aria-hidden="true">omo</span><h1>Your office, connected.</h1><p>Set up step by step, then your omo board opens in its own window.</p></header>
+  <form id="connection" novalidate>
+    <ol id="progress" aria-label="Setup steps"></ol>
+
+    <section class="step" id="step-choose" hidden data-step="choose" aria-labelledby="t-choose">
+      <h2 id="t-choose">How do you want to reach omo?</h2>
+      <p class="hint">Pick the way that fits where your omo runs. You can change it later.</p>
+      <label class="option" id="option-local"><input type="radio" name="mode" value="local"><span><strong>Local omo</strong><span class="hint">omo runs on this computer. The app installs and starts it if needed. Use this when you work on one machine.</span></span></label>
+      <label class="option"><input type="radio" name="mode" value="direct"><span><strong>Direct to an omo host</strong><span class="hint">omo runs on another machine you can reach by address (same network, VPN or your own domain). Use this when you can open its board in a browser.</span></span></label>
+      <label class="option"><input type="radio" name="mode" value="relay"><span><strong>Through a relay</strong><span class="hint">omo runs on a machine you cannot reach directly, for example behind a home router. Both sides connect out to a relay. Use this when no address works from here.</span></span></label>
     </section>
-    <label class="check" id="notifications-label"><input type="checkbox" name="notifications" checked>System notifications</label>
-    <label id="notification-mode-label" hidden>Android notification mode<select name="notification_mode"><option value="background">Background — checks every 15 minutes or later</option><option value="foreground">Foreground — frequent checks with a persistent notification</option></select><span class="hint">Android can delay background checks. Foreground polling uses more battery and may be stopped by Android. Remember credentials for checks after a restart.</span></label>
-    <label class="check" id="auto-connect-label"><input type="checkbox" name="auto_connect" checked>Connect automatically when omo ui starts</label>
-    <p class="hint">Like staying signed in: with this on, omo ui opens your board by itself on start, using the saved connection details.</p>
-    <label class="check" id="stop-with-window-label"><input type="checkbox" name="stop_with_window">Do not close to the tray: closing the window ends omo ui</label>
-    <p class="hint" id="close-hint">By default, closing the window hides omo ui to the tray, where it keeps receiving notifications and its menu stays available. With this on, closing the window ends omo ui and stops a server this app started; servers started elsewhere stay running.</p>
+
+    <section class="step" id="step-server" hidden data-step="server" aria-labelledby="t-server">
+      <h2 id="t-server">Server</h2>
+      <div id="server-direct">
+        <label>Board address<input name="origin" type="url" placeholder="http://localhost:8090" autocomplete="url" spellcheck="false"></label>
+        <p class="hint">The address you open the board with. Use the origin only, without the login token.</p>
+      </div>
+      <div id="server-relay">
+        <label>Relay address<input name="relay_origin" type="url" placeholder="https://relay.example" spellcheck="false"></label>
+        <label>Host client id<input name="host_id" maxlength="64" pattern="[A-Za-z0-9_-]+" spellcheck="false"></label>
+        <p class="hint">The client id of your omo host on that relay. On the host, <code>omo relay status</code> shows it.</p>
+        <label class="check"><input name="relay_allow_loopback_http" type="checkbox">Allow HTTP for a local loopback relay</label>
+      </div>
+    </section>
+
+    <section class="step" id="step-secret" hidden data-step="secret" aria-labelledby="t-secret">
+      <h2 id="t-secret">Sign in</h2>
+      <div id="secret-direct">
+        <label>Authentication<select name="auth"><option value="token">Login token</option><option value="basic">Username and password</option><option value="none">No authentication</option></select></label>
+        <div id="token-help" class="host-action">
+          <p><strong>On the omo host</strong>, show the login token with:</p>
+          <pre id="token-command">cat "${OMO_HOME:-$HOME/.local/omo}/token"</pre>
+          <p class="hint">On Windows: <code>type "%APPDATA%\omo\token"</code>. omo also prints it with the board address when it starts.</p>
+        </div>
+        <label id="username-label" hidden>Username<input name="username" autocomplete="username" spellcheck="false"></label>
+        <label id="secret-label"><span id="secret-title">Login token</span><input name="secret" type="password" autocomplete="current-password" spellcheck="false"></label>
+        <p id="saved-hint" class="hint" hidden>Leave the secret empty to reuse your current or saved credentials.</p>
+        <label class="check" id="remember-label"><input type="checkbox" name="remember">Remember credentials in the system credential store</label>
+        <details><summary>Connection identity</summary><p class="hint">If the database at this address was replaced, start a new notification history for it.</p><label class="check"><input name="reset_identity" type="checkbox">Treat as a new server</label></details>
+      </div>
+      <div id="secret-relay">
+        <label>Relay password (optional)<input name="admission" type="password" autocomplete="off"></label>
+        <p class="hint">Only needed when the relay asks for one; it only lets you use the relay. Leave it empty to keep a saved one. Your device key stays in the system credential store.</p>
+      </div>
+    </section>
+
+    <section class="step" id="step-device" hidden data-step="device" aria-labelledby="t-device">
+      <h2 id="t-device">Name this device</h2>
+      <label>Device name<input name="device_name" maxlength="128" autocomplete="off" spellcheck="false"></label>
+      <p class="hint">The host lists this device under this name when you accept it.</p>
+    </section>
+
+    <section class="step" id="step-host-begin" hidden data-step="host-begin" aria-labelledby="t-begin">
+      <h2 id="t-begin">Allow pairing on the host</h2>
+      <div class="host-action">
+        <p><strong>On the omo host</strong>, open a pairing for one attempt (five minutes):</p>
+        <pre id="begin-command">omo relay pair begin</pre>
+      </div>
+      <p>Then start the pairing from here. The host shows this device with the name you chose.</p>
+      <p><button type="button" id="reconnect" hidden>Reconnect with saved trust</button></p>
+      <p class="hint" id="reconnect-hint" hidden>This device is already paired with this relay and host. Reconnect uses the saved trust; start a new pairing only to replace it.</p>
+    </section>
+
+    <section class="step" id="step-accept" hidden data-step="accept" aria-labelledby="t-accept" id="pairing" aria-live="polite">
+      <h2 id="t-accept">Accept on your omo host</h2>
+      <p id="relay-status" role="status"></p>
+      <div id="pair-info" hidden>
+        <p>Compare this six-digit PIN on the host:</p><strong id="pair-pin"></strong>
+        <div class="host-action">
+          <p><strong>On the omo host</strong>, accept this device:</p>
+          <pre id="pair-command"></pre>
+        </div>
+        <p class="hint">The board opens here by itself once the host accepted.</p>
+        <details><summary>Advanced</summary><p>Accept using the entire raw public key instead of the PIN:</p><pre id="pair-public-key"></pre><pre id="pair-key-command"></pre></details>
+      </div>
+    </section>
+
+    <section class="step" id="step-options" hidden data-step="options" aria-labelledby="t-options">
+      <h2 id="t-options">Options</h2>
+      <label class="check" id="notifications-label"><input type="checkbox" name="notifications" checked>System notifications</label>
+      <label id="notification-mode-label" hidden>Android notification mode<select name="notification_mode"><option value="background">Background — checks every 15 minutes or later</option><option value="foreground">Foreground — frequent checks with a persistent notification</option></select><span class="hint">Android can delay background checks. Foreground polling uses more battery and may be stopped by Android. Remember credentials for checks after a restart.</span></label>
+      <label class="check" id="auto-connect-label"><input type="checkbox" name="auto_connect" checked>Connect automatically when omo ui starts</label>
+      <p class="hint">Like staying signed in: with this on, omo ui opens your board by itself on start, using the saved connection details.</p>
+      <label class="check" id="stop-with-window-label"><input type="checkbox" name="stop_with_window">Do not close to the tray: closing the window ends omo ui</label>
+      <p class="hint" id="close-hint">By default, closing the window hides omo ui to the tray, where it keeps receiving notifications and its menu stays available. With this on, closing the window ends omo ui and stops a server this app started; servers started elsewhere stay running.</p>
+    </section>
+
     <p id="problem" role="alert" hidden></p>
     <p id="status" role="status">Loading connection settings…</p>
     <div id="recovery" hidden><p>The saved cursor is outside the server’s retained history.</p><button type="button" id="replay">Replay retained notifications</button><button type="button" id="baseline">Notify from now</button></div>
-    <footer><button type="submit" id="connect">Connect</button><button type="button" id="disconnect" hidden>Disconnect</button></footer>
+    <footer><button type="button" id="back" hidden>Back</button><button type="button" id="next">Next</button><button type="button" id="disconnect" hidden>Disconnect</button></footer>
   </form>
   <section id="forwards" hidden aria-label="Desktop apps">
     <h2>Apps</h2>

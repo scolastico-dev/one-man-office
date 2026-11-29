@@ -16,6 +16,8 @@ type PendingPair struct {
 	Expires time.Time            `json:"expires"`
 	AID     string               `json:"aid"`
 	UIID    string               `json:"ui_id"`
+	// Name is the device's own, unproved name from its first message ("" if none).
+	Name string `json:"name"`
 }
 
 func (m *Manager) PairBegin() error {
@@ -100,7 +102,7 @@ func (m *Manager) PairPending() (PendingPair, error) {
 	if len(v.Pair.Transcript.PKU) > 0 {
 		ui, _ = relayproto.Fingerprint("ui", v.Pair.Transcript.PKU)
 	}
-	return PendingPair{Phase: v.Pair.Phase, Expires: v.Pair.Expires, AID: base64.RawURLEncoding.EncodeToString(v.Pair.Transcript.AID), UIID: ui}, nil
+	return PendingPair{Phase: v.Pair.Phase, Expires: v.Pair.Expires, AID: base64.RawURLEncoding.EncodeToString(v.Pair.Transcript.AID), UIID: ui, Name: v.Pair.DeviceName}, nil
 }
 func (m *Manager) PairAccept(aid []byte, pin string, pk []byte, name string) (Device, error) {
 	// Read before any lock: a mention that arrives meanwhile is still delivered.
@@ -132,6 +134,10 @@ func (m *Manager) PairAccept(aid []byte, pin string, pk []byte, name string) (De
 	if p == nil || p.ctx.Err() != nil {
 		_ = m.pair.Abort()
 		return Device{}, ErrPair
+	}
+	if name == "" {
+		// No name given at accept: the one the device reported, which the host's user has seen.
+		name = v.Pair.DeviceName
 	}
 	if len(name) > 128 || !utf8.ValidString(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		_ = m.pair.Abort()

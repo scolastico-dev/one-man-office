@@ -22,6 +22,17 @@ cursors are stored separately in Tauri's app configuration directory for
 the token is supplied to the board's existing `omo.token` mechanism at document
 start. Basic authentication uses the native WebView's authentication challenge.
 
+The setup is a wizard that goes step by step, on every platform. The first step
+lists the options with a short description and when to use which; the next steps
+ask only for what that option needs: the server (a board address, or a relay
+address and the host's client id), the sign-in (a login token, a username and
+password, or the optional relay password), the device's name (relay only), and
+the options. Where something has to happen on the omo host, the wizard stops and
+shows the command: the command that shows the login token for direct access,
+`omo relay pair begin` before a pairing, and `omo relay pair accept <PIN>` once
+the device proved itself. A device already paired with the chosen relay and host
+can reconnect with its saved trust from the pairing step.
+
 Use **Connection…** in the tray icon's menu or the board's Connection button to
 change hosts or credentials, reconnect, disconnect or change notifications.
 Closing Connection leaves the board open; the tray menu or button recreates it when needed.
@@ -86,18 +97,27 @@ Exit or Disconnect to finish. A failed control request while that lock is held
 keeps ownership and reports the error for retry.
 
 Android offers direct and relay connections. Native validation and the local
-runtime refuse local start/install there.
+runtime refuse local start/install there. Its notification mode is foreground by
+default. The native bar above the board has the only Connection button (the board
+page adds none), and the bar and the strip below the board take the background
+color of the page they frame, with a caption color that stays readable.
 
 ## Connect through a relay
 
-Desktop offers **Local omo**, **An external omo host directly**, and **An external
-omo host through relay**. Android offers the two external choices. Select the
+Desktop offers **Local omo**, **Direct to an omo host** and **Through a relay**.
+Android offers the two external choices. Select the
 relay choice and enter its HTTPS origin (no slash/path, query, fragment or
 credentials), the omo host's client id, and an optional separate relay admission
 password. An explicit checkbox permits HTTP only for a loopback relay.
 
+The wizard asks for the device's name, prefilled with the device's own (on
+Android the name set in the system settings, on a computer its host name), and
+reports it to the host with the first pairing message. The name is a label the
+device claims, not part of the pairing proof: `omo relay pair pending` shows it
+and `omo relay pair accept` uses it when `--name` is not given.
+
 For a new device, run `omo relay pair begin` on the host's local command line,
-then click **Start new pairing** in the app. The app creates a post-quantum device
+then click **Start pairing** in the app. The app creates a post-quantum device
 identity in the native credential store and proves possession with the host.
 Only after mutual proof does Connection show the six-digit PIN (including leading
 zeroes) and the exact command:

@@ -87,3 +87,31 @@ func TestInnerAndPlainCodecs(t *testing.T) {
 		}
 	}
 }
+
+func TestPairCommitCarriesAnOptionalDeviceName(t *testing.T) {
+	commit := Inner{V: 1, Type: "pair.commit", AID: make(Bytes, 16), C: make(Bytes, 48), Name: "Joschuas Pixel 9 Pro"}
+	b, e := EncodeInner(commit)
+	if e != nil {
+		t.Fatal(e)
+	}
+	got, e := DecodeInner(b)
+	if e != nil || got.Name != commit.Name {
+		t.Fatalf("name did not survive: %q, %v", got.Name, e)
+	}
+	commit.Name = ""
+	if b, e = EncodeInner(commit); e != nil || strings.Contains(string(b), `"name"`) {
+		t.Fatalf("an empty name must be left out: %s, %v", b, e)
+	}
+	if _, e = DecodeInner(b); e != nil {
+		t.Fatalf("a commit without a name stays valid: %v", e)
+	}
+	for _, bad := range []string{"null", `"a\u0007b"`, `"` + strings.Repeat("x", MaxDeviceName+1) + `"`} {
+		raw := `{"v":1,"type":"pair.commit","aid":"AAAAAAAAAAAAAAAAAAAAAA","C":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","name":` + bad + `}`
+		if _, e = DecodeInner([]byte(raw)); e == nil {
+			t.Fatalf("name %.20s must be refused", bad)
+		}
+	}
+	if _, e = EncodeInner(Inner{V: 1, Type: "pair.reveal", AID: make(Bytes, 16), Name: "x"}); e == nil {
+		t.Fatal("name belongs to pair.commit only")
+	}
+}

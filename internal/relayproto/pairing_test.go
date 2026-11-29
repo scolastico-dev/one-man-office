@@ -215,3 +215,23 @@ func TestConcurrentCommitsHaveOneChallenge(t *testing.T) {
 		t.Fatal("slot rearmed")
 	}
 }
+
+func TestPairHostKeepsTheNameFromTheFirstMessage(t *testing.T) {
+	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	store := new(memoryPairStore)
+	host, e := NewPairHost(testRoute(), identityFor(t, 1), store, func() time.Time { return clock }, fixedRandom(3))
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, commit, e := NewPairUI(testRoute(), identityFor(t, 2), fixedRandom(4))
+	if e != nil {
+		t.Fatal(e)
+	}
+	commit.Name = "Joschuas Pixel 9 Pro"
+	if e = host.Begin(); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = host.Commit("connection", commit); e != nil || store.slot.DeviceName != "Joschuas Pixel 9 Pro" {
+		t.Fatalf("name not kept: %q, %v", store.slot.DeviceName, e)
+	}
+}
