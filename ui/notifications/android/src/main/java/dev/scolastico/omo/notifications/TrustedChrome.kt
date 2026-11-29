@@ -27,6 +27,12 @@ class TrustedChrome(private val activity:Activity, private val setup:WebView) {
             "navigate" -> navigate(url)
         }
     }
+    private val sampler=object:Runnable {
+        override fun run() {
+            sample()
+            if(frame.isAttachedToWindow) frame.postDelayed(this,SAMPLE_MS)
+        }
+    }
     init {
         val parent=setup.parent as ViewGroup
         val index=parent.indexOfChild(setup)
@@ -55,12 +61,6 @@ class TrustedChrome(private val activity:Activity, private val setup:WebView) {
         ViewCompat.requestApplyInsets(frame)
         showSetup()
         frame.postDelayed(sampler,SAMPLE_MS)
-    }
-    private val sampler=object:Runnable {
-        override fun run() {
-            sample()
-            if(frame.isAttachedToWindow) frame.postDelayed(this,SAMPLE_MS)
-        }
     }
     /** Reads the visible document's own background so the bars around it follow its theme. */
     fun sample() {
