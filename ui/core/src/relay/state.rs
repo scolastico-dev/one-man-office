@@ -110,6 +110,32 @@ impl RelayClient {
     ) -> Result<Self> {
         Self::load(store, key, route, admission, true)
     }
+    /// The admission password saved under `key`, when that state belongs to the
+    /// same relay origin. A new pairing uses a new key; this lets it keep the
+    /// shared relay password instead of asking for it again.
+    pub fn saved_admission(
+        store: &dyn SecretStore,
+        key: &str,
+        route: &Route,
+    ) -> Result<Option<String>> {
+        let Some(bytes) = store
+            .load(key)
+            .map_err(|_| "Relay secret storage is unavailable.")?
+        else {
+            return Ok(None);
+        };
+        if bytes.len() > MAX_PRIVATE_STATE_BYTES {
+            return Err("Invalid private relay state.".into());
+        }
+        let s: PrivateState =
+            serde_json::from_slice(&bytes).map_err(|_| "Invalid private relay state.")?;
+        validate(&s)?;
+        Ok(if s.route.origin == route.origin {
+            s.admission
+        } else {
+            None
+        })
+    }
     fn load(
         store: Arc<dyn SecretStore>,
         key: &str,
