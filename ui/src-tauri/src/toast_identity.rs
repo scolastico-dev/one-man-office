@@ -10,9 +10,7 @@ pub fn registry_key(identifier: &str) -> String {
 /// the current user and giving the process the same identity makes the toasts appear.
 #[cfg(windows)]
 pub fn register(identifier: &str, display_name: &str) {
-    use windows_sys::Win32::System::Registry::{
-        HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW,
-    };
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
     use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain(std::iter::once(0)).collect()

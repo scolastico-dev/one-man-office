@@ -14,11 +14,11 @@ mod forwards;
 #[cfg(target_os = "macos")]
 mod macos_auth;
 mod platform;
-#[cfg(not(target_os = "android"))]
-mod toast_identity;
 #[cfg(windows)]
 mod preview_profile;
 mod relay;
+#[cfg(not(target_os = "android"))]
+mod toast_identity;
 mod windows;
 #[cfg(windows)]
 mod windows_chrome;
@@ -875,6 +875,8 @@ pub fn run() {
                     ..Default::default()
                 }),
             });
+            #[cfg(windows)]
+            toast_identity::register(&app.config().identifier, "omo ui");
             windows::create_setup(app.handle())?;
             relay::restore(app.handle());
             auto_connect(app.handle());
@@ -890,8 +892,6 @@ pub fn run() {
             }
             #[cfg(not(target_os = "android"))]
             {
-                #[cfg(windows)]
-                toast_identity::register(&app.config().identifier, "omo ui");
                 windows::menu(app.handle())?;
                 // Without a tray (no status notifier on some Linux desktops) the app still starts;
                 // closing a window then reports the problem instead of hiding it.
