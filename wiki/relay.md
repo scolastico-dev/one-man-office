@@ -156,7 +156,7 @@ omo relay disconnect
 
 omo relay pair begin
 omo relay pair pending
-omo relay pair accept --name phone -- <aid> <six-digit-PIN>
+omo relay pair accept --name phone <six-digit-PIN>
 omo relay pair accept --public-key <full-unpadded-base64url-key> --name tablet -- <aid>
 omo relay pair cancel
 omo relay devices

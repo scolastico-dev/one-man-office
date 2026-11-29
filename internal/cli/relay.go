@@ -163,19 +163,26 @@ func addRelayCommand(root *cobra.Command) {
 		return nil
 	}}
 	var publicKey, name string
-	accept := &cobra.Command{Use: "accept AID [PIN]", Short: "Accept this proved UI using its six-digit PIN or full public key", Args: cobra.RangeArgs(1, 2), RunE: func(cmd *cobra.Command, args []string) error {
-		pin := ""
-		if len(args) == 2 {
-			pin = args[1]
+	accept := &cobra.Command{Use: "accept PIN | accept --public-key KEY AID", Short: "Accept this proved UI using its six-digit PIN or full public key", Args: cobra.RangeArgs(1, 2), RunE: func(cmd *cobra.Command, args []string) error {
+		aid, pin := "", ""
+		if cmd.Flags().Changed("public-key") {
+			if len(args) != 1 {
+				return errors.New("provide either PIN or --public-key")
+			}
+			aid = args[0]
+		} else if len(args) == 2 {
+			aid, pin = args[0], args[1]
+		} else {
+			pin = args[0]
 		}
-		if (len(args) == 2) == cmd.Flags().Changed("public-key") {
+		if !cmd.Flags().Changed("public-key") && !sixDigits(pin) {
 			return errors.New("provide either PIN or --public-key")
 		}
 		c, e := newRelayClient()
 		if e != nil {
 			return e
 		}
-		a, e := c.RelayPairAccept(cmd.Context(), api.RelayAcceptRequest{AID: args[0], PIN: pin, PublicKey: publicKey, Name: name})
+		a, e := c.RelayPairAccept(cmd.Context(), api.RelayAcceptRequest{AID: aid, PIN: pin, PublicKey: publicKey, Name: name})
 		if e != nil {
 			return e
 		}
@@ -235,4 +242,16 @@ func printRelayStatus(cmd *cobra.Command, s api.RelayStatus) {
 	if s.RetrySeconds > 0 {
 		fmt.Fprintf(cmd.OutOrStdout(), "retry: %ds\n", s.RetrySeconds)
 	}
+}
+
+func sixDigits(s string) bool {
+	if len(s) != 6 {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }

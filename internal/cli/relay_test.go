@@ -140,6 +140,28 @@ func TestRelayAcceptLeadingHyphenValues(t *testing.T) {
 	}
 }
 
+func TestRelayAcceptWithPINAlone(t *testing.T) {
+	isolate(t)
+	old := newRelayClient
+	t.Cleanup(func() { newRelayClient = old })
+	var got api.RelayAcceptRequest
+	newRelayClient = func() (*apiclient.Client, error) {
+		return apiclient.NewWithTransport(apiclient.HandlerTransport(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(api.RelayAccepted{Device: api.RelayDevice{State: "active"}})
+		})), ""), nil
+	}
+	if _, err := execute(t.Context(), "relay", "pair", "accept", "--name", "phone", "007026"); err != nil {
+		t.Fatal(err)
+	}
+	if want := (api.RelayAcceptRequest{PIN: "007026", Name: "phone"}); got != want {
+		t.Fatalf("request %+v, want %+v", got, want)
+	}
+}
+
 func TestRelayConnectAsksForPasswordOn401(t *testing.T) {
 	isolate(t)
 	oldClient, oldTerm, oldRead, oldEvery := newRelayClient, inputIsTerminal, readRelayPassword, relayWatchEvery
