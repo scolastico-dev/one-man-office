@@ -64,9 +64,26 @@
         field.focus();
       });
     }
+    // Some browsers refuse readText when the clipboard holds no text (a
+    // screenshot). The items still say what is there: text is returned, and a
+    // clipboard that holds only other data (an image) is an empty text, not a
+    // reason to ask the user to paste. Only when the items cannot be read
+    // either does the field ask.
+    async function textOfItems() {
+      if (!native || !native.read) return undefined;
+      try {
+        const items = await native.read();
+        for (const item of items) {
+          if (item.types.includes('text/plain')) return await (await item.getType('text/plain')).text();
+        }
+        return '';
+      } catch { return undefined; }
+    }
     async function readText() {
       if (originalRead) {
-        try { return await originalRead.call(native); } catch { /* fall through to the field */ }
+        try { return await originalRead.call(native); } catch { /* try the items, then the field */ }
+        const text = await textOfItems();
+        if (text !== undefined) return text;
       }
       return ask();
     }
