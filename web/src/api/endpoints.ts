@@ -709,6 +709,6 @@ export function removeProxyForward(c: ApiClient, id: string): R<unknown> {
 }
 
 /** The server owns the destination and proxy sign-in; the board token stays in API headers. */
-export function openProxyForward(c: ApiClient, id: string): R<{ url: string; hide_browser_controls?: boolean }> {
+export function openProxyForward(c: ApiClient, id: string): R<{ url: string; hide_browser_controls?: boolean; focus_existing_window?: boolean }> {
   return c.send('POST', `/api/proxy/forwards/${seg(id)}/open`, {})
 }

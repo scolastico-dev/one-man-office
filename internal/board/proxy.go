@@ -17,11 +17,11 @@ import (
 )
 
 const proxySelect = `SELECT f.id, f.ticket_id, f.host, f.port, f.scheme, f.name,
-	f.start_path, f.strip_prefix, f.verify_tls, f.plugin_owner, f.task_id, f.hide_browser_controls FROM proxy_forwards f`
+	f.start_path, f.strip_prefix, f.verify_tls, f.plugin_owner, f.task_id, f.hide_browser_controls, f.focus_existing_window FROM proxy_forwards f`
 
 func scanProxyForward(row interface{ Scan(...any) error }) (api.ProxyForward, error) {
 	var f api.ProxyForward
-	if err := row.Scan(&f.ID, &f.Ticket, &f.Host, &f.Port, &f.Scheme, &f.Name, &f.StartPath, &f.StripPrefix, &f.VerifyTLS, &f.Plugin, &f.TaskID, &f.HideBrowserControls); err != nil {
+	if err := row.Scan(&f.ID, &f.Ticket, &f.Host, &f.Port, &f.Scheme, &f.Name, &f.StartPath, &f.StripPrefix, &f.VerifyTLS, &f.Plugin, &f.TaskID, &f.HideBrowserControls, &f.FocusExistingWindow); err != nil {
 		return f, err
 	}
 	f.BasePath = "/proxy/" + f.ID + "/"
@@ -231,7 +231,7 @@ func (b *Board) createProxyForward(ctx context.Context, a Actor, req api.CreateP
 				return api.Errorf(api.CodeInvalidTransition, "cannot add a forward to a closed ticket")
 			}
 		}
-		if _, err := tx.Exec(`INSERT INTO proxy_forwards(id,ticket_id,host,port,scheme,name,start_path,strip_prefix,verify_tls,plugin_owner,task_id,hide_browser_controls) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, req.Ticket, req.Host, req.Port, req.Scheme, req.Name, req.StartPath, req.StripPrefix, req.VerifyTLS, plugin, task, req.HideBrowserControls); err != nil {
+		if _, err := tx.Exec(`INSERT INTO proxy_forwards(id,ticket_id,host,port,scheme,name,start_path,strip_prefix,verify_tls,plugin_owner,task_id,hide_browser_controls,focus_existing_window) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, req.Ticket, req.Host, req.Port, req.Scheme, req.Name, req.StartPath, req.StripPrefix, req.VerifyTLS, plugin, task, req.HideBrowserControls, req.FocusExistingWindow); err != nil {
 			return err
 		}
 		var err error

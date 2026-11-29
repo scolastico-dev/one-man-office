@@ -24,6 +24,7 @@ var proxyBootstrapScript []byte
 
 type proxyOpenResult struct {
 	HideBrowserControls bool   `json:"hide_browser_controls,omitempty"`
+	FocusExistingWindow bool   `json:"focus_existing_window,omitempty"`
 	URL                 string `json:"url"`
 }
 
@@ -101,7 +102,7 @@ func (s *Server) openProxyForward(w http.ResponseWriter, r *http.Request) {
 	dest := s.proxyOpenDestination(r, f)
 	if s.opts.Config.Auth == "basic" || s.opts.Config.Auth == "none" {
 		s.setProxyCookie(w, r, proxy.ForwardCookie, f.ID)
-		writeJSON(w, 200, proxyOpenResult{URL: dest.URL, HideBrowserControls: f.HideBrowserControls})
+		writeJSON(w, 200, proxyOpenResult{URL: dest.URL, HideBrowserControls: f.HideBrowserControls, FocusExistingWindow: f.FocusExistingWindow})
 		return
 	}
 	grant, err := s.proxyAuth.issue(dest, time.Now())
@@ -123,7 +124,7 @@ func (s *Server) openProxyForward(w http.ResponseWriter, r *http.Request) {
 		}
 		s.setProxyCookie(w, r, proxy.ForwardCookie, f.ID)
 	}
-	writeJSON(w, 200, proxyOpenResult{URL: dest.Origin + proxyInternalPrefix + "bootstrap#" + grant, HideBrowserControls: f.HideBrowserControls})
+	writeJSON(w, 200, proxyOpenResult{URL: dest.Origin + proxyInternalPrefix + "bootstrap#" + grant, HideBrowserControls: f.HideBrowserControls, FocusExistingWindow: f.FocusExistingWindow})
 }
 
 func (s *Server) setProxyCookie(w http.ResponseWriter, r *http.Request, name, value string) {

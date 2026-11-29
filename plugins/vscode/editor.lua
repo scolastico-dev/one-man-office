@@ -139,7 +139,7 @@ local function ready(rec,t,forward)
   local ok,why=omo.forward_idle_watch(forward.id,idle*60)
   if not ok then return nil,why end
   rec.ready=true;save(rec.key,rec)
-  return {message='VS Code is ready. Edits go directly into this folder.',forward_id=forward.id,focus_existing_window=true}
+  return {message='VS Code is ready. Edits go directly into this folder.',forward_id=forward.id}
 end
 local function stop_required()
   return message('This folder already has a running editor with another ticket binding or editor/version. Stop that editor in plugin settings before reopening here.')
@@ -270,7 +270,7 @@ if not port then drop(request_key);return message('No loopback port available: '
 local sequence=(omo.store_get('run-sequence') or 0)+1
 save('run-sequence',sequence)
 local label='VS Code · '..(project_id and project_id~='' and project_id or 'No project')
-local forward,forward_error=omo.forward_add{hide_browser_controls=true,name=label,host='127.0.0.1',port=port,ticket=binding,strip_prefix=editor=='code-server'}
+local forward,forward_error=omo.forward_add{hide_browser_controls=true,focus_existing_window=true,name=label,host='127.0.0.1',port=port,ticket=binding,strip_prefix=editor=='code-server'}
 if not forward then drop(request_key);return message('Editor forward could not be registered: '..tostring(forward_error)) end
 local base=forward.base_path
 -- The address is a routing hint only. The final UI obtains a fresh Open grant.

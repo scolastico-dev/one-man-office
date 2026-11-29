@@ -52,7 +52,7 @@ export async function openForward(client: ApiClient, id: string): Promise<void> 
     tab = reserveOpenTab()
     if (!tab) throw new Error('Allow new tabs for omo in your browser, then try Open again.')
     const { data } = await openProxyForward(client, id)
-    navigateReservedTab(tab, data.url, data.hide_browser_controls)
+    navigateReservedTab(tab, data.url, data.hide_browser_controls, data.focus_existing_window ? id : '')
   } catch (e) {
     closeUnusedTab(tab)
     throw e

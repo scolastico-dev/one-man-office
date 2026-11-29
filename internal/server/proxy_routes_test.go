@@ -533,3 +533,27 @@ func TestProxyOpenCarriesBrowserControlsPreference(t *testing.T) {
 		}
 	}
 }
+
+func TestProxyOpenCarriesFocusExistingWindowPreference(t *testing.T) {
+	s := newTestServer(t)
+	b := newBrowser(t, s)
+	for _, focus := range []bool{false, true} {
+		created := socketDo(t, s, "POST", "/api/proxy/forwards", map[string]any{"name": "preview", "port": 5173, "focus_existing_window": focus}, "")
+		wantStatus(t, created.Code, 201)
+		var f api.ProxyForward
+		if err := json.Unmarshal(created.Body.Bytes(), &f); err != nil {
+			t.Fatal(err)
+		}
+		reply := proxyRequest(t, b, "POST", "/api/proxy/forwards/"+f.ID+"/open", "{}", http.Header{"Authorization": {"Bearer " + s.token}, "Content-Type": {"application/json"}})
+		wantStatus(t, reply.StatusCode, 200)
+		var opened struct {
+			FocusExistingWindow bool `json:"focus_existing_window"`
+		}
+		if err := json.NewDecoder(reply.Body).Decode(&opened); err != nil {
+			t.Fatal(err)
+		}
+		if opened.FocusExistingWindow != focus {
+			t.Fatalf("Open focus=%t, want %t", opened.FocusExistingWindow, focus)
+		}
+	}
+}

@@ -352,3 +352,35 @@ func TestProxyBrowserControlsFlagPersists(t *testing.T) {
 		}
 	}
 }
+
+func TestProxyFocusExistingWindowFlagPersistsAndDefaultsOff(t *testing.T) {
+	b, _ := newTestBoard(t)
+	for _, focus := range []bool{false, true} {
+		raw := []byte(fmt.Sprintf(`{"name":"app","port":5173,"focus_existing_window":%t}`, focus))
+		var req api.CreateProxyForward
+		if err := json.Unmarshal(raw, &req); err != nil {
+			t.Fatal(err)
+		}
+		f, err := b.CreateProxyForward(context.Background(), User, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stored bool
+		if err := b.db.QueryRow(`SELECT focus_existing_window FROM proxy_forwards WHERE id=?`, f.ID).Scan(&stored); err != nil {
+			t.Fatal(err)
+		}
+		if stored != focus {
+			t.Fatalf("stored focus = %t, want %t", stored, focus)
+		}
+		got, err := b.LiveProxyForward(context.Background(), System, f.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire, _ := json.Marshal(got)
+		var data map[string]any
+		json.Unmarshal(wire, &data)
+		if data["focus_existing_window"] != focus {
+			t.Fatalf("focus=%t: %s", focus, wire)
+		}
+	}
+}

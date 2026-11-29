@@ -95,3 +95,14 @@ test('a plugin that asks to focus an open window still opens the page in a brows
   await navigatePluginResult(client, async () => ({ message: '', url: 'https://docs.example/page', focus_existing_window: true }))
   expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith('https://docs.example/page')
 })
+
+test('a forward that asks for window reuse makes the plugin result name it, whatever the answer says', async () => {
+  const { client, tab, send } = setup()
+  Object.defineProperty(window, '__OMO_NATIVE_UI__', { value: { browserControls: true }, configurable: true })
+  try {
+    send.mockResolvedValue({ data: { url: 'https://forward.example/start', focus_existing_window: true } })
+    await navigatePluginResult(client, async () => ({ message: '', forward_id: '0123456789abcdef0123456789abcdef' }))
+    const request = new URL(tab.location.replace.mock.calls[0]![0])
+    expect(request.searchParams.get('focus_key')).toBe('0123456789abcdef0123456789abcdef')
+  } finally { Reflect.deleteProperty(window, '__OMO_NATIVE_UI__') }
+})
