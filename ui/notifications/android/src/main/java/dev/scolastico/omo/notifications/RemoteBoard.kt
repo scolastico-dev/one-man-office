@@ -32,6 +32,11 @@ class RemoteBoard(private val activity:Activity,private val chrome:TrustedChrome
                 val url=request.url.toString()
                 if(url=="omo-ui:configure") {chrome.showSetup();return true}
                 if(openRequest(request)) return true
+                val local=policy.localize(url)
+                if(local!=null) {
+                    if(request.isForMainFrame) view.post {view.loadUrl(local)}
+                    return true
+                }
                 if(policy.opensInside(url)) return false
                 // A page that is not omo's never shows in the board view: a link, a redirect or a script
                 // that leads there goes to the normal browser; a frame that wants it is simply refused.
@@ -58,9 +63,10 @@ class RemoteBoard(private val activity:Activity,private val chrome:TrustedChrome
         if(!request.isForMainFrame || !url.startsWith("omo-ui:open?")) return false
         val page=parseBrowserOpen(url)
         if(page!=null) {
-            if(policy.opensInside(page.url)) {
+            val target=policy.localize(page.url) ?: page.url
+            if(policy.opensInside(target)) {
                 browserHistory.opening(page.hidden)
-                view.loadUrl(page.url)
+                view.loadUrl(target)
             } else openOutside(page.url)
         }
         return true
@@ -68,9 +74,10 @@ class RemoteBoard(private val activity:Activity,private val chrome:TrustedChrome
     private fun updateBrowser(url:String,committed:Boolean=false) {
         browserHistory.update(view,url,origin,chrome,committed) {target ->
             if(LinkPolicy.outsideTarget(target)!=null) {
-                if(policy.opensInside(target)) {
+                val inside=policy.localize(target) ?: target
+                if(policy.opensInside(inside)) {
                     browserHistory.opening(false)
-                    view.loadUrl(target)
+                    view.loadUrl(inside)
                 } else openOutside(target)
             }
         }

@@ -7,7 +7,7 @@ import java.net.URI
  * below it) and the hosts the user added. Everything else goes to the normal browser.
  * Mirrors `omo_ui_core::links::LinkPolicy`; `hosts` are already checked and lowercased by the native side.
  */
-class LinkPolicy(boardOrigin:String,private val hosts:List<String>) {
+class LinkPolicy(private val boardOrigin:String,private val hosts:List<String>) {
     private val boardHost=hostOf(boardOrigin) ?: ""
     private val boardPort=portOf(boardOrigin)
     fun opensInside(url:String):Boolean {
@@ -20,7 +20,20 @@ class LinkPolicy(boardOrigin:String,private val hosts:List<String>) {
         if(boardHost.isNotEmpty() && portOf(url)==boardPort && (host==boardHost || (!isAddress(host) && host.endsWith(".$boardHost")))) return true
         return !isAddress(host) && hosts.any {glob(it,host)}
     }
+    /**
+     * The relay's bridge shows the board to the server under a virtual host, so addresses the server
+     * builds (a forward's Open address) name it. They are reached through the private board address.
+     */
+    fun localize(url:String):String? {
+        val uri=parse(url) ?: return null
+        if(uri.scheme?.lowercase()!="http" || uri.userInfo!=null || hostOf(url)!=RELAY_HOST || portOf(url)!=80) return null
+        val base=parse(boardOrigin) ?: return null
+        val rest=url.substring(url.indexOf("//")+2).let {r -> r.indexOfAny(charArrayOf('/','?','#')).let {if(it<0) "" else r.substring(it)}}
+        return "${base.scheme}://${base.rawAuthority}"+(if(rest.isEmpty()||rest[0]!='/') "/" else "")+rest
+    }
     companion object {
+        /** The host the relay's bridge gives the server (`omo-relay.invalid` in `relay/bridge.rs`). */
+        const val RELAY_HOST="omo-relay.invalid"
         /** The bundled connection screen is served from this host. */
         const val SETUP_HOST="tauri.localhost"
         private fun parse(url:String):URI? = try {URI(url)} catch(e:Exception) {null}
