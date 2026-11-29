@@ -445,6 +445,16 @@ For version `0.9.2`, the additional release assets are:
 | macOS | Intel / Apple Silicon | `omo-ui-0.9.2-darwin-amd64.dmg` / `omo-ui-0.9.2-darwin-arm64.dmg` |
 | Android 7+ (API 24+) | arm64-v8a | `omo-ui-0.9.2-android-arm64.apk` |
 
+The install scripts at the top of the repository fetch these assets:
+`install-ui.sh` (Debian-based Linux: downloads the `.deb`, verifies it against
+`SHA256SUMS`, installs it with `apt-get install`, using `sudo` unless run as
+root) and `install-ui.ps1` (Windows: downloads the NSIS installer, verifies it
+and runs it silently with `/S`, which installs for the current user). Both
+look at the latest release, report an installed version that already matches
+and fail with a clear message when the release has no ui package. There is no
+script for Android or macOS: the README's **Download APK** button points to the
+release page.
+
 Desktop installers have no developer certificate, Authenticode signature or
 Apple notarization. The APK alone is signed with the persistent installation
 key. These packages bundle only the native shell, setup/connection assets and

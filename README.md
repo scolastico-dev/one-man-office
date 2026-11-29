@@ -50,6 +50,24 @@ The installer verifies the release checksum and puts `omo` into `~/.local/bin`
 updating: [Getting started](wiki/getting-started.md) and
 [Running omo](wiki/running.md).
 
+The omo ui is an optional native app for the board, with notifications. It
+installs the same way, with `install-ui.sh` (Debian-based Linux, a `.deb`) or
+`install-ui.ps1` (Windows):
+
+```bash
+# Linux
+curl -fsSL https://raw.githubusercontent.com/scolastico-dev/one-man-office/main/install-ui.sh | sh
+```
+
+```powershell
+# Windows PowerShell
+irm https://raw.githubusercontent.com/scolastico-dev/one-man-office/main/install-ui.ps1 | iex
+```
+
+On Android, download the signed APK from the release page:
+
+<a href="https://github.com/scolastico-dev/one-man-office/releases/latest"><img alt="Download APK" src="https://img.shields.io/badge/Download-APK-3DDC84?style=for-the-badge&logo=android&logoColor=white"></a>
+
 > [!WARNING]
 > Agents run as your user, with their permission prompts switched off, and the
 > board can run commands as you. omo listens on localhost only and requires its
