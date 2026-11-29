@@ -113,3 +113,33 @@ fn escaped_admission_snapshots_remain_readable_and_invalid_updates_preserve_iden
         identity
     );
 }
+
+#[test]
+fn saved_admission_is_readable_for_a_new_pairing_key() {
+    let vault = Arc::new(Vault::default());
+    assert_eq!(
+        RelayClient::saved_admission(vault.as_ref(), "device", &route()),
+        None
+    );
+    RelayClient::open(
+        vault.clone(),
+        "device",
+        route(),
+        Some("admission-secret".into()),
+    )
+    .unwrap();
+    assert_eq!(
+        RelayClient::saved_admission(vault.as_ref(), "device", &route()).as_deref(),
+        Some("admission-secret")
+    );
+    let other = Route::new("https://other.example", "office", false).unwrap();
+    assert_eq!(
+        RelayClient::saved_admission(vault.as_ref(), "device", &other),
+        None
+    );
+    *vault.value.lock().unwrap() = Some(b"{broken".to_vec());
+    assert_eq!(
+        RelayClient::saved_admission(vault.as_ref(), "device", &route()),
+        None
+    );
+}

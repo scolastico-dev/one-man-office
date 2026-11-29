@@ -52,12 +52,20 @@ pub(crate) async fn relay_connect(
             auto_connect: settings.auto_connect,
         };
         config.validate(cfg!(target_os = "android"))?;
+        let mut admission = settings.admission;
+        if settings.new_pair && admission.is_none() {
+            // A new pairing has a new storage key; keep the relay password saved for this relay.
+            if let Some(old) = prior.as_ref().filter(|p| p.mode == Mode::Relay) {
+                let route = Route::new(&config.origin, &config.host_id, config.relay_allow_loopback_http)?;
+                admission = RelayClient::saved_admission(&credentials::RelaySecrets, &old.id, &route);
+            }
+        }
         if !settings.new_pair {
             let old = prior.filter(|p| p.mode == Mode::Relay && p.origin == config.origin && p.host_id == config.host_id)
                 .ok_or("No saved relay connection for this route. Run pair begin on the host and choose Start new pairing.")?;
             config.id = old.id;
         }
-        start(&app, config, settings.new_pair, settings.admission, false)?;
+        start(&app, config, settings.new_pair, admission, false)?;
         snapshot(&state, &app)
     }).await.map_err(|_| "Cannot prepare the native relay connection.")?
 }
