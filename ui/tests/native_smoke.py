@@ -304,6 +304,8 @@ def main():
                     "username": "user" if AUTH_KIND == "basic" else "",
                     "notifications": True,
                     "remember": False,
+                    # The test connects itself.
+                    "auto_connect": False,
                 }
             )
         )

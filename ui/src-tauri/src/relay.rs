@@ -340,9 +340,7 @@ pub(crate) fn restore(app: &AppHandle) {
             .filter(|c| c.mode == Mode::Relay && c.auto_connect);
         if let Some(config) = config {
             if let Err(error) = start(&app, config, false, None, true) {
-                if let Ok(mut s) = state.session.lock() {
-                    s.error = error;
-                }
+                crate::report_startup_error(&app, error);
             }
         }
     });

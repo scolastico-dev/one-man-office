@@ -581,6 +581,12 @@ fn connect_local(app: &AppHandle, settings: LocalSettings) -> Result<Setup> {
         .operation
         .lock()
         .map_err(|_| "Local operation state is unavailable.")?;
+    connect_local_locked(app, settings)
+}
+/// The local connection itself; the caller holds `desktop.operation`.
+#[cfg(not(target_os = "android"))]
+fn connect_local_locked(app: &AppHandle, settings: LocalSettings) -> Result<Setup> {
+    let state = app.state::<Shell>();
     if state
         .desktop
         .exiting
@@ -627,19 +633,29 @@ fn auto_connect(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<Shell>();
-        let config = state
-            .session
-            .lock()
-            .ok()
-            .and_then(|s| s.config.clone())
-            .filter(|c| c.auto_connect && c.mode != Mode::Relay);
+        // Like a manual connect, hold the operation lock first and read the saved choice
+        // under it, so a connect or disconnect the user made meanwhile is never overwritten.
+        #[cfg(target_os = "android")]
+        let Ok(_operation) = state.operation.lock() else {
+            return;
+        };
+        #[cfg(not(target_os = "android"))]
+        let Ok(_operation) = state.desktop.operation.lock() else {
+            return;
+        };
+        let config = state.session.lock().ok().and_then(|s| {
+            let idle = s.active.is_none() && s.relay_view.is_none();
+            s.config
+                .clone()
+                .filter(|c| idle && c.auto_connect && c.mode != Mode::Relay)
+        });
         let Some(config) = config else { return };
         let result = (|| -> Result<()> {
             if config.mode == Mode::Local {
                 #[cfg(target_os = "android")]
                 return Err("Android requires an external omo host.".into());
                 #[cfg(not(target_os = "android"))]
-                connect_local(
+                connect_local_locked(
                     &app,
                     LocalSettings {
                         notifications: config.notifications,
@@ -658,17 +674,6 @@ fn auto_connect(app: &AppHandle) {
                 // No saved secret: there are no complete connection details to use.
                 return Ok(());
             };
-            #[cfg(target_os = "android")]
-            let _operation = state
-                .operation
-                .lock()
-                .map_err(|_| "Connection operation state is unavailable.")?;
-            #[cfg(not(target_os = "android"))]
-            let _operation = state
-                .desktop
-                .operation
-                .lock()
-                .map_err(|_| "Local operation state is unavailable.")?;
             open_connection(
                 &app,
                 Settings {
@@ -689,11 +694,20 @@ fn auto_connect(app: &AppHandle) {
             Ok(())
         })();
         if let Err(error) = result {
-            if let Ok(mut s) = state.session.lock() {
-                s.error = error;
-            }
+            report_startup_error(&app, error);
         }
     });
+}
+/// A failed automatic connection shows its reason in the setup window, which is already
+/// open and has loaded its state: store the error and push the new state to it.
+pub(crate) fn report_startup_error(app: &AppHandle, error: String) {
+    let state = app.state::<Shell>();
+    if let Ok(mut s) = state.session.lock() {
+        s.error = error;
+    }
+    if let Ok(setup) = snapshot(&state, app) {
+        let _ = app.emit_to("setup", "relay-state", setup);
+    }
 }
 
 #[cfg(not(target_os = "android"))]

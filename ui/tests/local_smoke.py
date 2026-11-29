@@ -426,6 +426,8 @@ def run(args):
                 "id": str(uuid.uuid4()), "mode": mode, "origin": fixture.origin,
                 "auth": "none", "username": "", "notifications": False,
                 "remember": False, "stop_with_window": stop,
+                # The test clicks Connect itself.
+                "auto_connect": False,
             }))
             before = tray_items()
             app = launch(app_command, case_env)
