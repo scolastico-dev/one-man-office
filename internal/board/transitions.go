@@ -51,6 +51,11 @@ func (b *Board) Move(ctx context.Context, a Actor, n int64, req api.MoveRequest)
 		return api.Ticket{}, api.Errorf(api.CodeValidation,
 			"unknown column %q; use planning, ready, in_progress, review or done", req.Column)
 	}
+	if req.Column == api.ColumnPlanning {
+		if t, err := b.Get(ctx, a, n); err == nil && t.Column == api.ColumnDone && t.Resolution == api.ResolutionCancelled {
+			return b.copyCancelled(ctx, a, t)
+		}
+	}
 	var out api.Ticket
 	err := b.write(ctx, func(tx *sql.Tx) error {
 		if err := checkRead(tx, a, n); err != nil {
@@ -94,6 +99,52 @@ func (b *Board) Move(ctx context.Context, a Actor, n int64, req api.MoveRequest)
 		return err
 	})
 	return forActor(a, out, err)
+}
+
+// copyCancelled answers moving a cancelled ticket back to Planning: the
+// cancelled ticket stays cancelled and a copy of it is created in Planning,
+// by the same rules as any new ticket. The copy keeps the type, title,
+// description, projects, model, supervisor and review settings; it keeps the
+// story only while the story is open, and the dependencies that are not done.
+func (b *Board) copyCancelled(ctx context.Context, a Actor, t api.Ticket) (api.Ticket, error) {
+	if a.Role != api.RoleUser {
+		return api.Ticket{}, api.Errorf(api.CodeForbidden, "only the user moves a cancelled ticket back to Planning")
+	}
+	req := api.CreateTicket{
+		Type:        t.Type,
+		Title:       t.Title,
+		Description: t.Description,
+		Projects:    make([]string, 0, len(t.Projects)),
+		Supervisor:  t.Supervisor,
+		Model:       t.Model,
+		MaxParallel: t.MaxParallel,
+	}
+	for _, p := range t.Projects {
+		req.Projects = append(req.Projects, p.Project)
+	}
+	if t.Review != nil {
+		req.Review = *t.Review
+	}
+	if t.WhenApproved != nil {
+		req.WhenApproved = *t.WhenApproved
+	}
+	if t.TaskRelease != nil {
+		req.TaskRelease = *t.TaskRelease
+	}
+	if t.Story != nil {
+		if s, err := b.Get(ctx, a, int64(*t.Story)); err == nil && s.Column != api.ColumnDone {
+			req.Story = t.Story
+		}
+	}
+	if req.Story == nil && req.Supervisor == api.RolePM {
+		req.Supervisor = ""
+	}
+	for _, n := range t.DependsOn {
+		if d, err := b.Get(ctx, a, int64(n)); err == nil && d.Column != api.ColumnDone {
+			req.DependsOn = append(req.DependsOn, n)
+		}
+	}
+	return b.Create(ctx, a, req)
 }
 
 // invalidMove explains why a drag from t's column to col is not possible.

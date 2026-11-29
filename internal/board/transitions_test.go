@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/scolastico-dev/one-man-office/internal/api"
@@ -652,5 +653,82 @@ func TestTransitionTouchesStoryAndDependents(t *testing.T) {
 	}
 	if w := get(t, b, second.Number).WaitingFor; len(w) != 0 {
 		t.Fatalf("waiting for %v", w)
+	}
+}
+
+func TestMoveCancelledToPlanningCopiesTheTicket(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	dep := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "Dep", Projects: []string{"api"}})
+	orig := mustCreate(t, b, User, api.CreateTicket{
+		Type: api.TypeTask, Title: "Original", Description: "## Goal\n\ndo it",
+		Projects: []string{"api"}, Review: api.ReviewAgent, DependsOn: []int{dep.Number},
+	})
+	if _, err := b.Cancel(ctx, User, int64(orig.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := b.Move(ctx, User, int64(orig.Number), api.MoveRequest{Column: api.ColumnPlanning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Number == orig.Number {
+		t.Fatalf("the copy has the number of the original")
+	}
+	if got.Column != api.ColumnPlanning || got.Resolution != "" {
+		t.Errorf("copy is %s %q", got.Column, got.Resolution)
+	}
+	if got.Title != orig.Title || got.Description != "## Goal\n\ndo it" || got.Type != api.TypeTask {
+		t.Errorf("copy differs: %q %q %s", got.Title, got.Description, got.Type)
+	}
+	if len(got.Projects) != 1 || got.Projects[0].Project != "api" {
+		t.Errorf("projects %+v", got.Projects)
+	}
+	if got.Review == nil || *got.Review != api.ReviewAgent {
+		t.Errorf("review %v", got.Review)
+	}
+	if !slices.Equal(got.DependsOn, []int{dep.Number}) {
+		t.Errorf("depends on %v", got.DependsOn)
+	}
+	if o := get(t, b, orig.Number); o.Column != api.ColumnDone || o.Resolution != api.ResolutionCancelled {
+		t.Errorf("original is %s %q, want done/cancelled", o.Column, o.Resolution)
+	}
+}
+
+func TestMoveCancelledToPlanningRules(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	cancelled := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "C", Projects: []string{"api"}})
+	if _, err := b.Cancel(ctx, User, int64(cancelled.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	completed := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "D", Projects: []string{"api"}})
+	force(t, b, completed.Number, api.ColumnDone, "")
+
+	if _, err := b.Move(ctx, User, int64(completed.Number), api.MoveRequest{Column: api.ColumnPlanning}); err == nil {
+		t.Error("a completed ticket was moved to Planning")
+	}
+	if _, err := b.Move(ctx, agent(t, b, api.RoleCEO, 0), int64(cancelled.Number), api.MoveRequest{Column: api.ColumnPlanning}); err == nil {
+		t.Error("the CEO moved a cancelled ticket to Planning")
+	}
+	if _, err := b.Move(ctx, User, int64(cancelled.Number), api.MoveRequest{Column: api.ColumnReady}); err == nil {
+		t.Error("a cancelled ticket was moved to Ready")
+	}
+}
+
+func TestMoveCancelledTaskOfDoneStoryCopiesWithoutStory(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	s := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeStory, Title: "S", Projects: []string{"api"}})
+	task := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "T", Projects: []string{"api"}, Story: intPtr(s.Number)})
+	if _, err := b.Cancel(ctx, User, int64(s.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := b.Move(ctx, User, int64(task.Number), api.MoveRequest{Column: api.ColumnPlanning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Story != nil || got.Column != api.ColumnPlanning {
+		t.Errorf("story %v column %s", got.Story, got.Column)
 	}
 }
