@@ -57,7 +57,7 @@ pub(crate) async fn relay_connect(
             // A new pairing has a new storage key; keep the relay password saved for this relay.
             if let Some(old) = prior.as_ref().filter(|p| p.mode == Mode::Relay) {
                 let route = Route::new(&config.origin, &config.host_id, config.relay_allow_loopback_http)?;
-                admission = RelayClient::saved_admission(&credentials::RelaySecrets, &old.id, &route)?;
+                admission = RelayClient::saved_admission(&credentials::RelaySecrets, &old.id, &route);
             }
         }
         if !settings.new_pair {
