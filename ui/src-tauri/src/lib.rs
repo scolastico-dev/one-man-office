@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(not(target_os = "android"))]
 use std::time::Duration;
 use std::{path::PathBuf, sync::Mutex};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 #[cfg(not(target_os = "android"))]
 use tauri_plugin_notification::NotificationExt;
 
@@ -93,8 +93,13 @@ struct Settings {
     secret: String,
     #[serde(default)]
     stop_with_window: bool,
+    #[serde(default = "default_true")]
+    auto_connect: bool,
     #[serde(default)]
     reset_identity: bool,
+}
+fn default_true() -> bool {
+    true
 }
 
 fn require_setup(window: &WebviewWindow) -> Result<()> {
@@ -222,7 +227,9 @@ fn open_connection(
         notification_mode: settings.notification_mode.clone(),
         remember: settings.remember,
         stop_with_window: settings.stop_with_window,
+        auto_connect: settings.auto_connect,
     });
+    config.auto_connect = settings.auto_connect;
     config.notifications = settings.notifications;
     config.notification_mode = settings.notification_mode;
     config.remember = settings.remember;
@@ -544,6 +551,8 @@ struct LocalSettings {
     remember: bool,
     #[serde(default)]
     stop_with_window: bool,
+    #[serde(default = "default_true")]
+    auto_connect: bool,
 }
 #[tauri::command]
 async fn local_connect(
@@ -559,52 +568,145 @@ async fn local_connect(
     }
     #[cfg(not(target_os = "android"))]
     {
-        tauri::async_runtime::spawn_blocking(move || {
-            let state = app.state::<Shell>();
-            let _operation = state
-                .desktop
-                .operation
-                .lock()
-                .map_err(|_| "Local operation state is unavailable.")?;
-            if state
-                .desktop
-                .exiting
-                .load(std::sync::atomic::Ordering::SeqCst)
-            {
-                return Err("omo is exiting.".into());
+        tauri::async_runtime::spawn_blocking(move || connect_local(&app, settings))
+            .await
+            .map_err(|_| "The local connection could not be opened.")?
+    }
+}
+#[cfg(not(target_os = "android"))]
+fn connect_local(app: &AppHandle, settings: LocalSettings) -> Result<Setup> {
+    let state = app.state::<Shell>();
+    let _operation = state
+        .desktop
+        .operation
+        .lock()
+        .map_err(|_| "Local operation state is unavailable.")?;
+    connect_local_locked(app, settings)
+}
+/// The local connection itself; the caller holds `desktop.operation`.
+#[cfg(not(target_os = "android"))]
+fn connect_local_locked(app: &AppHandle, settings: LocalSettings) -> Result<Setup> {
+    let state = app.state::<Shell>();
+    if state
+        .desktop
+        .exiting
+        .load(std::sync::atomic::Ordering::SeqCst)
+    {
+        return Err("omo is exiting.".into());
+    }
+    state.desktop.stop_with_window.store(
+        settings.stop_with_window,
+        std::sync::atomic::Ordering::SeqCst,
+    );
+    // Keep the launch proof before authentication/configuration can fail.
+    // A failed connection still leaves native close/Exit able to clean up.
+    let local = omo_ui_core::local::LocalManager::from_env()?
+        .connect_with_capture(|control| state.desktop.capture(app, control))?;
+    // An attached replacement retires any earlier launch proof only
+    // after its connection preparation succeeds.
+    state.desktop.capture(app, local.control.clone())?;
+    desktop::refresh(app)?;
+    let config = local.config.clone();
+    open_connection(
+        app,
+        Settings {
+            mode: Mode::Local,
+            origin: config.origin.clone(),
+            auth: config.auth.clone(),
+            username: config.username.clone(),
+            secret: local.secret.clone(),
+            notifications: settings.notifications,
+            notification_mode: NotificationMode::Background,
+            remember: settings.remember,
+            stop_with_window: settings.stop_with_window,
+            auto_connect: settings.auto_connect,
+            reset_identity: false,
+        },
+        Some(config),
+    )
+}
+
+/// Opens the saved direct or local connection when the app starts, if the user left
+/// "connect automatically" on and the details are all there. Relay restores itself.
+/// A failure leaves the setup window open with the reason, as a manual connect would.
+fn auto_connect(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Shell>();
+        // Like a manual connect, hold the operation lock first and read the saved choice
+        // under it, so a connect or disconnect the user made meanwhile is never overwritten.
+        #[cfg(target_os = "android")]
+        let Ok(_operation) = state.operation.lock() else {
+            return;
+        };
+        #[cfg(not(target_os = "android"))]
+        let Ok(_operation) = state.desktop.operation.lock() else {
+            return;
+        };
+        let config = state.session.lock().ok().and_then(|s| {
+            let idle = s.active.is_none() && s.relay_view.is_none();
+            s.config
+                .clone()
+                .filter(|c| idle && c.auto_connect && c.mode != Mode::Relay)
+        });
+        let Some(config) = config else { return };
+        let result = (|| -> Result<()> {
+            if config.mode == Mode::Local {
+                #[cfg(target_os = "android")]
+                return Err("Android requires an external omo host.".into());
+                #[cfg(not(target_os = "android"))]
+                connect_local_locked(
+                    &app,
+                    LocalSettings {
+                        notifications: config.notifications,
+                        remember: config.remember,
+                        stop_with_window: config.stop_with_window,
+                        auto_connect: true,
+                    },
+                )?;
+                return Ok(());
             }
-            state.desktop.stop_with_window.store(
-                settings.stop_with_window,
-                std::sync::atomic::Ordering::SeqCst,
-            );
-            // Keep the launch proof before authentication/configuration can fail.
-            // A failed connection still leaves native close/Exit able to clean up.
-            let local = omo_ui_core::local::LocalManager::from_env()?
-                .connect_with_capture(|control| state.desktop.capture(&app, control))?;
-            // An attached replacement retires any earlier launch proof only
-            // after its connection preparation succeeds.
-            state.desktop.capture(&app, local.control.clone())?;
-            desktop::refresh(&app)?;
-            let config = local.config.clone();
+            let secret = if config.auth == Auth::None {
+                String::new()
+            } else if config.remember {
+                credentials::read(&config.id)?
+            } else {
+                // No saved secret: there are no complete connection details to use.
+                return Ok(());
+            };
             open_connection(
                 &app,
                 Settings {
-                    mode: Mode::Local,
+                    mode: config.mode.clone(),
                     origin: config.origin.clone(),
                     auth: config.auth.clone(),
                     username: config.username.clone(),
-                    secret: local.secret.clone(),
-                    notifications: settings.notifications,
-                    notification_mode: NotificationMode::Background,
-                    remember: settings.remember,
-                    stop_with_window: settings.stop_with_window,
+                    notifications: config.notifications,
+                    notification_mode: config.notification_mode.clone(),
+                    remember: config.remember,
+                    secret,
+                    stop_with_window: config.stop_with_window,
+                    auto_connect: true,
                     reset_identity: false,
                 },
-                Some(config),
-            )
-        })
-        .await
-        .map_err(|_| "The local connection could not be opened.")?
+                None,
+            )?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            report_startup_error(&app, error);
+        }
+    });
+}
+/// A failed automatic connection shows its reason in the setup window, which is already
+/// open and has loaded its state: store the error and push the new state to it.
+pub(crate) fn report_startup_error(app: &AppHandle, error: String) {
+    let state = app.state::<Shell>();
+    if let Ok(mut s) = state.session.lock() {
+        s.error = error;
+    }
+    if let Ok(setup) = snapshot(&state, app) {
+        let _ = app.emit_to("setup", "relay-state", setup);
     }
 }
 
@@ -737,6 +839,7 @@ pub fn run() {
             });
             windows::create_setup(app.handle())?;
             relay::restore(app.handle());
+            auto_connect(app.handle());
             #[cfg(target_os = "android")]
             {
                 let handle = app.handle().clone();

@@ -138,6 +138,7 @@ fn relay_notifications_deliver_real_mentions_and_recover_durable_receipts_withou
         notification_mode: NotificationMode::Background,
         remember: true,
         stop_with_window: false,
+        auto_connect: true,
     };
     assert_eq!(f.command(json!({"op":"connections","ui_id":id})), 0);
     let name = format!("{}-relay-notifications.json", config.id);

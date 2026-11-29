@@ -23,6 +23,11 @@ pub(crate) struct RelaySettings {
     /// "Do not close to the tray"; the desktop window close reads it, Android never sends it.
     #[serde(default)]
     stop_with_window: bool,
+    #[serde(default = "default_true")]
+    auto_connect: bool,
+}
+fn default_true() -> bool {
+    true
 }
 #[tauri::command]
 pub(crate) async fn relay_connect(
@@ -44,6 +49,7 @@ pub(crate) async fn relay_connect(
             auth: Auth::None, username: String::new(), remember: true, notifications: settings.notifications,
             notification_mode: settings.notification_mode,
             stop_with_window: settings.stop_with_window && cfg!(not(target_os = "android")),
+            auto_connect: settings.auto_connect,
         };
         config.validate(cfg!(target_os = "android"))?;
         if !settings.new_pair {
@@ -331,12 +337,10 @@ pub(crate) fn restore(app: &AppHandle) {
             .lock()
             .ok()
             .and_then(|s| s.config.clone())
-            .filter(|c| c.mode == Mode::Relay);
+            .filter(|c| c.mode == Mode::Relay && c.auto_connect);
         if let Some(config) = config {
             if let Err(error) = start(&app, config, false, None, true) {
-                if let Ok(mut s) = state.session.lock() {
-                    s.error = error;
-                }
+                crate::report_startup_error(&app, error);
             }
         }
     });

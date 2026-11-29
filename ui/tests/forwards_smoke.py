@@ -348,6 +348,8 @@ def main():
                     "remember": False,
                     # Closing the window must end the app, not hide it to the tray.
                     "stop_with_window": True,
+                    # The test connects itself.
+                    "auto_connect": False,
                 }
             )
         )

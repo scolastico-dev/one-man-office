@@ -12,6 +12,7 @@ fn config() -> Config {
         notification_mode: NotificationMode::Background,
         remember: false,
         stop_with_window: false,
+        auto_connect: true,
     }
 }
 fn notice(id: &str) -> Notice {
@@ -549,4 +550,25 @@ fn forward_tunnel_negotiation_is_optional_and_desktop_only() {
     assert!(tunnel_supported(401, b"").is_err());
     assert!(tunnel_supported(500, b"").is_err());
     assert!(tunnel_supported(200, b"broken").is_err());
+}
+
+#[test]
+fn saved_connections_without_the_choice_connect_automatically() {
+    let c: Config = serde_json::from_value(serde_json::json!({
+        "id":"3381221a-1afb-43cb-9b9b-27d3e140296b", "mode":"direct",
+        "origin":"https://board.example/", "auth":"none", "username":"",
+        "notifications":true, "remember":false
+    }))
+    .unwrap();
+    assert!(c.auto_connect);
+    let mut off = c;
+    off.auto_connect = false;
+    let dir = tempfile::tempdir().unwrap();
+    save_config(dir.path(), &off).unwrap();
+    assert!(
+        !load_config(dir.path(), false)
+            .unwrap()
+            .unwrap()
+            .auto_connect
+    );
 }

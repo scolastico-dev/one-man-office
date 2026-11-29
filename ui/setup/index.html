@@ -36,6 +36,8 @@
     </section>
     <label class="check" id="notifications-label"><input type="checkbox" name="notifications" checked>System notifications</label>
     <label id="notification-mode-label" hidden>Android notification mode<select name="notification_mode"><option value="background">Background — checks every 15 minutes or later</option><option value="foreground">Foreground — frequent checks with a persistent notification</option></select><span class="hint">Android can delay background checks. Foreground polling uses more battery and may be stopped by Android. Remember credentials for checks after a restart.</span></label>
+    <label class="check" id="auto-connect-label"><input type="checkbox" name="auto_connect" checked>Connect automatically when omo ui starts</label>
+    <p class="hint">Like staying signed in: with this on, omo ui opens your board by itself on start, using the saved connection details.</p>
     <label class="check" id="stop-with-window-label"><input type="checkbox" name="stop_with_window">Do not close to the tray: closing the window ends omo ui</label>
     <p class="hint" id="close-hint">By default, closing the window hides omo ui to the tray, where it keeps receiving notifications and its menu stays available. With this on, closing the window ends omo ui and stops a server this app started; servers started elsewhere stay running.</p>
     <p id="problem" role="alert" hidden></p>

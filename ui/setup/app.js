@@ -32,6 +32,7 @@ function render(state, load = false) {
     field('host_id').value = state.config.host_id || '';
     field('relay_allow_loopback_http').checked = !!state.config.relay_allow_loopback_http;
     for (const name of ['remember','notifications','stop_with_window']) field(name).checked = state.config[name];
+    field('auto_connect').checked = state.config.auto_connect ?? true;
   }
   const localOption = field('mode').querySelector('option[value=local]');
   if (!state.android && localOption) { localOption.hidden = false; localOption.disabled = false; }
@@ -84,12 +85,12 @@ form.addEventListener('submit', (event) => {
       return;
     }
     if (field('mode').value === 'local') {
-      const settings = Object.fromEntries(['notifications','remember','stop_with_window'].map(name => [name, field(name).checked]));
+      const settings = Object.fromEntries(['notifications','remember','stop_with_window','auto_connect'].map(name => [name, field(name).checked]));
       render(await invoke('local_connect', { settings }), true);
       return;
     }
     const settings = Object.fromEntries(['mode','origin','auth','username','secret','notification_mode'].map(name => [name, field(name).value]));
-    for (const name of ['notifications','remember','reset_identity','stop_with_window']) settings[name] = field(name).checked;
+    for (const name of ['notifications','remember','reset_identity','stop_with_window','auto_connect']) settings[name] = field(name).checked;
     const state = await invoke('connect', { settings });
     field('secret').value = '';
     field('reset_identity').checked = false;
@@ -102,7 +103,7 @@ window.addEventListener('focus', () => { if (!busy) void invoke('get_setup').the
 void action(async () => render(await invoke('get_setup'), true));
 
 async function relayAction(newPair) {
-  const settings = {origin:field('relay_origin').value,host_id:field('host_id').value,admission:field('admission').value || null,new_pair:newPair,relay_allow_loopback_http:field('relay_allow_loopback_http').checked,notifications:field('notifications').checked,notification_mode:field('notification_mode').value,stop_with_window:field('stop_with_window').checked};
+  const settings = {origin:field('relay_origin').value,host_id:field('host_id').value,admission:field('admission').value || null,new_pair:newPair,relay_allow_loopback_http:field('relay_allow_loopback_http').checked,notifications:field('notifications').checked,notification_mode:field('notification_mode').value,stop_with_window:field('stop_with_window').checked,auto_connect:field('auto_connect').checked};
   try { render(await invoke('relay_connect',{settings}),true); } finally { field('admission').value=''; }
 }
 element('new-pair').addEventListener('click',()=>void action(()=>relayAction(true)));

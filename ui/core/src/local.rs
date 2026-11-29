@@ -317,6 +317,7 @@ impl LocalManager {
             notification_mode: crate::NotificationMode::Background,
             remember: false,
             stop_with_window: false,
+            auto_connect: true,
         };
         let secret = if !token.is_empty() {
             config.auth = Auth::Token;
