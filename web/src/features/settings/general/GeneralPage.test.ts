@@ -60,7 +60,7 @@ test('turning the CEO off asks first; turning it on does not', async () => {
   expect(h.sent.find((s) => s.method === 'PATCH')!.body).toEqual({
     ceo: { enabled: false, may_approve_stories: false, tickets_need_user_approval: true },
     merge_defaults: { story: 'merge', task: 'merge', story_task: 'merge' },
-    ui: { open_tickets_as_page: false, screen_reader_mode: false, terminal_shell: '', terminal_multiple_locations: false },
+    ui: { open_tickets_as_page: false, screen_reader_mode: false, terminal_shell: '', terminal_multiple_locations: false, terminal_remove_on_exit: true },
     branches: { template: 'omo/{slug}' },
   })
 })
@@ -75,7 +75,7 @@ test("turning the CEO on asks nothing and only sends the page's keys", async () 
   expect(h.sent.find((s) => s.method === 'PATCH')!.body).toEqual({
     ceo: { enabled: true, may_approve_stories: false, tickets_need_user_approval: true },
     merge_defaults: { story: 'merge', task: 'merge', story_task: 'merge' },
-    ui: { open_tickets_as_page: false, screen_reader_mode: false, terminal_shell: '', terminal_multiple_locations: false },
+    ui: { open_tickets_as_page: false, screen_reader_mode: false, terminal_shell: '', terminal_multiple_locations: false, terminal_remove_on_exit: true },
     branches: { template: 'omo/{slug}' },
   })
 })
@@ -101,7 +101,7 @@ test("the CEO's tickets wait for the user's approval by default; the switch says
   expect(h.sent.find((s) => s.method === 'PATCH')!.body).toEqual({
     ceo: { enabled: true, may_approve_stories: false, tickets_need_user_approval: false },
     merge_defaults: { story: 'merge', task: 'merge', story_task: 'merge' },
-    ui: { open_tickets_as_page: false, screen_reader_mode: false, terminal_shell: '', terminal_multiple_locations: false },
+    ui: { open_tickets_as_page: false, screen_reader_mode: false, terminal_shell: '', terminal_multiple_locations: false, terminal_remove_on_exit: true },
     branches: { template: 'omo/{slug}' },
   })
 })
@@ -128,7 +128,7 @@ test('the merge defaults are one group of three selects, saved with the page', a
   expect(h.sent.find((s) => s.method === 'PATCH')!.body).toEqual({
     ceo: { enabled: false, may_approve_stories: false, tickets_need_user_approval: true },
     merge_defaults: { story: 'merge', task: 'merge', story_task: 'squash' },
-    ui: { open_tickets_as_page: false, screen_reader_mode: false, terminal_shell: '', terminal_multiple_locations: false },
+    ui: { open_tickets_as_page: false, screen_reader_mode: false, terminal_shell: '', terminal_multiple_locations: false, terminal_remove_on_exit: true },
     branches: { template: 'omo/{slug}' },
   })
 })
@@ -158,7 +158,7 @@ test('opening tickets on their own page is a switch, off by default, saved with 
   expect(h.sent.find((s) => s.method === 'PATCH')!.body).toEqual({
     ceo: { enabled: false, may_approve_stories: false, tickets_need_user_approval: true },
     merge_defaults: { story: 'merge', task: 'merge', story_task: 'merge' },
-    ui: { open_tickets_as_page: true, screen_reader_mode: false, terminal_shell: '', terminal_multiple_locations: false },
+    ui: { open_tickets_as_page: true, screen_reader_mode: false, terminal_shell: '', terminal_multiple_locations: false, terminal_remove_on_exit: true },
     branches: { template: 'omo/{slug}' },
   })
 })
@@ -172,7 +172,7 @@ test('screen reader mode is a global switch, off by default, saved with the page
   await sw.trigger('click')
   await save().trigger('click')
   await flushPromises()
-  expect((h.sent.find((s) => s.method === 'PATCH')!.body as { ui: unknown }).ui).toEqual({ open_tickets_as_page: false, screen_reader_mode: true, terminal_shell: '', terminal_multiple_locations: false })
+  expect((h.sent.find((s) => s.method === 'PATCH')!.body as { ui: unknown }).ui).toEqual({ open_tickets_as_page: false, screen_reader_mode: true, terminal_shell: '', terminal_multiple_locations: false, terminal_remove_on_exit: true })
 })
 
 test('the shell of the terminals is empty by default and saved with the page', async () => {
@@ -182,7 +182,7 @@ test('the shell of the terminals is empty by default and saved with the page', a
   await field.setValue('fish')
   await save().trigger('click')
   await flushPromises()
-  expect((h.sent.find((s) => s.method === 'PATCH')!.body as { ui: unknown }).ui).toEqual({ open_tickets_as_page: false, screen_reader_mode: false, terminal_shell: 'fish', terminal_multiple_locations: false })
+  expect((h.sent.find((s) => s.method === 'PATCH')!.body as { ui: unknown }).ui).toEqual({ open_tickets_as_page: false, screen_reader_mode: false, terminal_shell: 'fish', terminal_multiple_locations: false, terminal_remove_on_exit: true })
 })
 
 test('several places per terminal are off by default and saved with the page', async () => {
@@ -193,6 +193,16 @@ test('several places per terminal are off by default and saved with the page', a
   await save().trigger('click')
   await flushPromises()
   expect((h.sent.find((s) => s.method === 'PATCH')!.body as { ui: { terminal_multiple_locations: boolean } }).ui.terminal_multiple_locations).toBe(true)
+})
+
+test('removing exited terminals is on by default and saved with the page', async () => {
+  const h = await mountPage(false)
+  const sw = w!.get('[data-field="ui.terminal_remove_on_exit"]')
+  expect(sw.attributes('aria-checked')).toBe('true')
+  await sw.trigger('click')
+  await save().trigger('click')
+  await flushPromises()
+  expect((h.sent.find((s) => s.method === 'PATCH')!.body as { ui: { terminal_remove_on_exit: boolean } }).ui.terminal_remove_on_exit).toBe(false)
 })
 
 const link = () => w!.find('[data-server-facts] a')

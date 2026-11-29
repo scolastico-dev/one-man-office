@@ -91,7 +91,11 @@ type Options struct {
 	// none). A new shell starts it instead of Shell's; one that cannot be
 	// found refuses the terminal, it never falls back to another shell.
 	Configured func() string
-	Now        func() time.Time
+	// RemoveOnExit reports whether a shell that exits is forgotten at once
+	// (reported as "exited", then "closed") instead of staying listed as
+	// exited. Read when a shell exits. Nil: exited shells stay listed.
+	RemoveOnExit func() bool
+	Now          func() time.Time
 }
 
 type shell struct {
@@ -299,6 +303,9 @@ func (m *Manager) exited(sh *shell, t *webterm.Terminal, exitErr error) {
 		sh.info.ExitError = exitErr.Error()
 	}
 	m.queue("exited", copyInfo(sh.info))
+	if m.o.RemoveOnExit != nil && m.o.RemoveOnExit() {
+		m.forgetLocked(sh)
+	}
 	m.dropOldExitedLocked()
 	m.mu.Unlock()
 	m.flush()

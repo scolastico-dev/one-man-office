@@ -70,6 +70,7 @@ func Defaults() General {
 			Windows:         map[string]api.UsageThreshold{},
 		},
 		Branches:    api.BranchSettings{Template: branchname.Default},
+		UI:          api.UISettings{TerminalRemoveOnExit: true},
 		PluginLists: []string{},
 		MCP:         api.MCPSettings{Enabled: true, Inject: api.MCPInject{Claude: true, Codex: true}},
 		LSP:         api.LSPSettings{Servers: []api.LSPServer{}, Debounce: Duration(500 * time.Millisecond)},

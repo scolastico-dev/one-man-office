@@ -35,6 +35,8 @@ func (s *Server) newShells() *userterm.Manager {
 		// Read at every start, so a change in the settings reaches the
 		// next terminal without a restart.
 		Configured: func() string { return s.settings.General().UI.TerminalShell },
+		// Read when a shell exits.
+		RemoveOnExit: func() bool { return s.settings.General().UI.TerminalRemoveOnExit },
 	}
 	if s.engine != nil {
 		o.Hold = s.engine.HoldWorktree
