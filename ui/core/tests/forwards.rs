@@ -90,6 +90,7 @@ fn connector(address: std::net::SocketAddr) -> ForwardConnector {
             notification_mode: NotificationMode::Background,
             remember: false,
             stop_with_window: false,
+            auto_connect: true,
         },
         &"a".repeat(64),
     )
@@ -256,6 +257,7 @@ fn registry(body: &str) -> Vec<RegisteredForward> {
             notification_mode: NotificationMode::Background,
             remember: false,
             stop_with_window: false,
+            auto_connect: true,
         },
         "a".repeat(64),
     )

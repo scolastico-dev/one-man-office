@@ -215,3 +215,24 @@ test('an empty link host entry is never sent and an empty list says so', async (
   await ui.click('add-link-host');
   assert.equal(ui.calls.some(([name])=>name==='set_link_hosts'),false);
 });
+
+test('the connect-automatically choice is on for a fresh form and a config saved before it existed, and travels with every connect', async () => {
+  const old={android:false,connected:false,polling:false,error:'',config:{mode:'direct',origin:'https://board.example',auth:'none',username:'',notifications:true,remember:false,notification_mode:'background'}};
+  const direct=await setup(old);
+  assert.equal(direct.field('auto_connect').checked,true);
+  await direct.submit();
+  assert.equal(direct.calls.at(-1)[1].settings.auto_connect,true);
+  direct.field('auto_connect').checked=false;
+  await direct.submit();
+  assert.equal(direct.calls.at(-1)[1].settings.auto_connect,false);
+  const saved=await setup({...old,config:{...old.config,auto_connect:false}});
+  assert.equal(saved.field('auto_connect').checked,false);
+  const local=await setup({...old,config:{...old.config,mode:'local',auto_connect:false}});
+  await local.submit();
+  assert.equal(local.calls.at(-1)[0],'local_connect');
+  assert.equal(local.calls.at(-1)[1].settings.auto_connect,false);
+  const relay=await setup({...old,config:{mode:'relay',origin:'https://relay.example',host_id:'office',auth:'none',remember:true,auto_connect:false},relay:{phase:'failed'}});
+  await relay.submit();
+  assert.equal(relay.calls.at(-1)[0],'relay_connect');
+  assert.equal(relay.calls.at(-1)[1].settings.auto_connect,false);
+});

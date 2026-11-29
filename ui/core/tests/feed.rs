@@ -55,6 +55,7 @@ fn fixture(
         notification_mode: NotificationMode::Background,
         remember: false,
         stop_with_window: false,
+        auto_connect: true,
     };
     (BoardClient::new(c, String::new()).unwrap(), handle)
 }
@@ -173,6 +174,7 @@ fn direct_transport_refuses_relay_configuration() {
         notification_mode: NotificationMode::Background,
         remember: true,
         stop_with_window: false,
+        auto_connect: true,
     };
     assert!(BoardClient::new(config, String::new()).is_err());
 }

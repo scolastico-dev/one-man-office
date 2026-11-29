@@ -30,6 +30,16 @@ username. **Treat as a new server** creates a fresh history when its database
 was replaced. Switching connections closes its board/forward windows. Closing
 the main desktop board hides the app to the tray (see below).
 
+**Connect automatically when omo ui starts** (`auto_connect`, on by default, like
+a "stay logged in" box) opens the saved connection by itself at start. It needs
+the details to be complete: a direct connection with a login that needs a secret
+connects only when the secret is remembered in the system credential store; a
+local connection starts or attaches to the local omo as the Connect button does;
+a relay connection reconnects with its saved trust. A connection saved before the
+option existed counts as on, so it connects on its first start after the update.
+With the option off, or with no saved connection, omo ui shows the connection
+window and waits. A failed automatic connection leaves that window open with the reason.
+
 ## Local omo and closing the window
 
 On Linux, Windows and macOS, choose **Local omo** and Connect. The app first
@@ -577,9 +587,9 @@ all warnings. Never upload the private keystore to either console.
   connection; remote pages cannot invoke them.
   Settings have `mode`, `origin`, `auth`, `username`, `secret`, `notifications`,
   `notification_mode` (`background` or `foreground`), `remember`, `reset_identity`
-  and `stop_with_window` (default false; "do not close to the tray"). Results contain public configuration, platform,
+  `stop_with_window` (default false; "do not close to the tray") and `auto_connect` (default true). Results contain public configuration, platform,
   connection/polling status, errors and pending recovery, never credentials.
-  `local_connect({settings:{notifications,remember,stop_with_window}})` discovers,
+  `local_connect({settings:{notifications,remember,stop_with_window,auto_connect}})` discovers,
   installs, attaches or starts the normal desktop omo. Android rejects it.
 - `windows.rs`: remote views, related child windows, the connection button (the tray menu is in `desktop.rs`)
   and window-close dispatch. `desktop.rs` owns the captured local instance,

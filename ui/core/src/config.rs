@@ -49,6 +49,12 @@ pub struct Config {
     pub remember: bool,
     #[serde(default)]
     pub stop_with_window: bool,
+    /// Connect when the app starts. A config saved before this choice existed counts as on.
+    #[serde(default = "default_true")]
+    pub auto_connect: bool,
+}
+fn default_true() -> bool {
+    true
 }
 impl Config {
     pub fn validate(&mut self, android: bool) -> Result<()> {

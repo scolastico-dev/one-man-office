@@ -29,6 +29,7 @@ fn config(address: std::net::SocketAddr, auth: Auth) -> Config {
         notification_mode: NotificationMode::Background,
         remember: false,
         stop_with_window: false,
+        auto_connect: true,
     }
 }
 fn fixture() -> serde_json::Value {

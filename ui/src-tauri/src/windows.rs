@@ -409,6 +409,7 @@ pub fn open_preview(
         notification_mode: omo_ui_core::NotificationMode::Background,
         remember: false,
         stop_with_window: false,
+        auto_connect: true,
     };
     let app_closed = app.clone();
     let closed_group = group.to_string();
