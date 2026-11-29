@@ -34,6 +34,14 @@ release's checksums and installs `omo` into `~/.local/bin`
 shell afterwards. `OMO_INSTALL_DIR` chooses another folder. To read the script
 first, download it and run it with `sh install.sh` (`.\install.ps1`).
 
+The omo ui, the native app for the board, has its own installers:
+`install-ui.sh` (Debian-based Linux; installs the release's `.deb` with `apt`
+and asks for `sudo`) and `install-ui.ps1` (Windows; runs the release's setup
+silently, for your user). Both verify the release checksum, and both need a
+release that carries the ui packages. On Android, download the signed APK from
+the [release page](https://github.com/scolastico-dev/one-man-office/releases/latest).
+See [omo ui](ui.md).
+
 `omo` must be on the `PATH` of the agents too, because they call `omo ai` by
 name.
 
