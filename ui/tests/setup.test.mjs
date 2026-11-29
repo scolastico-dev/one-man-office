@@ -90,7 +90,7 @@ test('only proved pairing exposes PIN and full key is inside Advanced', async ()
   const ui=await setup({android:false,connected:false,polling:false,error:'',relay:{phase:'awaiting_accept',pairing:info}});
   assert.equal(ui.element('pairing').hidden,false);
   assert.equal(ui.element('pair-pin').textContent,'007026');
-  assert.equal(ui.element('pair-command').textContent,'omo relay pair accept -- abcdefghijklmnopqrstuv 007026');
+  assert.equal(ui.element('pair-command').textContent,'omo relay pair accept 007026');
   assert.equal(ui.element('pair-key-command').textContent,'omo relay pair accept --public-key FULL_RAW_MLKEM_KEY -- abcdefghijklmnopqrstuv');
   const html=readFileSync(new URL('../setup/index.html',import.meta.url),'utf8');
   assert.match(html,/<details[^>]*>[\s\S]*?<summary>Advanced<\/summary>[\s\S]*?id="pair-public-key"[\s\S]*?id="pair-key-command"[\s\S]*?<\/details>/);
@@ -106,7 +106,7 @@ test('pairing commands protect leading-hyphen attempt ids and keys and preserve 
   const ui=await setup({android:false,connected:false,polling:false,error:'',relay:{phase:'awaiting_accept',pairing:{aid,pin:'007026',public_key}}});
   assert.equal(ui.element('pair-pin').textContent,'007026');
   await t.test('PIN command', () => {
-    assert.equal(ui.element('pair-command').textContent,'omo relay pair accept -- -AAAAAAAAAAAAAAAAAAAAA 007026');
+    assert.equal(ui.element('pair-command').textContent,'omo relay pair accept 007026');
   });
   await t.test('full-key command', () => {
     assert.equal(ui.element('pair-key-command').textContent,`omo relay pair accept --public-key ${public_key} -- -AAAAAAAAAAAAAAAAAAAAA`);

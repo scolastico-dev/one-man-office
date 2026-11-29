@@ -103,7 +103,7 @@ Only after mutual proof does Connection show the six-digit PIN (including leadin
 zeroes) and the exact command:
 
 ```sh
-omo relay pair accept -- <aid> <PIN>
+omo relay pair accept <PIN>
 ```
 
 Run that command locally on the real host. Acceptance is the entire ceremony:
@@ -652,7 +652,7 @@ The entry points for those consumers are:
 - `begin_pair().await` is an explicit human-authorized ceremony. It returns
   `Pairing`, with `info()` exposing `aid`, the six-character `pin`, full
   `public_key`, `host_fp` and `ui_id` only after verifying the possession proof.
-  The UI should show `omo relay pair accept --name <label> -- <aid> <PIN>`;
+  The UI should show `omo relay pair accept --name <label> <PIN>`;
   full-key acceptance belongs behind advanced options. `accepted().await`
   validates the encrypted acceptance and returns `RelaySession`.
 - `reconnect().await` authenticates against the saved host key/epoch and checks

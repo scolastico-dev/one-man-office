@@ -215,6 +215,43 @@ func TestPairProofAndAccept(t *testing.T) {
 	}
 }
 
+func TestPairAcceptsPINWithoutAID(t *testing.T) {
+	s := new(memoryPairStore)
+	h, _ := NewPairHost(testRoute(), identityFor(t, 1), s, func() time.Time { return time.Unix(100, 0) }, fixedRandom(5))
+	if e := h.Begin(); e != nil {
+		t.Fatal(e)
+	}
+	u, c, _ := NewPairUI(testRoute(), identityFor(t, 2), fixedRandom(6))
+	reply, e := h.Commit("a", c)
+	if e != nil {
+		t.Fatal(e)
+	}
+	reveal, e := u.Reveal(reply)
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, e := h.Reveal("a", reveal)
+	if e != nil {
+		t.Fatal(e)
+	}
+	context, e := p.AuthContext()
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, proof := completeAuth(t, context)
+	if e = h.Prove("a", proof); e != nil {
+		t.Fatal(e)
+	}
+	pin, e := p.PIN()
+	if e != nil {
+		t.Fatal(e)
+	}
+	action, e := h.Accept("a", nil, pin, nil)
+	if e != nil || action.Acceptance == nil || s.slot.Phase != PairAccepted {
+		t.Fatal(action, e)
+	}
+}
+
 func TestProvedPairRejectsWrongOrReusedAcceptance(t *testing.T) {
 	for _, mutation := range []string{"wrong-pin", "wrong-key", "duplicate-reveal", "wrong-proof", "ui-result", "disconnected"} {
 		t.Run(mutation, func(t *testing.T) {

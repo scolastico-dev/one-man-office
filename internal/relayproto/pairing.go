@@ -299,7 +299,10 @@ func (h *PairHost) Reveal(connection string, m Inner) (PairTranscript, error) {
 func (h *PairHost) Accept(connection string, aid []byte, pin string, publicKey []byte) (PairAction, error) {
 	var action PairAction
 	e := h.transition(func(s *PairSlot) error {
-		if !h.valid(s, PairProved, connection) || !bytes.Equal(aid, s.Transcript.AID) {
+		// The host has one pairing slot, so the six-digit PIN alone names it:
+		// an empty attempt id is allowed with a PIN, never with a full key.
+		aidOK := bytes.Equal(aid, s.Transcript.AID) || len(aid) == 0 && pin != "" && len(publicKey) == 0
+		if !h.valid(s, PairProved, connection) || !aidOK {
 			return ErrAuthentication
 		}
 		expected, e := s.Transcript.PIN()
