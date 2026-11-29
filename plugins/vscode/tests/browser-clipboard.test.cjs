@@ -101,3 +101,29 @@ test('the returned function restores what was there', () => {
   installClipboardFallback(none.scope)();
   assert.equal(none.navigator.clipboard, undefined);
 });
+
+function items(...types) {
+  return [{types: Object.keys(types[0]), getType: async type => ({text: async () => types[0][type]})}];
+}
+
+test('a refused text read with an image in the clipboard pastes nothing and shows no dialog', async () => {
+  const p = page({native: {
+    readText: async () => { throw new Error('no text in the clipboard'); },
+    read: async () => [{types: ['image/png'], getType: async () => ({text: async () => ''})}],
+    writeText: async () => {},
+  }});
+  installClipboardFallback(p.scope);
+  assert.equal(await p.navigator.clipboard.readText(), '');
+  assert.equal(p.document.body.children.length, 0);
+});
+
+test('a refused text read still gets the text the clipboard items hold', async () => {
+  const p = page({native: {
+    readText: async () => { throw new Error('refused'); },
+    read: async () => items({'text/plain': 'from items', 'image/png': ''}),
+    writeText: async () => {},
+  }});
+  installClipboardFallback(p.scope);
+  assert.equal(await p.navigator.clipboard.readText(), 'from items');
+  assert.equal(p.document.body.children.length, 0);
+});
