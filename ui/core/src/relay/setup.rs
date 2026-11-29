@@ -37,6 +37,10 @@ impl Drop for RelayConnection {
 impl RelayConnection {
     /// `new_pair` comes only from an explicit local user action. Restarts pass false.
     pub fn start(client: RelayClient, new_pair: bool) -> Self {
+        Self::start_named(client, new_pair, String::new())
+    }
+    /// A new pairing reports `device_name` to the host (empty: none).
+    pub fn start_named(client: RelayClient, new_pair: bool, device_name: String) -> Self {
         let cancel = CancellationToken::new();
         let stopping = cancel.clone();
         let (view, receiver) = watch::channel(RelayView {
@@ -57,7 +61,7 @@ impl RelayConnection {
                 let session = if new_pair {
                     let (completed, done) = tokio::sync::oneshot::channel();
                     pairing_done = Some(done);
-                    let pairing = client.begin_pair_observed(completed).await?;
+                    let pairing = client.begin_pair_observed(completed, &device_name).await?;
                     view.send_replace(RelayView {
                         phase: RelayPhase::AwaitingAccept,
                         pairing: Some(pairing.info().clone()),

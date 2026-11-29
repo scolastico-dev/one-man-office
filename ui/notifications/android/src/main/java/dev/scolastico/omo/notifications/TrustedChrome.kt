@@ -54,6 +54,26 @@ class TrustedChrome(private val activity:Activity, private val setup:WebView) {
         parent.addView(frame,index,layout)
         ViewCompat.requestApplyInsets(frame)
         showSetup()
+        frame.postDelayed(sampler,SAMPLE_MS)
+    }
+    private val sampler=object:Runnable {
+        override fun run() {
+            sample()
+            if(frame.isAttachedToWindow) frame.postDelayed(this,SAMPLE_MS)
+        }
+    }
+    /** Reads the visible document's own background so the bars around it follow its theme. */
+    fun sample() {
+        val visible=board?.takeIf {it.visibility==View.VISIBLE} ?: setup
+        visible.evaluateJavascript(SAMPLE_SCRIPT) {raw -> applyColor(parseCssColor(raw))}
+    }
+    fun applyColor(color:Int?) {
+        if(color==null) return
+        frame.setBackgroundColor(color)
+        val light=(0.299*Color.red(color)+0.587*Color.green(color)+0.114*Color.blue(color))>140
+        val text=if(light) Color.BLACK else Color.WHITE
+        caption.setTextColor(text)
+        connection.setTextColor(text)
     }
     fun showBoard(view:WebView) {
         board?.let { if(it!==view) {frame.removeView(it);it.destroy()} }
@@ -85,4 +105,18 @@ class TrustedChrome(private val activity:Activity, private val setup:WebView) {
         browserHidden=true
         showSetup()
     }
+}
+
+private const val SAMPLE_MS=1500L
+private const val SAMPLE_SCRIPT="(function(){var c=function(e){return e?getComputedStyle(e).backgroundColor:''};var v=c(document.body);if(!v||v==='transparent'||/rgba\\(.*,\\s*0\\)$/.test(v))v=c(document.documentElement);return v})()"
+
+/** An opaque `rgb(...)`/`rgba(...)` value as `evaluateJavascript` returns it (a quoted JSON string), else null. */
+fun parseCssColor(raw:String?):Int? {
+    val text=raw?.trim()?.removeSurrounding("\"") ?: return null
+    val match=Regex("""^rgba?\(\s*(\d{1,3})[,\s]+(\d{1,3})[,\s]+(\d{1,3})(?:[,\s/]+([0-9.]+%?))?\s*\)$""").matchEntire(text) ?: return null
+    val (r,g,b)=match.groupValues.drop(1).take(3).map {it.toInt()}
+    if(r>255||g>255||b>255) return null
+    val alpha=match.groupValues[4]
+    if(alpha.isNotEmpty() && (alpha.endsWith("%") || alpha.toDoubleOrNull()!=1.0)) return null
+    return Color.rgb(r,g,b)
 }

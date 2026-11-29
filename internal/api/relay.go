@@ -29,6 +29,8 @@ type RelayPending struct {
 	Expires time.Time `json:"expires"`
 	AID     string    `json:"aid"`
 	UIID    string    `json:"ui_id"`
+	// Name is the device's own, unproved name ("" when it sent none).
+	Name string `json:"name"`
 }
 type RelayDevice struct {
 	UIID            string    `json:"ui_id"`

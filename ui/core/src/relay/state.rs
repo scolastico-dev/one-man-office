@@ -252,6 +252,10 @@ impl Inner {
         Identity::import(&wire::unb64(&self.snapshot()?.seed)?)
     }
     pub fn prepare_commit(&self) -> Result<Value> {
+        self.prepare_commit_named("")
+    }
+    /// `name` is the device's own name for the host's pairing list; empty sends none.
+    pub fn prepare_commit_named(&self, name: &str) -> Result<Value> {
         let mut s = self.snapshot()?;
         if s.attempt.is_some() {
             return Err("A saved relay attempt already exists; reconnect or explicitly discard an unproved attempt.".into());
@@ -266,7 +270,13 @@ impl Inner {
             host: None,
         });
         self.save(s)?;
-        Ok(json!({"v":1,"type":"pair.commit","aid":wire::b64(&aid),"C":wire::b64(&c)}))
+        let mut commit =
+            json!({"v":1,"type":"pair.commit","aid":wire::b64(&aid),"C":wire::b64(&c)});
+        let name = crate::config::clean_device_name(name);
+        if !name.is_empty() {
+            commit["name"] = Value::String(name);
+        }
+        Ok(commit)
     }
     pub fn reveal(&self, response: &Value) -> Result<(Value, PairTranscript)> {
         let mut s = self.snapshot()?;

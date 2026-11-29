@@ -25,6 +25,8 @@ pub(crate) struct RelaySettings {
     stop_with_window: bool,
     #[serde(default = "default_true")]
     auto_connect: bool,
+    #[serde(default)]
+    device_name: String,
 }
 fn default_true() -> bool {
     true
@@ -50,6 +52,7 @@ pub(crate) async fn relay_connect(
             notification_mode: settings.notification_mode,
             stop_with_window: settings.stop_with_window && cfg!(not(target_os = "android")),
             auto_connect: settings.auto_connect,
+            device_name: omo_ui_core::clean_device_name(&settings.device_name),
         };
         config.validate(cfg!(target_os = "android"))?;
         let mut admission = settings.admission;
@@ -102,6 +105,7 @@ pub(crate) fn start(
     admission: Option<String>,
     resume_worker: bool,
 ) -> Result<()> {
+    let device_name = config.device_name.clone();
     stop(app)?;
     let state = app.state::<Shell>();
     // Connecting and restoring both apply the saved "do not close to the tray" choice.
@@ -150,7 +154,7 @@ pub(crate) fn start(
     }
     let notifier_client = client.clone();
     let owner = Arc::new(tauri::async_runtime::block_on(async {
-        RelayConnection::start(client, new_pair)
+        RelayConnection::start_named(client, new_pair, device_name)
     }));
     *state
         .relay

@@ -160,6 +160,9 @@ func addRelayCommand(root *cobra.Command) {
 			return e
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "%s\naid: %s\nui_id: %s\nexpires: %s\n", p.Phase, p.AID, p.UIID, p.Expires.UTC().Format("2006-01-02T15:04:05Z"))
+		if p.Name != "" {
+			fmt.Fprintf(cmd.OutOrStdout(), "device name (as the device reports it): %q\n", p.Name)
+		}
 		return nil
 	}}
 	var publicKey, name string
@@ -190,7 +193,7 @@ func addRelayCommand(root *cobra.Command) {
 		return nil
 	}}
 	accept.Flags().StringVar(&publicKey, "public-key", "", "Full unpadded base64url ML-KEM-768 public key (not a fingerprint)")
-	accept.Flags().StringVar(&name, "name", "", "Local device label")
+	accept.Flags().StringVar(&name, "name", "", "Local device label (default: the name the device reported)")
 	cancel := &cobra.Command{Use: "cancel", Short: "Spend the current pairing slot", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		c, e := newRelayClient()
 		if e != nil {

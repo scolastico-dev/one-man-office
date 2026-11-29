@@ -129,4 +129,22 @@ class TrustedChromeTest {
         assertEquals("omo ui · Host content",chrome.caption.text.toString())
         assertEquals(android.view.View.GONE,web.visibility)
     }
+    @Test fun css_colors_are_read_only_when_opaque() {
+        assertEquals(android.graphics.Color.rgb(18,18,18),parseCssColor("\"rgb(18, 18, 18)\""))
+        assertEquals(android.graphics.Color.rgb(1,2,3),parseCssColor("\"rgba(1, 2, 3, 1)\""))
+        assertNull(parseCssColor("\"rgba(0, 0, 0, 0)\""))
+        assertNull(parseCssColor("\"transparent\""))
+        assertNull(parseCssColor("null"))
+        assertNull(parseCssColor("\"rgb(300, 0, 0)\""))
+    }
+    @Test fun the_bars_take_the_documents_color_and_a_readable_caption() {
+        val activity=Robolectric.buildActivity(Activity::class.java).setup().get()
+        val web=WebView(activity);activity.setContentView(web)
+        val chrome=TrustedChrome(activity,web)
+        chrome.applyColor(android.graphics.Color.rgb(18,18,18))
+        assertEquals(android.graphics.Color.rgb(18,18,18),(chrome.frame.background as android.graphics.drawable.ColorDrawable).color)
+        assertEquals(android.graphics.Color.WHITE,chrome.caption.currentTextColor)
+        chrome.applyColor(android.graphics.Color.rgb(248,250,252))
+        assertEquals(android.graphics.Color.BLACK,chrome.caption.currentTextColor)
+    }
 }

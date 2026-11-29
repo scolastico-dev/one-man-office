@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -61,6 +62,17 @@ type Inner struct {
 	Session    Bytes   `json:"session"`
 	Seq        Counter `json:"seq"`
 	Ciphertext Bytes   `json:"ciphertext"`
+	// Name is the device's own name, an optional label on pair.commit only. It is
+	// not part of the pairing proof: the host shows it as claimed, never as trusted.
+	Name string `json:"name"`
+}
+
+// MaxDeviceName is the longest device name in bytes.
+const MaxDeviceName = 128
+
+// ValidDeviceName reports whether name is a label a host may store and show.
+func ValidDeviceName(name string) bool {
+	return len(name) <= MaxDeviceName && utf8.ValidString(name) && strings.IndexFunc(name, unicode.IsControl) < 0
 }
 
 // PlainRecord is the strict encrypted control/stream union. The pair.confirm
@@ -95,7 +107,7 @@ var controlFields = map[string]string{
 	"notification.reply": "qid body", "notification.empty": "qid", "notification.cancel": "qid",
 }
 var innerFields = map[string]string{
-	"pair.commit": "aid C", "pair.host": "aid window pair_epoch pkH rh", "pair.reveal": "aid pkU ru",
+	"pair.commit": "aid C name?", "pair.host": "aid window pair_epoch pkH rh", "pair.reveal": "aid pkU ru",
 	"auth.init": "host_fp ui_id pair_epoch nu ctH", "auth.challenge": "nh ctU proofH", "auth.finish": "proofU",
 	"pair.auth.init": "host_fp ui_id pair_epoch nu ctH", "pair.auth.challenge": "nh ctU proofH", "pair.auth.finish": "proofU",
 	"record": "session seq ciphertext",
@@ -134,9 +146,21 @@ func fieldSet(kind string, schema map[string]string) (map[string]bool, error) {
 	}
 	set := map[string]bool{"v": true, "type": true}
 	for _, k := range strings.Fields(fields) {
-		set[k] = true
+		set[strings.TrimSuffix(k, "?")] = true
 	}
 	return set, nil
+}
+
+// optionalFields names the fields of a kind written with a trailing "?": they may
+// be absent but never null.
+func optionalFields(kind string, schema map[string]string) map[string]bool {
+	out := map[string]bool{}
+	for _, k := range strings.Fields(schema[kind]) {
+		if name, ok := strings.CutSuffix(k, "?"); ok {
+			out[name] = true
+		}
+	}
+	return out
 }
 func encodeUnion(m any, kind string, schema map[string]string, limit int) ([]byte, error) {
 	set, e := fieldSet(kind, schema)
@@ -144,11 +168,15 @@ func encodeUnion(m any, kind string, schema map[string]string, limit int) ([]byt
 		return nil, e
 	}
 	out := map[string]any{}
+	optional := optionalFields(kind, schema)
 	v := reflect.ValueOf(m)
 	typ := v.Type()
 	for i := 0; i < v.NumField(); i++ {
 		name := typ.Field(i).Tag.Get("json")
 		if set[name] {
+			if optional[name] && v.Field(i).IsZero() {
+				continue
+			}
 			out[name] = v.Field(i).Interface()
 		} else if !v.Field(i).IsZero() {
 			return nil, ErrProtocol
@@ -178,7 +206,14 @@ func decodeUnion(b []byte, dst any, schema map[string]string, limit int) error {
 	if e != nil {
 		return e
 	}
-	if len(fields) != len(set) {
+	optional := optionalFields(kind, schema)
+	missing := 0
+	for k := range optional {
+		if _, ok := fields[k]; !ok {
+			missing++
+		}
+	}
+	if len(fields)+missing != len(set) {
 		return ErrProtocol
 	}
 	for k, raw := range fields {
@@ -244,7 +279,7 @@ func (m Inner) validate() error {
 	}
 	switch m.Type {
 	case "pair.commit":
-		if len(m.AID) != 16 || len(m.C) != 48 {
+		if len(m.AID) != 16 || len(m.C) != 48 || !ValidDeviceName(m.Name) {
 			return ErrProtocol
 		}
 	case "pair.host":

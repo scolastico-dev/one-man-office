@@ -25,7 +25,7 @@
     window.close = () => { window.location.href = 'omo-ui:close'; };
   }
   const configure = () => {
-    if (window !== window.top || document.getElementById('omo-ui-connection')) return;
+    if (config.connectionButton === false || window !== window.top || document.getElementById('omo-ui-connection')) return;
     const button = document.createElement('button');
     button.id = 'omo-ui-connection';
     button.type = 'button';

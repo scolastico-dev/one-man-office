@@ -114,7 +114,7 @@ func (s *Server) relayPairPending(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, relayOperationError(e))
 		return
 	}
-	writeJSON(w, http.StatusOK, api.RelayPending{Phase: string(pending.Phase), Expires: pending.Expires, AID: pending.AID, UIID: pending.UIID})
+	writeJSON(w, http.StatusOK, api.RelayPending{Phase: string(pending.Phase), Expires: pending.Expires, AID: pending.AID, UIID: pending.UIID, Name: pending.Name})
 }
 func (s *Server) relayPairCancel(w http.ResponseWriter, r *http.Request) {
 	if !relayEmpty(w, r) {

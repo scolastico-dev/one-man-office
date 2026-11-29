@@ -23,12 +23,21 @@ pub enum Auth {
     Token,
     Basic,
 }
-#[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum NotificationMode {
-    #[default]
     Background,
     Foreground,
+}
+impl Default for NotificationMode {
+    /// Android checks often, with a visible notification, unless the user picks the periodic mode.
+    fn default() -> Self {
+        if cfg!(target_os = "android") {
+            Self::Foreground
+        } else {
+            Self::Background
+        }
+    }
 }
 /// Public configuration only. Secrets live in the native credential store or session memory.
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
@@ -52,6 +61,22 @@ pub struct Config {
     /// Connect when the app starts. A config saved before this choice existed counts as on.
     #[serde(default = "default_true")]
     pub auto_connect: bool,
+    /// How this device calls itself; a relay pairing reports it to the host.
+    #[serde(default)]
+    pub device_name: String,
+}
+/// The longest device name omo's host accepts.
+pub const MAX_DEVICE_NAME: usize = 128;
+/// A device name the host accepts: at most 128 bytes, valid text without control characters.
+pub fn clean_device_name(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.trim().chars().filter(|c| !c.is_control()) {
+        if out.len() + c.len_utf8() > MAX_DEVICE_NAME {
+            break;
+        }
+        out.push(c);
+    }
+    out.trim().to_string()
 }
 fn default_true() -> bool {
     true

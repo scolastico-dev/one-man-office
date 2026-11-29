@@ -320,7 +320,7 @@ fn union(value: &Value, layer: &str) -> Result<()> {
         ("control", "notification.get") => "qid host_id ui_id request_header request_mac",
         ("control", "notification.reply") => "qid body",
         ("control", "notification.empty" | "notification.cancel") => "qid",
-        ("inner", "pair.commit") => "aid C",
+        ("inner", "pair.commit") => "aid C name?",
         ("inner", "pair.host") => "aid window pair_epoch pkH rh",
         ("inner", "pair.reveal") => "aid pkU ru",
         ("inner", "auth.init" | "pair.auth.init") => "host_fp ui_id pair_epoch nu ctH",
@@ -337,9 +337,23 @@ fn union(value: &Value, layer: &str) -> Result<()> {
         ("plain", "stream.reset") => "id code",
         _ => return Err(protocol()),
     };
-    exact(value, &format!("v type {fields}"), "")?;
-    for key in fields.split_whitespace() {
+    // A field written `name?` may be absent, never null.
+    let present: Vec<&str> = fields
+        .split_whitespace()
+        .filter_map(|f| match f.strip_suffix('?') {
+            Some(optional) => value.get(optional).map(|_| optional),
+            None => Some(f),
+        })
+        .collect();
+    exact(value, &format!("v type {}", present.join(" ")), "")?;
+    for key in present {
         match key {
+            "name" => {
+                let name = string(value, key)?;
+                require(
+                    !name.is_empty() && name.len() <= 128 && !name.chars().any(char::is_control),
+                )?
+            }
             "host_id" => require(valid_host_id(string(value, key)?))?,
             "host_fp" | "ui_id" => fingerprint(value, key)?,
             "registration" | "connection" | "qid" | "aid" | "window" | "pair_epoch" => {
