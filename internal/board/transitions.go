@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/scolastico-dev/one-man-office/internal/api"
 	"github.com/scolastico-dev/one-man-office/internal/db"
+	"github.com/scolastico-dev/one-man-office/internal/images"
 )
 
 // Actions recorded in ticket.moved events.
@@ -144,7 +146,57 @@ func (b *Board) copyCancelled(ctx context.Context, a Actor, t api.Ticket) (api.T
 			req.DependsOn = append(req.DependsOn, n)
 		}
 	}
-	return b.Create(ctx, a, req)
+	copied := b.copyImageFiles(ctx, a, &req)
+	out, err := b.Create(ctx, a, req)
+	if err != nil {
+		for _, c := range copied {
+			_ = b.imageFiles.Remove(c.ID, c.ContentType)
+		}
+		return api.Ticket{}, err
+	}
+	for _, c := range copied {
+		if _, err := b.AddImage(ctx, a, int64(out.Number), c); err != nil {
+			_ = b.imageFiles.Remove(c.ID, c.ContentType)
+		}
+	}
+	return out, nil
+}
+
+// copyImageFiles gives the copy images of its own: the images its
+// description shows are copied to new files and the references in req are
+// rewritten to them, because an image belongs to one ticket (its read scope
+// and its expiry follow that ticket). It returns the new images, to be
+// recorded on the copy. An image that is expired or whose file is gone is
+// left as written.
+func (b *Board) copyImageFiles(ctx context.Context, a Actor, req *api.CreateTicket) []NewImage {
+	if b.imageFiles == nil {
+		return nil
+	}
+	var out []NewImage
+	newID := map[string]string{}
+	text := req.Description
+	for _, ref := range images.Refs(req.Description) {
+		if _, done := newID[ref.ID]; done {
+			continue
+		}
+		old, err := b.Image(ctx, a, ref.ID)
+		if err != nil || old.State != api.ImageStored {
+			continue
+		}
+		data, err := b.imageFiles.Read(old.ID, old.ContentType)
+		if err != nil {
+			continue
+		}
+		id := images.NewID()
+		if err := b.imageFiles.Write(id, old.ContentType, data); err != nil {
+			continue
+		}
+		newID[ref.ID] = id
+		out = append(out, NewImage{ID: id, Name: old.Name, ContentType: old.ContentType, Size: int64(len(data))})
+		text = strings.ReplaceAll(text, "omo-image:"+ref.ID, "omo-image:"+id)
+	}
+	req.Description = text
+	return out
 }
 
 // invalidMove explains why a drag from t's column to col is not possible.

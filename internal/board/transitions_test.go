@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/scolastico-dev/one-man-office/internal/api"
 	"github.com/scolastico-dev/one-man-office/internal/db"
+	"github.com/scolastico-dev/one-man-office/internal/images"
 )
 
 // force puts a ticket into a column directly in the database, bypassing the
@@ -730,5 +732,55 @@ func TestMoveCancelledTaskOfDoneStoryCopiesWithoutStory(t *testing.T) {
 	}
 	if got.Story != nil || got.Column != api.ColumnPlanning {
 		t.Errorf("story %v column %s", got.Story, got.Column)
+	}
+}
+
+func TestMoveCancelledToPlanningCopiesTheImages(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	store := images.NewStore(t.TempDir())
+	b.imageFiles = store
+	png := []byte("not really a png, the board never looks")
+
+	oldID := images.NewID()
+	if err := store.Write(oldID, images.TypePNG, png); err != nil {
+		t.Fatal(err)
+	}
+	orig := mustCreate(t, b, User, api.CreateTicket{
+		Type: api.TypeTask, Title: "Pic", Projects: []string{"api"},
+		Description: "see " + images.Markdown("shot.png", oldID) + " and " + images.Markdown("shot.png", oldID),
+	})
+	if _, err := b.AddImage(ctx, User, int64(orig.Number), NewImage{ID: oldID, Name: "shot.png", ContentType: images.TypePNG, Size: int64(len(png))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Cancel(ctx, User, int64(orig.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := b.Move(ctx, User, int64(orig.Number), api.MoveRequest{Column: api.ColumnPlanning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got.Description, oldID) {
+		t.Fatalf("the copy still refers to the original's image: %q", got.Description)
+	}
+	refs := images.Refs(got.Description)
+	if len(refs) != 2 || refs[0].ID != refs[1].ID || refs[0].Alt != "shot.png" {
+		t.Fatalf("refs %+v", refs)
+	}
+	own, err := b.TicketImages(ctx, User, int64(got.Number))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(own) != 1 || own[0].ID != refs[0].ID || own[0].Name != "shot.png" || own[0].Size != int64(len(png)) {
+		t.Fatalf("copy's images %+v", own)
+	}
+	data, err := store.Read(own[0].ID, images.TypePNG)
+	if err != nil || string(data) != string(png) {
+		t.Fatalf("copy's file: %q, %v", data, err)
+	}
+	kept, err := b.TicketImages(ctx, User, int64(orig.Number))
+	if err != nil || len(kept) != 1 || kept[0].ID != oldID || !store.Present(oldID, images.TypePNG) {
+		t.Fatalf("the original lost its image: %+v %v", kept, err)
 	}
 }
