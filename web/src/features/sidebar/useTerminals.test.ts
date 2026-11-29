@@ -31,7 +31,7 @@ afterEach(() => {
 
 async function open() {
   const omo = new FakeOmo()
-  const server = { list: [] as UserTerminal[], fail: '', reads: 0, sent: [] as string[], refuse: null as ApiError | null }
+  const server = { list: [] as UserTerminal[], fail: '', reads: 0, sent: [] as string[], refuse: null as ApiError | null, gate: null as Promise<void> | null }
   const makeClient = (o: ClientOptions): ApiClient => {
     const base = omo.makeClient(o)
     return {
@@ -45,6 +45,7 @@ async function open() {
       send: async <T>(method: string, path: string, body?: unknown): Promise<ApiResult<T>> => {
         server.sent.push(`${method} ${path} ${JSON.stringify(body ?? null)}`)
         if (server.refuse) throw server.refuse
+        if (method === 'POST') await server.gate
         if (method === 'POST') return { data: shell({ id: 'new', ...(body as object) }) as T, eventId: null }
         return { data: undefined as T, eventId: null }
       },
@@ -163,4 +164,21 @@ test('an older list never replaces a newer one when two reads answer the other w
   older!([shell({ id: 'before' })])
   await flushPromises()
   expect(ids(shared.terminals)).toEqual(['now'])
+})
+
+test('a shell that exited and was removed before the open answer arrives does not come back', async () => {
+  const { omo, server, terminals } = await open()
+  let release = () => {}
+  server.gate = new Promise<void>((resolve) => (release = resolve))
+  const opening = terminals.open({ home: true })
+  await flushPromises()
+
+  omo.emit('terminal.opened', { terminal: shell({ id: 'new' }) })
+  omo.emit('terminal.exited', { terminal: shell({ id: 'new', state: 'exited', ended_at: '2026-11-15T10:01:00Z' }) })
+  omo.emit('terminal.closed', { terminal: shell({ id: 'new', state: 'exited', ended_at: '2026-11-15T10:01:00Z' }) })
+  release()
+  await opening
+  await flushPromises()
+
+  expect(ids(terminals)).toEqual([])
 })

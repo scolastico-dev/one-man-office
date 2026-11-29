@@ -274,8 +274,30 @@ test('a terminal that stopped trying while the network was down connects again o
   }
 })
 
-test('a shell that exits stays listed as exited until it is removed; a second tab sees the new shell', async ({ page, context, omo }) => {
+test('a shell that exits is removed by itself by default, in every tab', async ({ page, context, omo }) => {
   try {
+    await openBoard(page, omo)
+    const second = await context.newPage()
+    await openBoard(second, omo)
+    await openTerminalsTab(page)
+    await openTerminalsTab(second)
+
+    await newTerminal(sidebar(page))
+    await expect(sidebar(second).locator('[data-terminal-row]')).toHaveCount(1)
+
+    await typeInTerminal(page, terminalIn(sidebar(page)), 'exit')
+    await expect(sidebar(page).locator('[data-terminal-row]')).toHaveCount(0, { timeout: 15_000 })
+    await expect(sidebar(page).getByText('No terminal is open.')).toBeVisible()
+    await expect(sidebar(second).getByText('No terminal is open.')).toBeVisible()
+    await expectNoShellsLeft(omo)
+  } finally {
+    await closeAll(omo)
+  }
+})
+
+test('with automatic removal off, a shell that exits stays listed as exited until it is removed; a second tab sees the new shell', async ({ page, context, omo }) => {
+  try {
+    await omo.api('PATCH', '/api/settings', { ui: { terminal_remove_on_exit: false } })
     await openBoard(page, omo)
     const second = await context.newPage()
     await openBoard(second, omo)

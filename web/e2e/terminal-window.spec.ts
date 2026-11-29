@@ -305,8 +305,9 @@ test('a new window opens at the size remembered for its kind', async ({ page, om
   }
 })
 
-test('a shell that exits in its window says so there and offers to close it; the main window shows its normal ended state', async ({ page, omo }) => {
+test('a shell that exits in its window says so there and offers to close it; the main window shows its normal ended state (automatic removal off)', async ({ page, omo }) => {
   try {
+    await omo.api('PATCH', '/api/settings', { ui: { terminal_remove_on_exit: false } })
     await openBoard(page, omo)
     await openHomeShell(page)
     const popup = await popOut(page, 'Open the terminal Home in its own window')

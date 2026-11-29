@@ -133,9 +133,17 @@ export function createTerminals(deps: TerminalsDeps): Shared {
     loaded,
     count: computed(() => byId.value.size),
     async open(req) {
-      const { data } = await openTerminal(client, req)
-      put(data)
-      return data
+      // Events that arrive before the answer are newer than it: a shell that
+      // exited and was removed meanwhile must not come back as running.
+      const meanwhile: Meanwhile = { gone: new Set(), seen: new Map() }
+      inflight.add(meanwhile)
+      try {
+        const { data } = await openTerminal(client, req)
+        if (!meanwhile.gone.has(data.id)) put(meanwhile.seen.get(data.id) ?? data)
+        return data
+      } finally {
+        inflight.delete(meanwhile)
+      }
     },
     async close(id) {
       await closeTerminal(client, id)
