@@ -56,6 +56,7 @@ fn fixture(
         remember: false,
         stop_with_window: false,
         auto_connect: true,
+        device_name: String::new(),
     };
     (BoardClient::new(c, String::new()).unwrap(), handle)
 }
@@ -175,6 +176,7 @@ fn direct_transport_refuses_relay_configuration() {
         remember: true,
         stop_with_window: false,
         auto_connect: true,
+        device_name: String::new(),
     };
     assert!(BoardClient::new(config, String::new()).is_err());
 }

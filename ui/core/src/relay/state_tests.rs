@@ -168,3 +168,24 @@ fn notification_export_requires_accepted_trust_and_contains_no_pairing_key() {
     assert!(exported.get("seed").is_none());
     assert!(exported.get("attempt").is_none());
 }
+#[test]
+fn commit_carries_only_a_clean_device_name() {
+    let v = Arc::new(Vault::default());
+    let commit = client(&v)
+        .inner
+        .prepare_commit_named("  Joschuas\u{7} Pixel 9 Pro ")
+        .unwrap();
+    assert_eq!(commit["name"], "Joschuas Pixel 9 Pro");
+    wire::encode_inner(&commit).unwrap();
+    let anonymous = client(&Arc::new(Vault::default()))
+        .inner
+        .prepare_commit_named("  ")
+        .unwrap();
+    assert!(anonymous.get("name").is_none());
+    wire::encode_inner(&anonymous).unwrap();
+    let mut bad = anonymous.clone();
+    bad["name"] = Value::Null;
+    assert!(wire::encode_inner(&bad).is_err());
+    bad["name"] = Value::String("x".repeat(129));
+    assert!(wire::encode_inner(&bad).is_err());
+}

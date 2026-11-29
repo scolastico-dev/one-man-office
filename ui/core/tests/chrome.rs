@@ -70,7 +70,19 @@ fn native_open_decodes_destination_and_only_accepts_explicit_boolean_options() {
     assert_eq!(parsed.target.as_str(), "https://app.example/a%3Fb?q=%2F#L2");
     assert!(parsed.hidden);
     assert_eq!(parsed.focus_key, None);
+    // The tunnel address is for the Android app; the desktop reads the same envelope and ignores it.
+    let tunnel = "omo-ui:open?url=https%3A%2F%2Fapp.example%2F&tunnel=http%3A%2F%2Fapp-0123456789abcdef0123456789abcdef.omo%2Fstart";
+    assert_eq!(
+        browser_open_request(&tunnel.parse().unwrap())
+            .unwrap()
+            .target
+            .as_str(),
+        "https://app.example/"
+    );
     for invalid in [
+        "omo-ui:open?url=https%3A%2F%2Fhost%2F&tunnel=https%3A%2F%2Fhost%2F",
+        "omo-ui:open?url=https%3A%2F%2Fhost%2F&tunnel=javascript%3Aalert(1)",
+        "omo-ui:open?url=https%3A%2F%2Fhost%2F&tunnel=http%3A%2F%2Fa.omo%2F&tunnel=http%3A%2F%2Fa.omo%2F",
         "omo-ui:open?url=javascript%3Aalert(1)",
         "omo-ui:open?url=file%3A%2F%2F%2Fetc%2Fpasswd",
         "omo-ui:open?url=https%3A%2F%2Fuser%3Apass%40host%2F",

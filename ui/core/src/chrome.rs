@@ -68,7 +68,7 @@ pub fn browser_open_request(request: &url::Url) -> Option<BrowserOpen> {
     {
         return None;
     }
-    let (mut target, mut hidden, mut focus_key) = (None, None, None);
+    let (mut target, mut hidden, mut tunnel, mut focus_key) = (None, None, false, None);
     for (key, value) in request.query_pairs() {
         match key.as_ref() {
             "url" if target.is_none() => {
@@ -88,6 +88,15 @@ pub fn browser_open_request(request: &url::Url) -> Option<BrowserOpen> {
                     return None;
                 }
                 focus_key = Some(value.into_owned());
+            }
+            // The forward's tunnel address is for the Android app, which reaches omo's apps
+            // that way; a desktop window has its own routing and only checks the shape.
+            "tunnel" if !tunnel => {
+                let url = url::Url::parse(&value).ok()?;
+                if url.scheme() != "http" || !url.host_str()?.ends_with(".omo") {
+                    return None;
+                }
+                tunnel = true;
             }
             _ => return None,
         }

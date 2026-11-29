@@ -360,22 +360,31 @@ impl RelayClient {
     /// Explicit human-authorized new ceremony. No automatic fallback from a
     /// failed reconnect. Saves commitment and consumed reveal before sending.
     pub async fn begin_pair(&self) -> Result<Pairing> {
-        self.begin_pair_inner(None).await
+        self.begin_pair_inner(None, "").await
+    }
+    /// Like `begin_pair`, reporting the device's name to the host with the first message.
+    pub async fn begin_pair_named(&self, name: &str) -> Result<Pairing> {
+        self.begin_pair_inner(None, name).await
     }
     pub(super) async fn begin_pair_observed(
         &self,
         completed: oneshot::Sender<()>,
+        name: &str,
     ) -> Result<Pairing> {
-        self.begin_pair_inner(Some(completed)).await
+        self.begin_pair_inner(Some(completed), name).await
     }
-    async fn begin_pair_inner(&self, completed: Option<oneshot::Sender<()>>) -> Result<Pairing> {
+    async fn begin_pair_inner(
+        &self,
+        completed: Option<oneshot::Sender<()>>,
+        name: &str,
+    ) -> Result<Pairing> {
         let gate = self
             .inner
             .gate
             .clone()
             .try_lock_owned()
             .map_err(|_| "Relay connection is busy.")?;
-        let commit = self.inner.prepare_commit()?;
+        let commit = self.inner.prepare_commit_named(name)?;
         let s = self.inner.snapshot()?;
         let mut t = Transport::open(&s.route, s.admission.as_deref(), gate, completed).await?;
         transition(&t.status, SessionStatus::Pairing)?;

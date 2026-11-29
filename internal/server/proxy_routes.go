@@ -26,6 +26,17 @@ type proxyOpenResult struct {
 	HideBrowserControls bool   `json:"hide_browser_controls,omitempty"`
 	FocusExistingWindow bool   `json:"focus_existing_window,omitempty"`
 	URL                 string `json:"url"`
+	// TunnelURL is the forward's address for a native app that reaches it through the
+	// registered-forward tunnel; empty when the start path cannot be carried in one.
+	TunnelURL string `json:"tunnel_url,omitempty"`
+}
+
+func proxyTunnelURL(f api.ProxyForward) string {
+	p := f.StartPath
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.Contains(p, "#") || strings.ContainsFunc(p, func(r rune) bool { return r < 0x20 || r == 0x7f }) || strings.Contains(strings.SplitN(p, "?", 2)[0], `\`) {
+		return ""
+	}
+	return "http://" + forwardTunnelVirtualHost(f) + p
 }
 
 // proxyOrigin derives the browser origin from the accepted Host and deployment
@@ -102,7 +113,7 @@ func (s *Server) openProxyForward(w http.ResponseWriter, r *http.Request) {
 	dest := s.proxyOpenDestination(r, f)
 	if s.opts.Config.Auth == "basic" || s.opts.Config.Auth == "none" {
 		s.setProxyCookie(w, r, proxy.ForwardCookie, f.ID)
-		writeJSON(w, 200, proxyOpenResult{URL: dest.URL, HideBrowserControls: f.HideBrowserControls, FocusExistingWindow: f.FocusExistingWindow})
+		writeJSON(w, 200, proxyOpenResult{URL: dest.URL, HideBrowserControls: f.HideBrowserControls, FocusExistingWindow: f.FocusExistingWindow, TunnelURL: proxyTunnelURL(f)})
 		return
 	}
 	grant, err := s.proxyAuth.issue(dest, time.Now())
@@ -124,7 +135,7 @@ func (s *Server) openProxyForward(w http.ResponseWriter, r *http.Request) {
 		}
 		s.setProxyCookie(w, r, proxy.ForwardCookie, f.ID)
 	}
-	writeJSON(w, 200, proxyOpenResult{URL: dest.Origin + proxyInternalPrefix + "bootstrap#" + grant, HideBrowserControls: f.HideBrowserControls, FocusExistingWindow: f.FocusExistingWindow})
+	writeJSON(w, 200, proxyOpenResult{URL: dest.Origin + proxyInternalPrefix + "bootstrap#" + grant, HideBrowserControls: f.HideBrowserControls, FocusExistingWindow: f.FocusExistingWindow, TunnelURL: proxyTunnelURL(f)})
 }
 
 func (s *Server) setProxyCookie(w http.ResponseWriter, r *http.Request, name, value string) {

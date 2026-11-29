@@ -11,6 +11,14 @@ use tokio::{
     task::{JoinHandle, JoinSet},
 };
 
+/// What a listener serves: one registered app over plain TCP, one app's virtual host over
+/// SOCKS, or every registered app's virtual host over SOCKS (the id is read from the host).
+#[derive(Clone)]
+enum Target {
+    Local(String),
+    Preview(String, String),
+    Apps,
+}
 pub struct ForwardListener {
     address: SocketAddr,
     error: Arc<Mutex<String>>,
@@ -20,17 +28,17 @@ pub struct ForwardListener {
 impl ForwardListener {
     /// Port zero asks the OS for a private candidate; user input uses `local_port`.
     pub async fn local(connector: ForwardConnector, id: String, port: u16) -> Result<Self> {
-        Self::start(connector, id, port, None).await
+        Self::start(connector, port, Target::Local(id)).await
     }
     pub async fn preview(connector: ForwardConnector, id: String, host: String) -> Result<Self> {
-        Self::start(connector, id, 0, Some(host)).await
+        Self::start(connector, 0, Target::Preview(id, host)).await
     }
-    async fn start(
-        connector: ForwardConnector,
-        id: String,
-        port: u16,
-        host: Option<String>,
-    ) -> Result<Self> {
+    /// One private SOCKS listener for every registered app: the connection names the app by
+    /// its virtual host (`<name>-<id>.omo` at port 80), and the server checks that host again.
+    pub async fn apps(connector: ForwardConnector) -> Result<Self> {
+        Self::start(connector, 0, Target::Apps).await
+    }
+    async fn start(connector: ForwardConnector, port: u16, target: Target) -> Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
             .await
             .map_err(|_| {
@@ -54,9 +62,9 @@ impl ForwardListener {
                             Ok(value) => value,
                             Err(_) => { *errors.lock().expect("error lock") = "Local listener failed.".into(); break; }
                         };
-                        let (connector, id, host, errors) = (connector.clone(), id.clone(), host.clone(), errors.clone());
+                        let (connector, target, errors) = (connector.clone(), target.clone(), errors.clone());
                         clients.spawn(async move {
-                            if let Err(e) = serve(tcp, connector, &id, host.as_deref(), &errors).await {
+                            if let Err(e) = serve(tcp, connector, &target, &errors).await {
                                 *errors.lock().expect("error lock") = e;
                             }
                         });
@@ -98,23 +106,32 @@ impl Drop for ForwardListener {
 async fn serve(
     mut tcp: TcpStream,
     connector: ForwardConnector,
-    id: &str,
-    host: Option<&str>,
+    target: &Target,
     errors: &Mutex<String>,
 ) -> Result<()> {
-    if let Some(host) = host {
-        tokio::time::timeout(
+    let socks = !matches!(target, Target::Local(_));
+    let id = match target {
+        Target::Local(id) => id.clone(),
+        Target::Preview(id, host) => tokio::time::timeout(
             std::time::Duration::from_secs(20),
-            socks_request(&mut tcp, host),
+            socks_request(&mut tcp, |name| {
+                name.eq_ignore_ascii_case(host).then(|| id.clone())
+            }),
         )
         .await
-        .map_err(|_| "Preview connection setup expired.")??;
-    }
-    let mut tunnel = match connector.connect(id).await {
+        .map_err(|_| "Preview connection setup expired.")??,
+        Target::Apps => tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            socks_request(&mut tcp, app_id),
+        )
+        .await
+        .map_err(|_| "Preview connection setup expired.")??,
+    };
+    let mut tunnel = match connector.connect(&id).await {
         Ok(tunnel) => tunnel,
         Err(error) => {
             *errors.lock().expect("error lock") = error.clone();
-            if host.is_some() {
+            if socks {
                 let _ = tcp.write_all(&[5, 1, 0, 1, 0, 0, 0, 0, 0, 0]).await;
             } else {
                 let body = format!("Cannot connect to the registered app. {error}\n");
@@ -127,7 +144,7 @@ async fn serve(
             return Err(error);
         }
     };
-    if host.is_some() {
+    if socks {
         tcp.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0])
             .await
             .map_err(|_| "Preview client disconnected.")?;
@@ -140,33 +157,56 @@ async fn serve(
         )?;
     Ok(())
 }
-async fn socks_request(tcp: &mut TcpStream, host: &str) -> Result<()> {
-    async fn request(tcp: &mut TcpStream, host: &str) -> std::io::Result<bool> {
+/// The id of the registered app a virtual host names: `<label>-<32 hex digits>.omo`, the
+/// label being what the server derives from an app's name (lowercase letters, digits, `-`).
+fn app_id(host: &str) -> Option<String> {
+    let rest = host.strip_suffix(".omo")?;
+    let (label, id) = rest.split_at(rest.len().checked_sub(32)?);
+    let label = label.strip_suffix('-')?;
+    (!label.is_empty()
+        && label.len() <= 29
+        && label
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    .then(|| id.to_string())
+}
+async fn socks_request(
+    tcp: &mut TcpStream,
+    accept: impl Fn(&str) -> Option<String>,
+) -> Result<String> {
+    async fn request(
+        tcp: &mut TcpStream,
+        accept: &impl Fn(&str) -> Option<String>,
+    ) -> std::io::Result<Option<String>> {
         let mut greeting = [0; 2];
         tcp.read_exact(&mut greeting).await?;
         if greeting[0] != 5 {
-            return Ok(false);
+            return Ok(None);
         }
         let mut methods = vec![0; greeting[1] as usize];
         tcp.read_exact(&mut methods).await?;
         if !methods.contains(&0) {
             tcp.write_all(&[5, 255]).await?;
-            return Ok(false);
+            return Ok(None);
         }
         tcp.write_all(&[5, 0]).await?;
         let mut header = [0; 4];
         tcp.read_exact(&mut header).await?;
         if header != [5, 1, 0, 3] {
-            return Ok(false);
+            return Ok(None);
         }
         let len = tcp.read_u8().await? as usize;
         let mut name = vec![0; len];
         tcp.read_exact(&mut name).await?;
         let port = tcp.read_u16().await?;
-        Ok(name.eq_ignore_ascii_case(host.as_bytes()) && port == 80)
+        let name = String::from_utf8_lossy(&name);
+        Ok(if port == 80 { accept(&name) } else { None })
     }
-    if request(tcp, host).await.unwrap_or(false) {
-        return Ok(());
+    if let Some(id) = request(tcp, &accept).await.unwrap_or(None) {
+        return Ok(id);
     }
     let _ = tcp.write_all(&[5, 2, 0, 1, 0, 0, 0, 0, 0, 0]).await;
     Err("Preview requests must use the selected app's virtual HTTP address.".into())

@@ -44,6 +44,10 @@ struct Connection {
     board_label: String,
     #[cfg(not(target_os = "android"))]
     forwards: Option<forwards::Resources>,
+    /// Android relay: the private SOCKS listener behind the board WebView's `.omo` addresses.
+    #[cfg(target_os = "android")]
+    #[allow(dead_code)] // Held for its Drop: the listener ends with the connection.
+    apps: Option<omo_ui_core::ForwardListener>,
 }
 #[derive(Default)]
 struct Session {
@@ -79,6 +83,23 @@ struct Setup {
     forward_generation: String,
     error: String,
     recovery: Option<Recovery>,
+    /// What this device calls itself: the saved name, else the system's own.
+    device_name: String,
+}
+/// The device's own name for the wizard's field (never empty).
+fn default_device_name(_native: Option<&str>) -> String {
+    let found = _native
+        .map(str::to_string)
+        .or_else(|| std::env::var("COMPUTERNAME").ok())
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .or_else(|| {
+            let out = std::process::Command::new("hostname").output().ok()?;
+            String::from_utf8(out.stdout).ok()
+        })
+        .map(|n| omo_ui_core::clean_device_name(&n))
+        .filter(|n| !n.is_empty());
+    found.unwrap_or_else(|| "My device".into())
 }
 #[derive(Deserialize)]
 struct Settings {
@@ -143,6 +164,12 @@ fn snapshot(state: &Shell, _app: &AppHandle) -> Result<Setup> {
             s.error.clone()
         },
         recovery: serde_json::from_value(native["recovery"].clone()).ok(),
+        device_name: s
+            .config
+            .as_ref()
+            .map(|c| c.device_name.clone())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| default_device_name(native["device_name"].as_str())),
     });
     #[cfg(not(target_os = "android"))]
     Ok(Setup {
@@ -163,6 +190,12 @@ fn snapshot(state: &Shell, _app: &AppHandle) -> Result<Setup> {
             .unwrap_or_default(),
         error: s.error.clone(),
         recovery: s.recovery.clone(),
+        device_name: s
+            .config
+            .as_ref()
+            .map(|c| c.device_name.clone())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| default_device_name(None)),
     })
 }
 #[tauri::command]
@@ -228,6 +261,7 @@ fn open_connection(
         remember: settings.remember,
         stop_with_window: settings.stop_with_window,
         auto_connect: settings.auto_connect,
+        device_name: String::new(),
     });
     config.auto_connect = settings.auto_connect;
     config.notifications = settings.notifications;
@@ -336,6 +370,8 @@ fn open_connection(
         board_label,
         #[cfg(not(target_os = "android"))]
         forwards: forward_resources,
+        #[cfg(target_os = "android")]
+        apps: None,
     });
     s.error.clear();
     s.recovery = None;
@@ -997,6 +1033,7 @@ fn activate_android(app: &AppHandle, id: &str, path: &str) {
             client,
             secret,
             polling,
+            apps: None,
         });
     }
 }

@@ -491,6 +491,7 @@ export interface RelayPending {
   expires: string
   aid: string
   ui_id: string
+  name: string
 }
 
 export interface RelayDevice {

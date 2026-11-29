@@ -71,12 +71,17 @@ class PollingEngine(private val context: Context, private val store: WorkStore, 
         }
     }
     fun current(): WorkConfig? = synchronized(lock) {store.load()}
+    /** The name the user gave this phone in Android's settings, else its model. */
+    fun deviceName():String {
+        val named=try {android.provider.Settings.Global.getString(context.contentResolver,"device_name")} catch(e:Exception) {null}
+        return named?.takeIf {it.isNotBlank()} ?: android.os.Build.MODEL
+    }
     fun status(): JSONObject = synchronized(lock) {
         val work=try {store.load()} catch(e:Exception) {
-            return JSONObject().put("connected",false).put("polling",false)
+            return JSONObject().put("connected",false).put("polling",false).put("device_name",deviceName())
                 .put("error",failure.ifEmpty {"Android could not read notification settings. Reconnect and check saved credentials."})
         }
-        JSONObject().put("connected",work!=null).put("polling",work?.enabled ?: false)
+        JSONObject().put("connected",work!=null).put("polling",work?.enabled ?: false).put("device_name",deviceName())
             .put("error",work?.error?.ifEmpty {failure} ?: failure).put("recovery",work?.recovery)
     }
     fun step(generation: String, mode: String): Boolean = synchronized(lock) {

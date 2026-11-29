@@ -46,6 +46,8 @@ pub fn bridge(config: &Config, secret: &str, native: bool) -> String {
         "native":native,
         "capture":cfg!(target_os="android"),
         "closeWindow":cfg!(not(target_os="android")),
+        // Android has its own Connection button in the native bar above the board.
+        "connectionButton":cfg!(not(target_os="android")),
     });
     format!("({})({});", include_str!("bridge.js"), data)
 }
@@ -461,6 +463,7 @@ pub fn open_preview(
         remember: false,
         stop_with_window: false,
         auto_connect: true,
+        device_name: String::new(),
     };
     let app_closed = app.clone();
     let closed_group = group.to_string();

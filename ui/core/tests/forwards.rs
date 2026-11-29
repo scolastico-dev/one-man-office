@@ -1,4 +1,3 @@
-#![cfg(not(target_os = "android"))]
 use omo_ui_core::*;
 
 #[test]
@@ -91,6 +90,7 @@ fn connector(address: std::net::SocketAddr) -> ForwardConnector {
             remember: false,
             stop_with_window: false,
             auto_connect: true,
+            device_name: String::new(),
         },
         &"a".repeat(64),
     )
@@ -193,6 +193,37 @@ async fn preview_resolves_only_its_virtual_host_at_http_port_without_dns() {
     server.await.unwrap();
 }
 #[tokio::test]
+async fn apps_listener_routes_any_registered_virtual_host_by_its_id_and_refuses_everything_else() {
+    let board = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let service = ForwardListener::apps(connector(board.local_addr().unwrap()))
+        .await
+        .unwrap();
+    for (name, port) in [
+        ("board.example", 80),
+        ("127.0.0.1", 80),
+        ("app-0123456789abcdef0123456789abcdef.omo", 443),
+        ("app-0123456789ABCDEF0123456789abcdef.omo", 80),
+        ("app-0123456789abcdef0123456789abcde.omo", 80),
+        ("app-0123456789abcdef0123456789abcdef.omo.example", 80),
+        ("-0123456789abcdef0123456789abcdef.omo", 80),
+        ("a_b-0123456789abcdef0123456789abcdef.omo", 80),
+    ] {
+        let (_, code) = socks(service.address(), name, port).await;
+        assert_ne!(code, 0, "{name}:{port}");
+    }
+    let server = tokio::spawn(echo_server(board));
+    let host = format!("my-app-{ID}.omo");
+    let (mut client, code) = socks(service.address(), &host, 80).await;
+    assert_eq!(code, 0);
+    let request = format!("GET /root.js HTTP/1.1\r\nHost: {host}\r\n\r\n");
+    client.write_all(request.as_bytes()).await.unwrap();
+    let mut response = vec![0; request.len()];
+    client.read_exact(&mut response).await.unwrap();
+    assert_eq!(response, request.as_bytes());
+    service.stop().await.unwrap();
+    server.await.unwrap();
+}
+#[tokio::test]
 async fn failed_outer_handshake_is_a_clear_local_http_error_and_status() {
     let board = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let service = ForwardListener::local(connector(board.local_addr().unwrap()), ID.into(), 0)
@@ -258,6 +289,7 @@ fn registry(body: &str) -> Vec<RegisteredForward> {
             remember: false,
             stop_with_window: false,
             auto_connect: true,
+            device_name: String::new(),
         },
         "a".repeat(64),
     )

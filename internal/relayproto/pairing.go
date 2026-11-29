@@ -143,9 +143,11 @@ const (
 
 // PairSlot is a host-global durable slot. It is local state, never a wire object.
 type PairSlot struct {
-	Phase            PairPhase
-	Expires          time.Time
-	Connection       string
+	Phase      PairPhase
+	Expires    time.Time
+	Connection string
+	// DeviceName is what the device called itself in its first message: unproved.
+	DeviceName       string
 	Transcript       PairTranscript
 	NotificationRoot Bytes
 }
@@ -249,6 +251,7 @@ func (h *PairHost) Commit(connection string, m Inner) (Inner, error) {
 			return ErrProtocol
 		}
 		p := &s.Transcript
+		s.DeviceName = m.Name
 		p.AID = slices.Clone(m.AID)
 		p.C = slices.Clone(m.C)
 		p.PairEpoch = make(Bytes, 16)

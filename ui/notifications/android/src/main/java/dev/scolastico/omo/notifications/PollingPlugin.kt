@@ -83,6 +83,7 @@ class PollingPlugin(private val activity:Activity):Plugin(activity) {
         invoke.resolve()
     }
     @Command fun closeBoard(invoke:Invoke) {
+        AppProxy.clear(io)
         board?.close();board=null
         chrome?.closeBoard()
         invoke.resolve()
@@ -101,6 +102,11 @@ class PollingPlugin(private val activity:Activity):Plugin(activity) {
         } catch(e:Exception) {
             invoke.reject("Cannot open the board. Update Android System WebView.")
         }
+    }
+    @Command fun setForwardProxy(invoke:Invoke) {
+        val port=invoke.getArgs().optInt("port",0)
+        if(port !in 1..65535) return invoke.reject("Invalid app proxy port.")
+        AppProxy.apply(port,io) {ok -> if(ok) invoke.resolve() else invoke.reject("This Android System WebView cannot route omo's apps. Update it.")}
     }
     @Command fun setLinkHosts(invoke:Invoke) {
         val list=invoke.getArgs().getJSONArray("hosts")

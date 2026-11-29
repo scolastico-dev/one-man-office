@@ -69,3 +69,16 @@ test('the page learns that the shell closes windows', () => {
  vm.runInNewContext(`(${source})(${JSON.stringify({origin:'https://board.example',auth:'token',secret:'a'.repeat(64),native:true,closeWindow:true})})`,{window,document:{readyState:'loading',addEventListener(){}}});
  assert.equal(window.__OMO_NATIVE_UI__.closeWindow,true);
 });
+test('the in-page Connection button is left out when the shell has its own, as on Android', () => {
+  const run = (extra) => {
+    const appended=[];
+    const window={location:{origin:'https://board.example',pathname:'/'},localStorage:{setItem(){},removeItem(){}},Notification:function(){}};
+    window.top=window;
+    const document={readyState:'complete',getElementById(){return null},createElement(){return {style:{},setAttribute(){},addEventListener(){}}},body:{append(node){appended.push(node)}}};
+    vm.runInNewContext(`(${source})(${JSON.stringify({origin:'https://board.example',auth:'none',secret:'',native:true,...extra})})`,{window,document});
+    return appended.length;
+  };
+  assert.equal(run({}),1);
+  assert.equal(run({connectionButton:true}),1);
+  assert.equal(run({connectionButton:false}),0);
+});

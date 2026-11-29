@@ -24,7 +24,7 @@ async function setup(state, replies = {}) {
   const window={__TAURI__:{event:{listen(name,fn){update=fn}},core:{async invoke(name,args){calls.push([name,args]);return Object.hasOwn(replies,name)?replies[name]:state}}},addEventListener(){}};
   vm.runInNewContext(source,{document,window});
   await loaded;
-  return {field,element,local,calls,update(state){update({payload:state})},async click(id){
+  return {field,element,local,calls,update(state){update({payload:state})},press(id){listeners.get(id+':click')()},async click(id){
     const completed = new Promise(resolve => { finish=resolve; });
     listeners.get(id+':click')();await completed;
   },async clickNode(node){
@@ -36,66 +36,134 @@ async function setup(state, replies = {}) {
     await submitted;
   }};
 }
-test('Android connection form exposes scheduling while excluding local lifecycle controls', async () => {
-  const state={android:true,connected:false,polling:false,error:'',config:{mode:'direct',origin:'https://board.example',auth:'none',username:'',notifications:true,remember:false,notification_mode:'foreground',stop_with_window:true}};
-  const {element,field,local,calls,submit}=await setup(state);
-  assert.equal(element('notifications-label').hidden,false);
-  assert.equal(element('notification-mode-label').hidden,false);
-  assert.equal(field('notifications').checked,true);
-  assert.equal(field('notification_mode').value,'foreground');
-  assert.equal(local.removed,true);
-  assert.equal(element('stop-with-window-label').hidden,true);
-  assert.equal(element('close-hint').hidden,true);
-  assert.equal(field('stop_with_window').checked,false);
-  await submit();
-  assert.equal(calls.at(-1)[0],'connect');
-  assert.equal(calls.at(-1)[1].settings.notification_mode,'foreground');
-  assert.equal(calls.at(-1)[1].settings.stop_with_window,false);
-});
-test('desktop local connection retains notification and owned-server close settings', async () => {
-  const state={android:false,connected:false,polling:false,error:'',config:{mode:'local',origin:'http://localhost:8090',auth:'token',username:'',notifications:true,remember:true,notification_mode:'background',stop_with_window:true}};
-  const {element,field,local,calls,submit}=await setup(state);
-  assert.equal(local.hidden,false);
-  assert.equal(local.disabled,false);
-  assert.equal(element('notification-mode-label').hidden,true);
-  assert.equal(element('stop-with-window-label').hidden,false);
-  assert.equal(field('stop_with_window').checked,true);
-  await submit();
-  const [command,{settings}]=calls.at(-1);
-  assert.equal(command,'local_connect');
-  assert.equal(settings.notifications,true);
-  assert.equal(settings.remember,true);
-  assert.equal(settings.stop_with_window,true);
-});
 
-test('Android retains relay choice and submits separate relay settings', async () => {
-  const state={android:true,connected:false,polling:false,error:'',config:{mode:'relay',origin:'https://relay.example',host_id:'office',auth:'none',username:'',notifications:true,remember:true,notification_mode:'background'},relay:{phase:'failed'}};
-  const ui=await setup(state);
-  assert.equal(ui.field('mode').value,'relay');
-  assert.equal(ui.element('mode-label').hidden,false);
-  assert.equal(ui.element('relay').hidden,false);
-  assert.equal(ui.element('direct').disabled,true);
-  ui.field('admission').value='relay-password';
-  await ui.submit();
+const visibleSteps=(ui)=>['choose','server','secret','device','host-begin','accept','options'].filter(name=>!ui.element('step-'+name).hidden);
+const base={android:false,connected:false,polling:false,error:'',device_name:'build-host'};
+test('the first step lists the options and the wizard goes forward only with a choice', async () => {
+  const ui=await setup(base);
+  assert.deepEqual(visibleSteps(ui),['choose']);
+  const html=readFileSync(new URL('../setup/index.html',import.meta.url),'utf8');
+  for (const value of ['local','direct','relay']) assert.match(html,new RegExp(`name="mode" value="${value}"[\\s\\S]*?class="hint"`));
+  assert.match(html,/Use this when/g);
+  ui.press('next');
+  assert.deepEqual(visibleSteps(ui),['choose']);
+  assert.match(ui.element('problem').textContent,/Pick/);
+});
+test('direct access asks only for address, credentials and options, and shows the token command', async () => {
+  const ui=await setup(base);
+  ui.field('mode').value='direct';
+  ui.press('next');
+  assert.deepEqual(visibleSteps(ui),['server']);
+  assert.equal(ui.element('server-direct').hidden,false);
+  assert.equal(ui.element('server-relay').hidden,true);
+  ui.press('next');
+  assert.match(ui.element('problem').textContent,/address/);
+  ui.field('origin').value='https://board.example';
+  ui.field('auth').value='token';
+  ui.press('next');
+  assert.deepEqual(visibleSteps(ui),['secret']);
+  assert.equal(ui.element('token-help').hidden,false);
+  assert.equal(ui.element('secret-relay').hidden,true);
+  const html=readFileSync(new URL('../setup/index.html',import.meta.url),'utf8');
+  assert.match(html,/id="token-command">cat "\$\{OMO_HOME:-\$HOME\/\.local\/omo\}\/token"</);
+  ui.field('auth').value='basic';
+  ui.press('next');
+  assert.match(ui.element('problem').textContent,/username/);
+  ui.field('username').value='me';ui.field('secret').value='pw';
+  ui.press('next');
+  assert.deepEqual(visibleSteps(ui),['options']);
+  assert.equal(ui.element('next').textContent,'Connect');
+  await ui.click('next');
+  const [command,{settings}]=ui.calls.at(-1);
+  assert.equal(command,'connect');
+  assert.equal(settings.origin,'https://board.example');
+  assert.equal(settings.auth,'basic');
+  assert.equal(settings.secret,'pw');
+  assert.equal(ui.field('secret').value,'');
+  assert.equal('device_name' in settings,false);
+});
+test('Back returns to the earlier step and keeps what was typed', async () => {
+  const ui=await setup(base);
+  ui.field('mode').value='direct';ui.press('next');
+  ui.field('origin').value='https://board.example';ui.press('next');
+  ui.press('back');
+  assert.deepEqual(visibleSteps(ui),['server']);
+  assert.equal(ui.field('origin').value,'https://board.example');
+});
+test('local omo asks nothing but the options and uses the local command', async () => {
+  const ui=await setup({...base,config:{mode:'local',origin:'http://localhost:8090',auth:'token',username:'',notifications:true,remember:true,notification_mode:'background',stop_with_window:true,auto_connect:false}});
+  assert.deepEqual(visibleSteps(ui),['choose']);
+  assert.equal(ui.element('option-local').hidden,false);
+  ui.press('next');
+  assert.deepEqual(visibleSteps(ui),['options']);
+  assert.equal(ui.element('notification-mode-label').hidden,true);
+  assert.equal(ui.element('stop-with-window-label').hidden,false);
+  assert.equal(ui.field('stop_with_window').checked,true);
+  await ui.click('next');
+  const [command,{settings}]=ui.calls.at(-1);
+  assert.equal(command,'local_connect');
+  assert.deepEqual(plain(settings),{notifications:true,remember:true,stop_with_window:true,auto_connect:false});
+});
+test('Android has no local option, no close-to-tray choice and defaults to the foreground mode', async () => {
+  const ui=await setup({...base,android:true,device_name:'Joschuas Pixel 9 Pro'});
+  assert.equal(ui.element('option-local').hidden,true);
+  assert.equal(ui.element('stop-with-window-label').hidden,true);
+  assert.equal(ui.element('notification-mode-label').hidden,false);
+  assert.equal(ui.field('notification_mode').value,'foreground');
+  ui.field('mode').value='direct';ui.press('next');
+  ui.field('origin').value='https://board.example';ui.press('next');ui.field('auth').value='none';ui.press('next');
+  await ui.click('next');
+  assert.equal(ui.calls.at(-1)[1].settings.notification_mode,'foreground');
+  assert.equal(ui.calls.at(-1)[1].settings.stop_with_window,false);
+  const saved=await setup({...base,android:true,config:{mode:'direct',origin:'https://board.example',auth:'none',username:'',notifications:true,remember:false,notification_mode:'background'}});
+  assert.equal(saved.field('notification_mode').value,'background');
+});
+test('relay goes through server, password, device name and options, then stops for the host command', async () => {
+  const ui=await setup({...base,device_name:'Joschuas Pixel 9 Pro'});
+  ui.field('mode').value='relay';ui.press('next');
+  assert.equal(ui.element('server-relay').hidden,false);
+  ui.press('next');
+  assert.match(ui.element('problem').textContent,/relay address/);
+  ui.field('relay_origin').value='https://relay.example';ui.field('host_id').value='office';ui.press('next');
+  assert.deepEqual(visibleSteps(ui),['secret']);
+  assert.equal(ui.element('secret-relay').hidden,false);
+  assert.equal(ui.element('secret-direct').hidden,true);
+  ui.field('admission').value='relay-password';ui.press('next');
+  assert.deepEqual(visibleSteps(ui),['device']);
+  assert.equal(ui.field('device_name').value,'Joschuas Pixel 9 Pro');
+  ui.field('device_name').value='  ';ui.press('next');
+  assert.match(ui.element('problem').textContent,/name/);
+  ui.field('device_name').value=' Office phone ';ui.press('next');
+  assert.deepEqual(visibleSteps(ui),['options']);
+  ui.press('next');
+  assert.deepEqual(visibleSteps(ui),['host-begin']);
+  assert.equal(ui.element('next').textContent,'Start pairing');
+  assert.match(readFileSync(new URL('../setup/index.html',import.meta.url),'utf8'),/id="begin-command">omo relay pair begin</);
+  assert.equal(ui.element('reconnect').hidden,true);
+  assert.equal(ui.calls.some(([name])=>name==='relay_connect'),false);
+  await ui.click('next');
   const [command,{settings}]=ui.calls.at(-1);
   assert.equal(command,'relay_connect');
+  assert.equal(settings.new_pair,true);
   assert.equal(settings.origin,'https://relay.example');
   assert.equal(settings.host_id,'office');
   assert.equal(settings.admission,'relay-password');
-  assert.equal(settings.new_pair,false);
+  assert.equal(settings.device_name,'Office phone');
   assert.equal(ui.field('admission').value,'');
 });
 test('only proved pairing exposes PIN and full key is inside Advanced', async () => {
   const info={aid:'abcdefghijklmnopqrstuv',pin:'007026',public_key:'FULL_RAW_MLKEM_KEY'};
-  const ui=await setup({android:false,connected:false,polling:false,error:'',relay:{phase:'awaiting_accept',pairing:info}});
-  assert.equal(ui.element('pairing').hidden,false);
+  const ui=await setup({...base,config:{mode:'relay',origin:'https://relay.example',host_id:'office',auth:'none',remember:true},relay:{phase:'awaiting_accept',pairing:info}});
+  assert.deepEqual(visibleSteps(ui),['accept']);
+  assert.equal(ui.element('pair-info').hidden,false);
   assert.equal(ui.element('pair-pin').textContent,'007026');
   assert.equal(ui.element('pair-command').textContent,'omo relay pair accept 007026');
   assert.equal(ui.element('pair-key-command').textContent,'omo relay pair accept --public-key FULL_RAW_MLKEM_KEY -- abcdefghijklmnopqrstuv');
+  assert.equal(ui.element('next').hidden,true);
   const html=readFileSync(new URL('../setup/index.html',import.meta.url),'utf8');
   assert.match(html,/<details[^>]*>[\s\S]*?<summary>Advanced<\/summary>[\s\S]*?id="pair-public-key"[\s\S]*?id="pair-key-command"[\s\S]*?<\/details>/);
-  const failed=await setup({android:false,connected:false,polling:false,error:'',relay:{phase:'failed',pairing:null}});
-  assert.equal(failed.element('pairing').hidden,true);
+  const failed=await setup({...base,config:{mode:'relay',origin:'https://relay.example',host_id:'office',auth:'none',remember:true},relay:{phase:'failed',pairing:null}});
+  assert.equal(failed.element('pair-info').hidden,true);
   assert.match(failed.element('relay-status').textContent,/explicit|new pairing/i);
 });
 
@@ -103,7 +171,7 @@ test('pairing commands protect leading-hyphen attempt ids and keys and preserve 
   // Canonical unpadded base64url for 16/1184 bytes starting with 0xf8.
   const aid='-AAAAAAAAAAAAAAAAAAAAA';
   const public_key='-'+ 'A'.repeat(1578);
-  const ui=await setup({android:false,connected:false,polling:false,error:'',relay:{phase:'awaiting_accept',pairing:{aid,pin:'007026',public_key}}});
+  const ui=await setup({...base,config:{mode:'relay',origin:'https://relay.example',host_id:'office',auth:'none',remember:true},relay:{phase:'awaiting_accept',pairing:{aid,pin:'007026',public_key}}});
   assert.equal(ui.element('pair-pin').textContent,'007026');
   await t.test('PIN command', () => {
     assert.equal(ui.element('pair-command').textContent,'omo relay pair accept 007026');
@@ -113,25 +181,42 @@ test('pairing commands protect leading-hyphen attempt ids and keys and preserve 
   });
 });
 
-test('failure events never retry pairing and a new ceremony requires its own user action',async()=>{
-  const state={android:false,connected:false,error:'',config:{mode:'relay',origin:'https://relay.example',host_id:'office',auth:'none',remember:true},relay:{phase:'failed'}};
+test('failure events never retry pairing; a new ceremony and saved trust each need their own click',async()=>{
+  const state={...base,config:{mode:'relay',origin:'https://relay.example',host_id:'office',auth:'none',remember:true},relay:{phase:'failed'}};
   const ui=await setup(state);
   const count=ui.calls.length;
   ui.update({...state,relay:{phase:'failed'}});
   assert.equal(ui.calls.length,count);
-  await ui.click('new-pair');
-  assert.equal(ui.calls.at(-1)[0],'relay_connect');
+  assert.deepEqual(visibleSteps(ui),['choose']);
+  ui.press('next');ui.press('next');ui.press('next');
+  assert.deepEqual(visibleSteps(ui),['device']);
+  ui.press('next');ui.press('next');
+  assert.deepEqual(visibleSteps(ui),['host-begin']);
+  assert.equal(ui.element('reconnect').hidden,false);
+  await ui.click('reconnect');
+  assert.equal(ui.calls.at(-1)[1].settings.new_pair,false);
+  await ui.click('next');
   assert.equal(ui.calls.at(-1)[1].settings.new_pair,true);
 });
+test('a failed pairing offers a new pairing from the accept step',async()=>{
+  const state={...base,config:{mode:'relay',origin:'https://relay.example',host_id:'office',auth:'none',remember:true},relay:{phase:'awaiting_accept',pairing:{aid:'a',pin:'123456',public_key:'k'}}};
+  const ui=await setup(state);
+  ui.update({...state,relay:{phase:'failed'}});
+  assert.equal(ui.element('next').hidden,false);
+  assert.equal(ui.element('next').textContent,'Start a new pairing');
+  ui.press('next');
+  assert.deepEqual(visibleSteps(ui),['host-begin']);
+});
 test('desktop relay connect carries the do-not-close-to-the-tray checkbox',async()=>{
-  const state={android:false,connected:false,error:'',config:{mode:'relay',origin:'https://relay.example',host_id:'office',auth:'none',remember:true,stop_with_window:true},relay:{phase:'failed'}};
+  const state={...base,config:{mode:'relay',origin:'https://relay.example',host_id:'office',auth:'none',remember:true,stop_with_window:true},relay:{phase:'failed'}};
   const ui=await setup(state);
   assert.equal(ui.field('stop_with_window').checked,true);
-  await ui.click('new-pair');
+  for (let i=0;i<6;i++) ui.press('next');
+  await ui.click('reconnect');
   assert.equal(ui.calls.at(-1)[0],'relay_connect');
   assert.equal(ui.calls.at(-1)[1].settings.stop_with_window,true);
   ui.field('stop_with_window').checked=false;
-  await ui.click('new-pair');
+  await ui.click('reconnect');
   assert.equal(ui.calls.at(-1)[1].settings.stop_with_window,false);
 });
 test('desktop forward controls require a connected server with negotiated tunnel support', async () => {
@@ -178,13 +263,14 @@ test('registry outage retains local exposure status and End while reporting the 
   assert.equal(calls.at(-1)[0],'stop_forward');
 });
 test('a new connection clears stale app choices and requires a fresh status read', async () => {
-  const state={android:false,connected:true,forward_tunnel:true,forward_generation:'first',error:''};
-  const {element,click,submit}=await setup(state,{
+  const state={android:false,connected:true,forward_tunnel:true,forward_generation:'first',error:'',config:{mode:'direct',origin:'https://board.example',auth:'none',username:'',notifications:true,remember:false,notification_mode:'background'}};
+  const {element,click,press}=await setup(state,{
     connect:{...state,forward_generation:'second'},
     get_forwards:{forwards:[{id:'old',name:'Old app'}],exposures:[{id:'old-exposure',name:'Old app',address:'http://127.0.0.1:8099/',preview:false,error:''}]},
   });
   await click('refresh-forwards');assert.equal(element('forward-app').value,'old');
-  await submit();
+  press('back');press('back');press('back');press('next');press('next');press('next');
+  await click('next');
   assert.equal(element('forward-app').value,'');
   assert.equal(element('forward-exposures').children.length,0);
   assert.equal(element('preview-forward').disabled,true);
@@ -217,22 +303,26 @@ test('an empty link host entry is never sent and an empty list says so', async (
 });
 
 test('the connect-automatically choice is on for a fresh form and a config saved before it existed, and travels with every connect', async () => {
-  const old={android:false,connected:false,polling:false,error:'',config:{mode:'direct',origin:'https://board.example',auth:'none',username:'',notifications:true,remember:false,notification_mode:'background'}};
+  const old={...base,config:{mode:'direct',origin:'https://board.example',auth:'none',username:'',notifications:true,remember:false,notification_mode:'background'}};
+  const toConnect=async(ui)=>{ui.press('next');ui.press('next');ui.press('next');};
   const direct=await setup(old);
   assert.equal(direct.field('auto_connect').checked,true);
-  await direct.submit();
+  await toConnect(direct);
+  await direct.click('next');
   assert.equal(direct.calls.at(-1)[1].settings.auto_connect,true);
   direct.field('auto_connect').checked=false;
-  await direct.submit();
+  await direct.click('next');
   assert.equal(direct.calls.at(-1)[1].settings.auto_connect,false);
   const saved=await setup({...old,config:{...old.config,auto_connect:false}});
   assert.equal(saved.field('auto_connect').checked,false);
   const local=await setup({...old,config:{...old.config,mode:'local',auto_connect:false}});
-  await local.submit();
+  local.press('next');
+  await local.click('next');
   assert.equal(local.calls.at(-1)[0],'local_connect');
   assert.equal(local.calls.at(-1)[1].settings.auto_connect,false);
   const relay=await setup({...old,config:{mode:'relay',origin:'https://relay.example',host_id:'office',auth:'none',remember:true,auto_connect:false},relay:{phase:'failed'}});
-  await relay.submit();
+  for (let i=0;i<6;i++) relay.press('next');
+  await relay.click('reconnect');
   assert.equal(relay.calls.at(-1)[0],'relay_connect');
   assert.equal(relay.calls.at(-1)[1].settings.auto_connect,false);
 });
