@@ -122,6 +122,10 @@ type UISettings struct {
 	// default: a terminal is then live in one location only and another one
 	// shows a notice with a button to take over control.
 	TerminalMultipleLocations bool `yaml:"terminal_multiple_locations" json:"terminal_multiple_locations"`
+	// TerminalRemoveOnExit removes a terminal of the user's from the list as
+	// soon as its shell exits, so no click on "Remove" is needed. On by
+	// default; off keeps an exited terminal listed until it is removed.
+	TerminalRemoveOnExit bool `yaml:"terminal_remove_on_exit" json:"terminal_remove_on_exit"`
 }
 
 // CEOSettings switches the CEO agent and its powers.

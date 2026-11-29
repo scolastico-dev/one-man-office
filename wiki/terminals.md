@@ -202,3 +202,9 @@ terminal are ignored.
 The setting **Allow a terminal to be open in several places at once**
 (Settings, General, Terminals; `ui.terminal_multiple_locations`, off by
 default) lifts the rule: every place shows the terminal live, as before.
+
+The setting **Remove a terminal automatically when its shell exits**
+(Settings, General, Terminals; `ui.terminal_remove_on_exit`, on by default)
+removes a terminal from the list as soon as its shell exits (for example after
+`exit`), so no click on **Remove** is needed. With it off, an exited terminal
+stays listed, with its history, until you remove it.

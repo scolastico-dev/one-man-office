@@ -682,7 +682,9 @@ func TestDeleteTerminal(t *testing.T) {
 		t.Fatalf("socket of a deleted shell: %v %v", err, resp)
 	}
 
-	// A shell that exits stays listed as exited until it is deleted.
+	// With ui.terminal_remove_on_exit off, a shell that exits stays listed as
+	// exited until it is deleted.
+	wantStatus(t, asUser(b, s, "PATCH", "/api/settings", map[string]any{"ui": map[string]any{"terminal_remove_on_exit": false}}).StatusCode, http.StatusOK)
 	sh = openShell(t, b, s, api.OpenTerminalRequest{Project: p})
 	out := shellConn(t, b, s, sh.ID)
 	pid = out.shellPID()
@@ -703,6 +705,32 @@ func TestDeleteTerminal(t *testing.T) {
 	if got := terminalEvents(t, s, api.KindTerminalClosed, after); len(got) != 2 {
 		t.Fatalf("terminal.closed events %+v", got)
 	}
+}
+
+// By default a shell that exits is removed without a delete: it is announced
+// as exited, then as closed, and it is no longer listed.
+func TestExitedTerminalIsRemovedByDefault(t *testing.T) {
+	s, b := shellServer(t)
+	p := addProject(t, s)
+	if !s.settings.General().UI.TerminalRemoveOnExit {
+		t.Fatal("removing exited terminals is off in a fresh home")
+	}
+	after := lastEventID(t, s)
+	sh := openShell(t, b, s, api.OpenTerminalRequest{Project: p})
+	out := shellConn(t, b, s, sh.ID)
+	pid := out.shellPID()
+	out.typeLine("exit 3")
+	waitFor(t, "the exited shell to be removed", func() bool {
+		return len(terminalEvents(t, s, api.KindTerminalClosed, after)) == 1
+	})
+	waitGroupGone(t, pid)
+	if ev := terminalEvents(t, s, api.KindTerminalExited, after); len(ev) != 1 || ev[0].ID != sh.ID {
+		t.Fatalf("terminal.exited events %+v", ev)
+	}
+	if got := listShells(t, b, s); len(got) != 0 {
+		t.Fatalf("listed after exit: %+v", got)
+	}
+	browserError(t, asUser(b, s, "DELETE", "/api/terminals/"+sh.ID, nil), http.StatusNotFound, api.CodeNotFound)
 }
 
 // Run's stop ends every user shell with all its processes, after the

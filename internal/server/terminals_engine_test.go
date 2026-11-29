@@ -103,13 +103,14 @@ func TestShellHoldsWorktreeUntilClosed(t *testing.T) {
 	// The first shell exits by itself: one shell still holds the folder.
 	out := shellConn(t, b, s, first.ID)
 	out.typeLine("exit")
-	waitFor(t, "the first shell to exit", func() bool {
+	// By default an exited shell is removed at once.
+	waitFor(t, "the first shell to exit and be removed", func() bool {
 		for _, sh := range listShells(t, b, s) {
 			if sh.ID == first.ID {
-				return sh.State == "exited"
+				return false
 			}
 		}
-		return false
+		return true
 	})
 	if !exists(dir) {
 		t.Fatal("the worktree went while a second shell was still open there")

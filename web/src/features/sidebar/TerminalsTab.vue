@@ -63,6 +63,12 @@ const terminal = ref<{ focus?: () => void } | null>(null)
 /** The terminal takes the keyboard once it is connected, after the user chose or opened a shell. */
 let wantFocus = false
 
+// A shell that was open here and disappears (removed on exit, or closed in
+// another tab) takes the tab back to the list; no click on Back is needed.
+watch(shown, (now, before) => {
+  if (now === null && before !== null && props.selected === before.id) leave()
+})
+
 watch(
   () => props.selected,
   () => {

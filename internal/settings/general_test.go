@@ -598,3 +598,21 @@ func TestTerminalMultipleLocationsIsOffByDefault(t *testing.T) {
 		t.Fatalf("the write did not keep the key:\n%s", raw)
 	}
 }
+
+func TestTerminalRemoveOnExitIsOnByDefault(t *testing.T) {
+	if !Defaults().UI.TerminalRemoveOnExit {
+		t.Fatal("ui.terminal_remove_on_exit is off in the defaults")
+	}
+	s, home, _ := openTest(t)
+	path := filepath.Join(home, "settings.yaml")
+	writeFile(t, path, "limits:\n  tasks: 2\n")
+	s.Reload()
+	if errs := s.Errors(); len(errs) != 0 || !s.General().UI.TerminalRemoveOnExit {
+		t.Fatalf("old file: errors %+v, on %v", errs, s.General().UI.TerminalRemoveOnExit)
+	}
+	writeFile(t, path, "ui:\n  terminal_remove_on_exit: false\n")
+	s.Reload()
+	if s.General().UI.TerminalRemoveOnExit {
+		t.Fatal("the key in the file is not read")
+	}
+}

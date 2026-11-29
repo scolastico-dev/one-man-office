@@ -234,6 +234,14 @@ test('Back returns to the list; a shell closed elsewhere says so', async () => {
   expect(useSidebar().selection.value).toBeNull()
 })
 
+test('a shell shown here that disappears takes the tab back to the list', async () => {
+  const { omo } = await openSelected([shell({ id: 'a' })], 'a')
+  useSidebar().select('a')
+  omo.emit('terminal.closed', { terminal: shell({ id: 'a' }) })
+  await flushPromises()
+  expect(useSidebar().selection.value).toBeNull()
+})
+
 test('closing a running shell asks first and sends nothing until confirmed', async () => {
   const { w, server } = await openSelected([shell({ id: 'a' })], 'a')
   expect(w.get('[data-terminal-close]').text()).toBe('Close…')
