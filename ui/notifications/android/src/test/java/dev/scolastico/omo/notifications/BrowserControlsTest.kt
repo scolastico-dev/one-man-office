@@ -34,6 +34,16 @@ class BrowserControlsTest {
         assertNull(parseBrowserOpen("omo-ui:open?url=https%3A%2F%2Fdocs.example&hide_browser_controls=yes"))
     }
 
+    @Test fun native_open_carries_the_forward_tunnel_address_only_when_it_is_one() {
+        val tunnel="http://demo-0123456789abcdef0123456789abcdef.omo/start?q=a%20b"
+        val enc=java.net.URLEncoder.encode(tunnel,"UTF-8")
+        val request=parseBrowserOpen("omo-ui:open?url=http%3A%2F%2Fomo-relay.invalid%2F_omo%2Fproxy%2Fbootstrap&hide_browser_controls=false&tunnel=$enc")!!
+        assertEquals(tunnel,request.tunnel)
+        assertNull(parseBrowserOpen("omo-ui:open?url=https%3A%2F%2Fdocs.example&tunnel=https%3A%2F%2Fdocs.example"))
+        assertNull(parseBrowserOpen("omo-ui:open?url=https%3A%2F%2Fdocs.example&tunnel=$enc&tunnel=$enc"))
+        assertNull(parseBrowserOpen("omo-ui:open?url=https%3A%2F%2Fdocs.example")!!.tunnel)
+    }
+
     @Test fun go_click_keeps_the_edit_after_the_address_loses_focus() {
         val activity=Robolectric.buildActivity(Activity::class.java).setup().get()
         val destinations=mutableListOf<String>()

@@ -251,7 +251,9 @@ exposures after reconnect/restart, and server ownership rules remain unchanged.
 These controls require negotiated capability `ui.forwards.tunnel.v1`,
 independently of notifications. Against an older server without support, the
 board still opens and the controls are unavailable. Android neither offers
-nor advertises these desktop features; its native entry points refuse them.
+nor advertises the Connection screen's controls (previews and local ports);
+its native entry points refuse them. Over the relay, Android opens an app from
+the board's own **Open** button instead (next section).
 Preview documents receive no board auth bootstrap or setup command capability.
 Only the bundled Connection screen can read the registry or manage exposures.
 The transport contract is in [Native UI API](ui-api.md#registered-forward-tunnel-desktop).
@@ -264,6 +266,25 @@ listener accepts only its selected virtual hostname at HTTP port 80; it never
 resolves or dials app targets. Each accepted connection uses the authenticated
 omo WebSocket transport. Windows profile deletion waits for WebView2's
 `BrowserProcessExited` event, after every related view releases its resources.
+
+## Apps on Android over the relay
+
+Over the relay the board is served to the server under the virtual host
+`omo-relay.invalid`, so an app's browser address (`/proxy/<id>/`) is neither
+reachable nor allowed through the relay. The server therefore adds
+`tunnel_url` to the answer of **Open**: the app's tunnel address
+`http://<name>-<id>.omo/<start path>`, the same one the desktop previews use.
+The board passes it to the app in the `omo-ui:open` request (`tunnel`), and the
+app opens it inside its board view, never in the phone's browser. Native code
+runs one private loopback SOCKS listener per relay connection
+(`ForwardListener::apps`): it accepts only `<name>-<id>.omo` at port 80, reads
+the app's id from that host and carries the connection through the board
+transport to the server's registered-forward tunnel, which checks the host
+again. The WebViews send only `*.omo` addresses to it (`AppProxy`, WebView
+proxy override with reverse bypass); every other address goes directly. An
+Android System WebView without proxy override still shows the board, and the
+apps stay unavailable. Android reaches omo's apps this way; it does not expose
+its own device to agents.
 
 ## Notifications and shortcuts
 

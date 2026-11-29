@@ -310,6 +310,22 @@ fn open_board(app: &AppHandle, config: &Config, owner: &RelayConnection) -> Resu
         crate::android_worker(app)
             .call::<serde_json::Value>("navigateBoard", serde_json::json!({"url":url.as_str()}))?;
     }
+    // The board WebView reaches omo's registered apps through one private SOCKS listener
+    // whose tunnels use this connection's authenticated board transport.
+    #[cfg(target_os = "android")]
+    let apps = {
+        let connector = omo_ui_core::ForwardConnector::new(&effective, &endpoint.password)?;
+        let listener =
+            tauri::async_runtime::block_on(omo_ui_core::ForwardListener::apps(connector))?;
+        // A WebView that cannot route the apps still shows the board: apps then stay unavailable.
+        crate::android_worker(app)
+            .call::<serde_json::Value>(
+                "setForwardProxy",
+                serde_json::json!({"port":listener.address().port()}),
+            )
+            .ok()
+            .map(|_| listener)
+    };
     session.active = Some(Connection {
         client,
         secret: endpoint.password,
@@ -320,6 +336,8 @@ fn open_board(app: &AppHandle, config: &Config, owner: &RelayConnection) -> Resu
         board_label: board.label().to_string(),
         #[cfg(not(target_os = "android"))]
         forwards: None,
+        #[cfg(target_os = "android")]
+        apps,
     });
     #[cfg(target_os = "android")]
     let _ = board;

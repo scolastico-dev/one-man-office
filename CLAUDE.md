@@ -742,7 +742,7 @@ Root assets, streaming and application WS use the same transport. **Expose on
 this computer** binds `127.0.0.1` at a validated user-selected port; refresh shows
 local errors/status even when registry reads fail, and **End exposure** releases
 it. Setup-only native commands: get_forwards, preview_forward, expose_forward,
-stop_forward; Android rejects them and advertises no tunnel support. Old servers
+stop_forward; Android rejects them and advertises no tunnel support for the Connection screen (over the relay Android still reaches apps: `server.proxyOpenResult.tunnel_url`, the `omo-ui:open` key `tunnel`, `ForwardListener::apps` started in `relay.rs` `open_board`, `AppProxy.kt` proxy override for `*.omo`, `LinkPolicy.isApp`; `relay_board.rs` tests it against the real Go relay). Old servers
 keep the board with desktop forwarding unavailable. Preview documents receive
 no board bridge/credentials or setup permissions; native shortcuts/clipboard and
 related popups remain enabled. Last-preview close, reconnect, disconnect and

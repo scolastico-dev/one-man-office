@@ -112,3 +112,23 @@ test.each([false, true])('native page opening passes hidden controls=%s without 
     expect(request.searchParams.get('hide_browser_controls')).toBe(String(hidden))
   } finally { Reflect.deleteProperty(window, '__OMO_NATIVE_UI__') }
 })
+
+test('native page opening adds the forward tunnel address next to the browser address', async () => {
+  const { tab, send, client } = setup()
+  Object.defineProperty(window, '__OMO_NATIVE_UI__', { value: { browserControls: true }, configurable: true })
+  try {
+    const tunnel = 'http://demo-0123456789abcdef0123456789abcdef.omo/start?q=a%20b'
+    send.mockResolvedValue({ data: { url: result().data.url, tunnel_url: tunnel }, eventId: null })
+    await openForward(client, 'abc')
+    const request = new URL(tab.location.replace.mock.calls[0]![0])
+    expect(request.searchParams.get('url')).toBe(result().data.url)
+    expect(request.searchParams.get('tunnel')).toBe(tunnel)
+  } finally { Reflect.deleteProperty(window, '__OMO_NATIVE_UI__') }
+})
+
+test('a browser tab never gets the tunnel address', async () => {
+  const { tab, send, client } = setup()
+  send.mockResolvedValue({ data: { url: result().data.url, tunnel_url: 'http://demo-0123456789abcdef0123456789abcdef.omo/' }, eventId: null })
+  await openForward(client, 'abc')
+  expect(tab.location.replace).toHaveBeenCalledWith(result().data.url)
+})

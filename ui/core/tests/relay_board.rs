@@ -584,3 +584,114 @@ async fn native_setup_owner_accepts_then_loads_and_restores_saved_trust() {
     ok(&head);
     owner.close().await;
 }
+
+// The Android app reaches omo's apps through the relay: the private SOCKS listener carries a
+// `.omo` connection through the board transport to the real Go server's registered-forward tunnel.
+#[tokio::test]
+async fn registered_app_is_reached_through_the_relay_by_the_apps_listener() {
+    use omo_ui_core::{Auth, Config, ForwardConnector, ForwardListener, Mode, NotificationMode};
+    let mut f = Fixture::start();
+    let (_client, board) = paired(&mut f, Arc::new(Secrets::default())).await;
+    let endpoint = board.endpoint();
+    let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = upstream.local_addr().unwrap().port();
+    let app = tokio::spawn(async move {
+        let (mut tcp, _) = upstream.accept().await.unwrap();
+        let mut seen = vec![0; 4096];
+        let n = tcp.read(&mut seen).await.unwrap();
+        let request = String::from_utf8_lossy(&seen[..n]).to_string();
+        let body = format!("app saw: {}", request.lines().next().unwrap());
+        tcp.write_all(
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    });
+    let json_headers = |body: &str| {
+        format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            body.len()
+        )
+    };
+    let create =
+        json!({"host":"127.0.0.1","port":port,"name":"Demo App","start_path":"/start?q=1"})
+            .to_string();
+    let (head, body) = response(
+        endpoint,
+        "POST",
+        "/api/proxy/forwards",
+        &json_headers(&create),
+        create.as_bytes(),
+    )
+    .await;
+    assert!(head.starts_with("HTTP/1.1 201"), "{head}");
+    let forward: Value = serde_json::from_slice(&body).unwrap();
+    let id = forward["id"].as_str().unwrap().to_string();
+
+    // Open names the tunnel address, which the app opens instead of the relay-virtual browser address.
+    let (head, body) = response(
+        endpoint,
+        "POST",
+        &format!("/api/proxy/forwards/{id}/open"),
+        &json_headers("{}"),
+        b"{}",
+    )
+    .await;
+    ok(&head);
+    let opened: Value = serde_json::from_slice(&body).unwrap();
+    let host = format!("demo-app-{id}.omo");
+    assert_eq!(opened["tunnel_url"], format!("http://{host}/start?q=1"));
+
+    let connector = ForwardConnector::new(
+        &Config {
+            id: Config::new_id(),
+            mode: Mode::Direct,
+            origin: endpoint.origin.clone(),
+            host_id: String::new(),
+            relay_allow_loopback_http: false,
+            auth: Auth::Basic,
+            username: endpoint.username.clone(),
+            notifications: false,
+            notification_mode: NotificationMode::Background,
+            remember: false,
+            stop_with_window: false,
+            auto_connect: true,
+        },
+        &endpoint.password,
+    )
+    .unwrap();
+    let listener = ForwardListener::apps(connector).await.unwrap();
+    let mut socks = TcpStream::connect(listener.address()).await.unwrap();
+    socks.write_all(&[5, 1, 0]).await.unwrap();
+    let mut method = [0; 2];
+    socks.read_exact(&mut method).await.unwrap();
+    assert_eq!(method, [5, 0]);
+    let mut connect = vec![5, 1, 0, 3, host.len() as u8];
+    connect.extend(host.as_bytes());
+    connect.extend(80u16.to_be_bytes());
+    socks.write_all(&connect).await.unwrap();
+    let mut reply = [0; 10];
+    socks.read_exact(&mut reply).await.unwrap();
+    assert_eq!(reply[1], 0, "SOCKS refused the app");
+    socks
+        .write_all(
+            format!("GET /start?q=1 HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
+                .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut answer = Vec::new();
+    socks.read_to_end(&mut answer).await.unwrap();
+    let answer = String::from_utf8_lossy(&answer);
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(
+        answer.ends_with("app saw: GET /start?q=1 HTTP/1.1"),
+        "{answer}"
+    );
+    app.await.unwrap();
+    listener.stop().await.unwrap();
+}

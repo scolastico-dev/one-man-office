@@ -44,6 +44,10 @@ struct Connection {
     board_label: String,
     #[cfg(not(target_os = "android"))]
     forwards: Option<forwards::Resources>,
+    /// Android relay: the private SOCKS listener behind the board WebView's `.omo` addresses.
+    #[cfg(target_os = "android")]
+    #[allow(dead_code)] // Held for its Drop: the listener ends with the connection.
+    apps: Option<omo_ui_core::ForwardListener>,
 }
 #[derive(Default)]
 struct Session {
@@ -366,6 +370,8 @@ fn open_connection(
         board_label,
         #[cfg(not(target_os = "android"))]
         forwards: forward_resources,
+        #[cfg(target_os = "android")]
+        apps: None,
     });
     s.error.clear();
     s.recovery = None;
@@ -1027,6 +1033,7 @@ fn activate_android(app: &AppHandle, id: &str, path: &str) {
             client,
             secret,
             polling,
+            apps: None,
         });
     }
 }

@@ -41,14 +41,16 @@ class BrowserControls(context:Context, private val action:(String,String)->Unit)
     }
 }
 
-internal data class BrowserPageRequest(val url:String,val hidden:Boolean)
+internal data class BrowserPageRequest(val url:String,val hidden:Boolean,val tunnel:String?=null)
 internal fun parseBrowserOpen(url:String):BrowserPageRequest? {
     if(!url.startsWith("omo-ui:open?")) return null
     val query=android.net.Uri.parse("https://native.invalid/?"+url.substringAfter('?'))
-    if(query.queryParameterNames.any {it !in listOf("url","hide_browser_controls")}) return null
-    if(query.getQueryParameters("url").size!=1 || query.getQueryParameters("hide_browser_controls").size>1) return null
+    if(query.queryParameterNames.any {it !in listOf("url","hide_browser_controls","tunnel")}) return null
+    if(query.getQueryParameters("url").size!=1 || query.getQueryParameters("hide_browser_controls").size>1 || query.getQueryParameters("tunnel").size>1) return null
     val target=query.getQueryParameter("url") ?: return null
     val hidden=query.getQueryParameter("hide_browser_controls") ?: "false"
     if(LinkPolicy.outsideTarget(target)==null || hidden !in listOf("true","false")) return null
-    return BrowserPageRequest(target,hidden=="true")
+    val tunnel=query.getQueryParameter("tunnel")
+    if(tunnel!=null && !LinkPolicy.isApp(tunnel)) return null
+    return BrowserPageRequest(target,hidden=="true",tunnel)
 }

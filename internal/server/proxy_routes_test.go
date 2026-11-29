@@ -533,3 +533,22 @@ func TestProxyOpenCarriesBrowserControlsPreference(t *testing.T) {
 		}
 	}
 }
+
+// The native apps open a forward at its tunnel address (the one the desktop previews use), so the
+// Open answer names it next to the browser address.
+func TestProxyOpenNamesTheTunnelAddress(t *testing.T) {
+	s := newTestServer(t)
+	b := newBrowser(t, s)
+	f := proxyForward(t, s, "http://127.0.0.1:1", false)
+	res := proxyRequest(t, b, "POST", "/api/proxy/forwards/"+f.ID+"/open", "{}", http.Header{"Authorization": {"Bearer " + s.token}, "Content-Type": {"application/json"}})
+	wantStatus(t, res.StatusCode, 200)
+	var result struct {
+		TunnelURL string `json:"tunnel_url"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	if want := "http://demo-" + f.ID + ".omo/start?q=hello%20world"; result.TunnelURL != want {
+		t.Fatalf("tunnel_url = %q, want %q", result.TunnelURL, want)
+	}
+}
