@@ -54,7 +54,7 @@ test('default pin verifies before launch and pending completes',function()
  f:ready();r=f:run('status-ticket');same(#f.starts,1);same(f.starts[1].ticket,7);contains(f.starts[1].command,'/lib/node')
  same(f.identity,'/work/-- quoted " 世界');same(f.forward_options.host,'127.0.0.1');same(f.forward_options.hide_browser_controls,true);same(f.forward_options.strip_prefix,true)
  same(f.starts[1].temp_dir,'temp-1');same(f.starts[1].args[10],'/tmp/omo-1')
- f.tasks[1].output={'OMO_EDITOR_READY'};r=f:run('status-ticket');same(r.forward_id,f.forwards[1].id);same(f.watch.seconds,1800);same(r.url,nil)
+ f.tasks[1].output={'OMO_EDITOR_READY'};r=f:run('status-ticket');same(r.forward_id,f.forwards[1].id);same(f.watch.seconds,1800);same(r.url,nil);same(r.focus_existing_window,true)
 end)
 
 test('alternate editor platform matrix and no Microsoft consent bypass',function()

@@ -74,3 +74,24 @@ test.each([
     expect(request.searchParams.get('url')).toBe(result.url ?? 'https://forward.example/start')
   } finally { Reflect.deleteProperty(window, '__OMO_NATIVE_UI__') }
 })
+
+test.each([
+  { result: { message: '', forward_id: '0123456789abcdef0123456789abcdef', focus_existing_window: true }, key: '0123456789abcdef0123456789abcdef' },
+  { result: { message: '', url: 'https://docs.example/page', focus_existing_window: true }, key: 'https://docs.example/page' },
+  { result: { message: '', forward_id: '0123456789abcdef0123456789abcdef' }, key: null },
+  { result: { message: '', url: 'https://docs.example/page', focus_existing_window: false }, key: null },
+])('native plugin navigation names the window to focus only when the plugin asks', async ({ result, key }) => {
+  const { client, tab } = setup()
+  Object.defineProperty(window, '__OMO_NATIVE_UI__', { value: { browserControls: true }, configurable: true })
+  try {
+    await navigatePluginResult(client, async () => result)
+    const request = new URL(tab.location.replace.mock.calls[0]![0])
+    expect(request.searchParams.get('focus_key')).toBe(key)
+  } finally { Reflect.deleteProperty(window, '__OMO_NATIVE_UI__') }
+})
+
+test('a plugin that asks to focus an open window still opens the page in a browser tab', async () => {
+  const { client, tab } = setup()
+  await navigatePluginResult(client, async () => ({ message: '', url: 'https://docs.example/page', focus_existing_window: true }))
+  expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith('https://docs.example/page')
+})

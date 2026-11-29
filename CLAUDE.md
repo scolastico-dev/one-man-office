@@ -411,6 +411,12 @@ preload confine editor-managed persistent state. Session directories retain
 server/log/cache data until manually removed after Stop. Short private task
 temporary-directory leases own IPC/tmp; the editor alone receives a private
 XDG_RUNTIME_DIR, and initial terminal settings restore its host value for tools.
+Open reuses a window: the VS Code answer carries `focus_existing_window: true`
+(`api.PluginRunResult`, strict bool in `plugins/answers.go`); `pluginNavigation.ts`
+turns it into `focus_key` (forward id, else the url) of the `omo-ui:open` request,
+`omo_ui_core::browser_open_request` decodes it (`BrowserOpen`) and `windows.rs`
+(`FocusWindows`) focuses the live window of that key and destroys the blank one.
+Default off; Android ignores it.
 Hidden hook metadata (`hidden?: boolean`, manual only,
 strict false/true, no null/nonmanual presence) suppresses implicit ticket/settings
 controls, including the sample, while explicit declarations and own facade calls

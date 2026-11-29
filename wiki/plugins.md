@@ -1277,7 +1277,7 @@ action already handed to the server. Inspect state before retrying after a
 lost response.
 
 Lua may return a string, nil, or a table containing `message`, `url`
-and/or `forward_id` string fields, plus optional `hide_browser_controls: boolean`. Objects with navigation fields are strict:
+and/or `forward_id` string fields, plus optional `hide_browser_controls: boolean` and `focus_existing_window: boolean`. Objects with navigation fields are strict:
 unknown fields or invalid navigation fail the action. A command's standard
 output may be plain text, a JSON string, or the same JSON object. Legacy
 message objects still ignore extra metadata; other command JSON without
@@ -1346,3 +1346,14 @@ page may return `{url="https://docs.example/page", hide_browser_controls=true}`;
 command actions use the same boolean in their JSON answer. The preference is
 presentation metadata and never changes the destination URL or its validation.
 The VS Code plugin registers both supported editors with controls hidden.
+
+### Reusing an open native window
+
+By default every Open in the omo ui opens a new window. An action that returns
+`url` or `forward_id` may add `focus_existing_window = true` (a boolean, default
+false; command actions use the same JSON key): when the omo ui on the desktop
+already has a window it opened for that destination (the forward, or the exact
+`url`), it brings that window to the foreground and no new window stays open.
+Otherwise the page opens as before. The browser, Android and a plugin that does
+not set the flag are unchanged. The VS Code plugin sets it, so Open in its tab
+returns to a window that is already showing the editor.

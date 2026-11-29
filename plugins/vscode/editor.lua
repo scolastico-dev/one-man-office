@@ -139,7 +139,7 @@ local function ready(rec,t,forward)
   local ok,why=omo.forward_idle_watch(forward.id,idle*60)
   if not ok then return nil,why end
   rec.ready=true;save(rec.key,rec)
-  return {message='VS Code is ready. Edits go directly into this folder.',forward_id=forward.id}
+  return {message='VS Code is ready. Edits go directly into this folder.',forward_id=forward.id,focus_existing_window=true}
 end
 local function stop_required()
   return message('This folder already has a running editor with another ticket binding or editor/version. Stop that editor in plugin settings before reopening here.')

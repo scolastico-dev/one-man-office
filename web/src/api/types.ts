@@ -1596,6 +1596,7 @@ export interface PluginRun {
 
 export interface PluginRunResult {
   hide_browser_controls?: boolean
+  focus_existing_window?: boolean
   message: string
   url?: string
   forward_id?: string
