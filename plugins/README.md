@@ -9,7 +9,8 @@ official or not, is installed from a git source.
 Official plugins include [Pushover](pushover/README.md),
 [Pushover for agents](pushover-mcp/README.md),
 [Discord](discord/README.md), [pause notices](pause-notice/README.md),
-[pulling the base branch](pull-base/README.md) and
+[pulling the base branch](pull-base/README.md),
+[pushing after a merge](push-merged/README.md) and
 [browser VS Code](vscode/README.md). The editor plugin downloads pinned,
 SHA-256-verified code-server/OpenVSCode builds and opens project repositories
 or ticket worktrees through omo's proxy. Microsoft's editor stays visibly

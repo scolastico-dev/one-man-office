@@ -29,6 +29,10 @@ plugins:
     tag: official
     description: Pulls a ticket's base branch (fast-forward only) before its work starts, after asking or automatically.
     path: plugins/pull-base
+  - name: push-merged
+    tag: official
+    description: Pushes the branch a ticket was merged into after the local merge, the counterpart of pull-base. Exported tickets are never pushed.
+    path: plugins/push-merged
   - name: pushover-mcp
     tag: official
     description: An MCP action with which agents started outside of omo send a notification through the pushover plugin.

@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/scolastico-dev/one-man-office/internal/api"
+	"github.com/scolastico-dev/one-man-office/internal/board"
 	"github.com/scolastico-dev/one-man-office/internal/plugins"
 )
 
@@ -68,4 +69,54 @@ func (s *Server) pluginProjectContext(ctx context.Context, ticket int, id string
 	delete(out, "project")
 	out["id"] = id
 	return out, nil
+}
+
+// addMergeTargets adds the key "merge_targets" to a ticket_moved event that
+// ends a ticket as completed by its merge into its target branch: one entry
+// {project, branch, folder} per project with the branch the work went into
+// (the base branch, or the story's branch for a task of a story) and the
+// project's own repository folder (the same entry as a gate's `folder`). Any
+// other event stays as it is. A ticket that cannot be read any more gets an
+// empty list.
+func (s *Server) addMergeTargets(ctx context.Context, e *plugins.Event) {
+	if e.Name != plugins.EventTicketMoved || e.Data["to"] != string(api.ColumnDone) || e.Data["action"] != board.ActionMerged {
+		return
+	}
+	targets := []any{}
+	defer func() { e.Data["merge_targets"] = targets }()
+	t, ok := e.Data["ticket"].(map[string]any)
+	if !ok || t["resolution"] != string(api.ResolutionCompleted) {
+		return
+	}
+	n, ok := t["number"].(int)
+	if !ok {
+		return
+	}
+	tk, err := s.board.Get(ctx, board.User, int64(n))
+	if err != nil {
+		return
+	}
+	var story *api.Ticket
+	if tk.Story != nil {
+		if st, err := s.board.Get(ctx, board.User, int64(*tk.Story)); err == nil {
+			story = &st
+		}
+	}
+	for _, p := range tk.Projects {
+		branch := p.BaseBranch
+		if tk.Story != nil {
+			branch = ""
+			if story != nil {
+				for _, sp := range story.Projects {
+					if sp.Project == p.Project {
+						branch = sp.Branch
+					}
+				}
+			}
+		}
+		if branch == "" {
+			continue
+		}
+		targets = append(targets, map[string]any{"project": p.Project, "branch": branch, "folder": s.pluginFolder(ctx, 0, p.Project)})
+	}
 }

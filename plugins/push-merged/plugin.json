@@ -1,0 +1,18 @@
+{
+  "name": "push-merged",
+  "version": "1.0.0",
+  "description": "Pushes the branch a ticket was merged into after the local merge, the counterpart of pull-base. Tickets that were exported are never pushed.",
+  "default_config": {
+    "push_tickets": true,
+    "push_story_tasks": false,
+    "push_timeout_seconds": 60
+  },
+  "config_fields": [
+    { "key": "push_tickets", "label": "Push after the merge of a ticket or a story", "type": "boolean" },
+    { "key": "push_story_tasks", "label": "Push after the merge of a ticket that belongs to a story (into the story's branch)", "type": "boolean" },
+    { "key": "push_timeout_seconds", "label": "Push timeout (seconds, 1 to 240)", "type": "number" }
+  ],
+  "hooks": [
+    { "event": "ticket_moved", "lua": "plugin.lua", "timeout": "5m" }
+  ]
+}

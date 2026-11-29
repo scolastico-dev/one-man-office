@@ -81,6 +81,7 @@ it). The plugin's log keeps its last 500 lines, newest last.
 | [pause-notice](../plugins/pause-notice/README.md) | Tells every running agent to halt when you switch on **Paused**, and to continue when you switch it off. Without it the pause only keeps omo from starting new agents (see [Pause and stop all agents](concepts.md#pause-and-stop-all-agents)). |
 | [pushover-mcp](../plugins/pushover-mcp/README.md) | An MCP action, `plugin.pushover-mcp.notify`, with which agents send a Pushover notification through the pushover plugin (it requires it). By default only agents started outside of omo are offered the action; the setting `audience` changes that. |
 | [pull-base](../plugins/pull-base/README.md) | Before a story or a task without a story starts, checks whether the branch checked out in each project folder is behind its upstream and asks to pull it first, or pulls it by itself. It gates the move to Ready For Dev or to In Progress (your choice), fast-forwards only, and **changes the checked-out branch of the project folder when it pulls**. Settings: mode, automatic pull, fetch timeout. |
+| [push-merged](../plugins/push-merged/README.md) | After omo merged a ticket locally, pushes the branch it was merged into to its remote (plain push, never forced). Exported tickets are never pushed. Two settings: push after the merge of a ticket or story (on by default), push after the merge of a ticket that belongs to a story (off by default). |
 
 The VS Code plugin edits folders directly alongside agents, with no locking.
 Its launched folders open as trusted without a prompt. Without a desktop
@@ -375,7 +376,7 @@ the same as the global table `event`.
 | Event | `data` |
 |---|---|
 | `ticket_created` | `ticket` |
-| `ticket_moved` | `ticket`, `from`, `to`, `action` |
+| `ticket_moved` | `ticket`, `from`, `to`, `action`; when omo merged the ticket locally (`to` is `done`, `action` is `merged`, the ticket's `resolution` is `completed`) also `merge_targets`: per project `{project, branch, folder}`, the branch the work went into (the base branch, or the story's branch for a ticket of a story) and the project's repository folder, as a gate's `folder` |
 | `comment_written` | `ticket`, `comment` (details below) |
 | `question_asked` | the same, for questions only |
 | `ticket_needs_attention` | `ticket`, `reason` |
@@ -386,7 +387,7 @@ the same as the global table `event`.
 | `manual` | `action`, `ticket` (null without a ticket), `project` (selected folder context below, otherwise null) |
 | `gate` | asked, never dispatched: `move`, `ticket`, `type`, `in_story`, `projects` (see [Gates](#gates)) |
 
-A `ticket` carries `number`, `type`, `title`, `column`, `story`, `projects`,
+A `ticket` carries `number`, `type`, `title`, `column`, `resolution` (`completed`, `exported`, `cancelled`, or empty while it is open), `story`, `projects`,
 `supervisor`, `attention`, `url` (without the login token) and `folders`.
 `projects` remains an array of project **identifiers**, compatible with existing
 plugins. For a ticket with projects, `folders` is an ordered array, one entry
