@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-answer-device-approval"
+description = "Enables the answer_device_approval command without any pre-configured scope."
+commands.allow = ["answer_device_approval"]
+
+[[permission]]
+identifier = "deny-answer-device-approval"
+description = "Denies the answer_device_approval command without any pre-configured scope."
+commands.deny = ["answer_device_approval"]

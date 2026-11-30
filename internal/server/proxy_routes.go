@@ -310,7 +310,7 @@ func (s *Server) boardWebSocket(r *http.Request) bool {
 	// The mux's registered pattern identifies board-owned sockets;
 	// /api as a whole must remain available to application WebSockets.
 	_, pattern := s.mux.Handler(r)
-	return pattern == "GET /api/agents/{id}/terminal" || pattern == "GET /api/terminals/{id}/socket" || pattern == "GET /api/ui/forwards/{id}/tunnel" || pattern == "GET /api/ui/browser/tunnel"
+	return pattern == "GET /api/ui/device" || pattern == "GET /api/ui/device/{device}/streams/{stream}" || pattern == "GET /api/agents/{id}/terminal" || pattern == "GET /api/terminals/{id}/socket" || pattern == "GET /api/ui/forwards/{id}/tunnel" || pattern == "GET /api/ui/browser/tunnel"
 }
 
 // routeProxy runs after Host validation and before every board-only middleware.

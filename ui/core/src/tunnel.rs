@@ -71,7 +71,33 @@ impl ForwardConnector {
         url.query_pairs_mut().append_pair("target", target);
         self.open(url, "ui.browser.tunnel.v1").await
     }
+    /// The device channel's control connection: JSON text messages, authenticated like a tunnel.
+    pub(crate) async fn device_control(&self) -> Result<DeviceSocket> {
+        let mut url = self.origin.clone();
+        url.set_path("/api/ui/device");
+        self.open_socket(url, "ui.device.v1", CONTROL_LIMIT).await
+    }
+    /// One byte stream of the device channel, opened only after the target was dialed.
+    pub(crate) async fn device_stream(&self, device: &str, stream: &str) -> Result<ForwardTunnel> {
+        let safe = |id: &str| {
+            !id.is_empty()
+                && id.len() <= 128
+                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        };
+        if !safe(device) || !safe(stream) {
+            return Err("Invalid device stream identity.".into());
+        }
+        let mut url = self.origin.clone();
+        url.set_path(&format!("/api/ui/device/{device}/streams/{stream}"));
+        self.open(url, "ui.device.stream.v1").await
+    }
     async fn open(&self, url: url::Url, protocol: &str) -> Result<ForwardTunnel> {
+        Ok(ForwardTunnel {
+            socket: Some(self.open_socket(url, protocol, MESSAGE_LIMIT).await?),
+            pending: Bytes::new(),
+        })
+    }
+    async fn open_socket(&self, url: url::Url, protocol: &str, limit: usize) -> Result<DeviceSocket> {
         let mut request = url
             .as_str()
             .into_client_request()
@@ -88,9 +114,9 @@ impl ForwardConnector {
         let config = WebSocketConfig::default()
             .read_buffer_size(16 * 1024)
             .write_buffer_size(0)
-            .max_write_buffer_size(MESSAGE_LIMIT + 1024)
-            .max_message_size(Some(MESSAGE_LIMIT))
-            .max_frame_size(Some(MESSAGE_LIMIT));
+            .max_write_buffer_size(limit + 1024)
+            .max_message_size(Some(limit))
+            .max_frame_size(Some(limit));
         let (socket, response) = tokio::time::timeout(
             Duration::from_secs(20), connect_async_with_config(request, Some(config), true),
         ).await.map_err(|_| "Forward tunnel handshake timed out.")?
@@ -106,12 +132,12 @@ impl ForwardConnector {
         {
             return Err(format!("Server did not negotiate {protocol}."));
         }
-        Ok(ForwardTunnel {
-            socket: Some(socket),
-            pending: Bytes::new(),
-        })
+        Ok(socket)
     }
 }
+/// The largest control message of the device channel.
+const CONTROL_LIMIT: usize = 131072;
+pub(crate) type DeviceSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// A bounded, backpressured byte stream implementing Tokio AsyncRead/AsyncWrite.
 /// Send root HTTP/1.1, including chunked bodies and application WS handshakes.
@@ -119,7 +145,7 @@ impl ForwardConnector {
 /// buffering complete requests/responses. Dropping closes the socket immediately;
 /// shutdown closes both directions (there is no TCP half-close in this protocol).
 pub struct ForwardTunnel {
-    socket: Option<WebSocketStream<MaybeTlsStream<TcpStream>>>,
+    socket: Option<DeviceSocket>,
     pending: Bytes,
 }
 fn transport_error() -> io::Error {

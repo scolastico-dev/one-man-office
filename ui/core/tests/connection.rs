@@ -15,6 +15,8 @@ fn config() -> Config {
         stop_with_window: false,
         auto_connect: true,
         device_name: String::new(),
+        ports: Default::default(),
+        terminal: false,
     }
 }
 fn notice(id: &str) -> Notice {
@@ -573,6 +575,88 @@ fn saved_connections_without_the_choice_connect_automatically() {
             .unwrap()
             .auto_connect
     );
+}
+
+fn sharing() -> Ports {
+    Ports {
+        mode: PortMode::Agents,
+        targets: vec![PortTarget::new("NAS.local.", 8080).unwrap()],
+    }
+}
+#[test]
+fn a_config_saved_before_the_ports_setting_has_it_off_and_a_saved_choice_round_trips() {
+    let mut json = serde_json::to_value(config()).unwrap();
+    json.as_object_mut().unwrap().remove("ports");
+    let old: Config = serde_json::from_value(json).unwrap();
+    assert_eq!(old.ports.mode, PortMode::Off);
+    assert!(old.ports.targets.is_empty());
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = config();
+    c.ports = sharing();
+    save_config(dir.path(), &c).unwrap();
+    let loaded = load_config(dir.path(), false).unwrap().unwrap();
+    assert_eq!(loaded.ports.mode, PortMode::Agents);
+    assert_eq!(
+        loaded.ports.targets,
+        vec![PortTarget::new("nas.local", 8080).unwrap()]
+    );
+}
+#[test]
+fn only_an_external_host_on_desktop_keeps_a_ports_setting() {
+    let mut external = config();
+    external.ports = sharing();
+    external.validate(false).unwrap();
+    assert_eq!(external.ports.mode, PortMode::Agents);
+    let mut relay = external.clone();
+    relay.mode = Mode::Relay;
+    relay.origin = "https://relay.example".into();
+    relay.host_id = "host-1".into();
+    relay.auth = Auth::None;
+    relay.remember = true;
+    relay.validate(false).unwrap();
+    assert_eq!(relay.ports.mode, PortMode::Agents);
+    let mut local = external.clone();
+    local.mode = Mode::Local;
+    local.validate(false).unwrap();
+    assert_eq!(local.ports, Ports::default());
+    let mut android = external.clone();
+    android.notifications = false;
+    android.validate(true).unwrap();
+    assert_eq!(android.ports, Ports::default());
+    let mut bad = config();
+    bad.ports = Ports {
+        mode: PortMode::Manual,
+        targets: vec![PortTarget {
+            host: "a b".into(),
+            port: 1,
+        }],
+    };
+    assert!(bad.validate(false).is_err());
+}
+
+#[test]
+fn terminal_defaults_off_and_is_reset_for_local_and_android_connections() {
+    let mut old = serde_json::to_value(config()).unwrap();
+    old.as_object_mut().unwrap().remove("terminal");
+    let mut c: Config = serde_json::from_value(old).unwrap();
+    assert_eq!(serde_json::to_value(&c).unwrap()["terminal"], false);
+    let mut enabled = serde_json::to_value(&c).unwrap();
+    enabled["terminal"] = true.into();
+    c = serde_json::from_value(enabled).unwrap();
+    c.remember = true; // Keep this authenticated profile valid on Android too.
+    let dir = tempfile::tempdir().unwrap();
+    save_config(dir.path(), &c).unwrap();
+    assert_eq!(
+        serde_json::to_value(load_config(dir.path(), false).unwrap()).unwrap()["terminal"],
+        true
+    );
+    assert_eq!(
+        serde_json::to_value(load_config(dir.path(), true).unwrap()).unwrap()["terminal"],
+        false
+    );
+    c.mode = Mode::Local;
+    c.validate(false).unwrap();
+    assert_eq!(serde_json::to_value(c).unwrap()["terminal"], false);
 }
 
 #[test]

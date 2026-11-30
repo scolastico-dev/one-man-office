@@ -16,15 +16,17 @@ async function setup(state, replies = {}) {
     addEventListener(name,fn){this.listeners ??= new Map();this.listeners.set(name,fn)},
     replaceChildren(){this.children=[];this.value=''},
     append(...children){this.children.push(...children);if(this.tag==='select' && !this.value)this.value=children[0]?.value || ''},
-    querySelectorAll(){return [button]}
+    querySelectorAll(){return [button]},
+    showModal(){this.open=true},close(){this.open=false}
   });
   const element=id=>{if(!elements.has(id)){const node=make(id==='forward-app'?'select':'div');node.addEventListener=(name,fn)=>listeners.set(id+':'+name,fn);elements.set(id,node)}return elements.get(id)};
   const form={elements:{namedItem:field},querySelectorAll(){return [button]},addEventListener(name,fn){if(name==='submit')submit=fn}};
   const document={querySelector(){return form},getElementById:element,createElement:make};
-  const window={__TAURI__:{event:{listen(name,fn){update=fn}},core:{async invoke(name,args){calls.push([name,args]);const reply=Object.hasOwn(replies,name)?replies[name]:(name==='relay_discover'?{mode:'client-id',providers:[],host_id:null}:state);return typeof reply==='function'?reply(args):reply}}},addEventListener(){}};
+  const handlers=new Map();
+  const window={__TAURI__:{event:{listen(name,fn){handlers.set(name,fn);if(name==='relay-state')update=fn}},core:{async invoke(name,args){calls.push([name,args]);const reply=Object.hasOwn(replies,name)?replies[name]:(name==='relay_discover'?{mode:'client-id',providers:[],host_id:null}:state);if(reply?.reject)throw reply.reject;return typeof reply==='function' ? await reply(args) : reply}}},addEventListener(){}};
   vm.runInNewContext(source,{document,window});
   await loaded;
-  return {field,element,local,calls,update(state){update({payload:state})},press(id){listeners.get(id+':click')()},async click(id){
+  return {field,element,local,calls,update(state){update({payload:state})},emit(name,payload){handlers.get(name)({payload})},press(id){listeners.get(id+':click')()},fire(id,name){listeners.get(id+':'+name)()},async click(id){
     const completed = new Promise(resolve => { finish=resolve; });
     actionStarted=false;listeners.get(id+':click')();if(!actionStarted)finish();await completed;
   },async clickNode(node){
@@ -410,4 +412,150 @@ test('proxy browser opens an arbitrary address through the native command', asyn
   ui.element('browser-address').value='http://localhost:3000';
   await ui.click('open-proxy-browser');
   assert.deepEqual(plain(ui.calls.at(-1)),['open_proxy_browser',{address:'http://localhost:3000'}]);
+});
+
+const external={mode:'direct',id:'c1',origin:'https://board.example',auth:'none',username:'',notifications:false,remember:false,notification_mode:'background',auto_connect:true};
+const sharing={android:false,connected:true,device_ports:true,error:'',config:{...external,ports:{mode:'off',targets:[]}}};
+test('the ports of this computer are offered only for a connected external host on desktop', async () => {
+  for (const state of [
+    {...sharing,connected:false},
+    {...sharing,config:{...external,mode:'local',ports:{mode:'off',targets:[]}}},
+    {...sharing,android:true},
+    {...sharing,config:null},
+  ]) assert.equal((await setup(state)).element('ports').hidden,true,JSON.stringify(state).slice(0,80));
+  for (const mode of ['direct','relay']) {
+    const ui=await setup({...sharing,config:{...sharing.config,mode}});
+    assert.equal(ui.element('ports').hidden,false);
+    assert.equal(ui.element('ports-mode').value,'off');
+    assert.match(ui.element('ports-status').textContent,/Off: nothing/);
+  }
+  const old=await setup({...sharing,device_ports:false});
+  assert.match(old.element('ports-status').textContent,/does not offer/);
+  assert.equal(old.element('save-ports').disabled,true);
+});
+test('saving the ports sends the mode and one target per line, and shows the saved state', async () => {
+  const saved={...sharing,config:{...sharing.config,ports:{mode:'manual',targets:[{host:'127.0.0.1',port:3000},{host:'nas.local',port:8080},{host:'::1',port:9}]}},device_status:{connected:true,error:''}};
+  const ui=await setup(sharing,{set_ports:saved});
+  ui.element('ports-mode').value='manual';
+  ui.element('ports-targets').value='3000\n\n nas.local:8080 \r\n[::1]:9';
+  await ui.click('save-ports');
+  const [command,{settings}]=ui.calls.at(-1);
+  assert.equal(command,'set_ports');
+  assert.equal(ui.calls.at(-1)[1].connection,'c1');
+  assert.equal(JSON.stringify(settings),JSON.stringify({mode:'manual',targets:['3000','nas.local:8080','[::1]:9']}));
+  assert.equal(ui.element('ports-targets').value,'3000\nnas.local:8080\n[::1]:9');
+  assert.match(ui.element('ports-status').textContent,/reaches the listed targets/);
+});
+test('a refused port setting shows its reason and keeps what the user typed', async () => {
+  const ui=await setup(sharing,{set_ports:{reject:'Enter a port, or host and port such as nas.local:8080.'}});
+  ui.element('ports-targets').value='nonsense:::';
+  await ui.click('save-ports');
+  assert.match(ui.element('ports-problem').textContent,/Enter a port/);
+  assert.equal(ui.element('ports-problem').hidden,false);
+  assert.equal(ui.element('ports-targets').value,'nonsense:::');
+});
+test('a refresh of the same saved setting never overwrites unsaved edits, a new one does', async () => {
+  const ui=await setup(sharing);
+  ui.element('ports-targets').value='typing';
+  ui.update({...sharing,device_status:{connected:false,error:'name is already connected'}});
+  assert.equal(ui.element('ports-targets').value,'typing');
+  assert.match(ui.element('ports-status').textContent,/Off: nothing/);
+  const agents={...sharing,config:{...sharing.config,ports:{mode:'agents',targets:[]}}};
+  ui.update({...agents,device_status:{connected:false,error:'name is already connected'}});
+  assert.equal(ui.element('ports-mode').value,'agents');
+  assert.match(ui.element('ports-status').textContent,/Not available: name is already connected/);
+  ui.update({...agents,device_status:{connected:true,error:''}});
+  assert.match(ui.element('ports-status').textContent,/agents can reach ports/);
+});
+test('the host\'s questions name host, asker and target, and Allow or Deny answers exactly that one', async () => {
+  const prompts=[{id:'1:a',host:'https://board.example',owner:'developer-luna',target:'nas.local:22'},{id:'2:b',host:'https://board.example',owner:'user',target:'10.0.0.5:80'}];
+  const ui=await setup({...sharing,device_approvals:[]},{answer_device_approval:{...sharing,device_approvals:[prompts[1]]}});
+  assert.equal(ui.element('device-approvals').hidden,true);
+  ui.emit('omo-device-approvals',prompts);
+  assert.equal(ui.element('device-approvals').hidden,false);
+  const items=ui.element('device-approval-list').children;
+  assert.equal(items.length,2);
+  assert.match(items[0].children[0].textContent,/developer-luna on https:\/\/board.example asks to reach nas.local:22/);
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  items[0].children[2].listeners.get('click')();await settle();
+  assert.equal(JSON.stringify(ui.calls.at(-1)),JSON.stringify(['answer_device_approval',{id:'1:a',allow:false}]));
+  assert.equal(ui.element('device-approval-list').children.length,1);
+  ui.element('device-approval-list').children[0].children[1].listeners.get('click')();await settle();
+  assert.equal(JSON.stringify(ui.calls.at(-1)),JSON.stringify(['answer_device_approval',{id:'2:b',allow:true}]));
+  ui.emit('omo-device-approvals',[]);
+  assert.equal(ui.element('device-approvals').hidden,true);
+});
+test('the ports and approvals are reachable from the setup window only', () => {
+  const capability=JSON.parse(readFileSync(new URL('../src-tauri/capabilities/setup.json',import.meta.url),'utf8'));
+  assert.deepEqual(capability.windows,['setup']);
+  for (const permission of ['allow-set-ports','allow-answer-device-approval']) assert.ok(capability.permissions.includes(permission),permission);
+});
+
+test('terminal access is off by default and offered only for external desktop connections', async () => {
+  for (const state of [{...sharing,android:true},{...sharing,config:{...external,mode:'local'}},{...sharing,connected:false},base]) {
+    assert.equal((await setup(state)).element('terminal').hidden,true);
+  }
+  for (const mode of ['direct','relay']) {
+    const ui=await setup({...sharing,config:{...sharing.config,mode}});
+    assert.equal(ui.element('terminal').hidden,false);
+    assert.match(ui.element('terminal-status').textContent,/Off/);
+    assert.equal(ui.element('terminal-toggle').textContent,'Turn on');
+  }
+});
+test('terminal enabling requires warning confirmation; cancellation and disabling need no grant', async () => {
+  const enabled={...sharing,config:{...sharing.config,terminal:true},device_status:{connected:true,error:''}};
+  const ui=await setup(sharing,{set_terminal:enabled});
+  ui.press('terminal-toggle');
+  assert.equal(ui.element('terminal-confirm').hidden,false);
+  assert.match(ui.element('terminal-host').textContent,/https:\/\/board.example/);
+  assert.equal(ui.calls.some(([name])=>name==='set_terminal'),false);
+  ui.press('terminal-cancel');
+  assert.equal(ui.element('terminal-confirm').hidden,true);
+  assert.equal(ui.calls.some(([name])=>name==='set_terminal'),false);
+  ui.press('terminal-toggle');
+  await ui.click('terminal-allow');
+  assert.deepEqual(plain(ui.calls.at(-1)),['set_terminal',{connection:'c1',enabled:true}]);
+  assert.equal(ui.element('terminal-confirm').hidden,true);
+  assert.equal(ui.element('terminal-toggle').textContent,'Turn off');
+  await ui.click('terminal-toggle');
+  assert.deepEqual(plain(ui.calls.at(-1)),['set_terminal',{connection:'c1',enabled:false}]);
+  const html=readFileSync(new URL('../setup/index.html',import.meta.url),'utf8');
+  assert.match(html,/role="alertdialog"/);
+  for (const text of ['run any command','read and change','network','as you']) assert.ok(html.includes(text),text);
+  const capability=JSON.parse(readFileSync(new URL('../src-tauri/capabilities/setup.json',import.meta.url),'utf8'));
+  assert.ok(capability.permissions.includes('allow-set-terminal'));
+});
+test('host changes withdraw pending terminal confirmation', async () => {
+  const ui=await setup(sharing);
+  ui.press('terminal-toggle');
+  ui.update({...sharing,config:{...sharing.config,id:'another'}});
+  assert.equal(ui.element('terminal-confirm').hidden,true);
+  ui.press('terminal-allow');
+  assert.equal(ui.calls.some(([name])=>name==='set_terminal'),false);
+});
+
+test('terminal confirmation is modal and Escape never grants access', async () => {
+  const ui=await setup(sharing);
+  ui.press('terminal-toggle');
+  assert.equal(ui.element('terminal-confirm').open,true);
+  ui.fire('terminal-confirm','cancel');
+  assert.equal(ui.element('terminal-confirm').hidden,true);
+  ui.press('terminal-allow');
+  assert.equal(ui.calls.some(([name])=>name==='set_terminal'),false);
+});
+
+test('pending connection operations withdraw terminal confirmation and prevent new grants', async () => {
+  let finishDisconnect;
+  const disconnected=new Promise(resolve=>{finishDisconnect=resolve});
+  const ui=await setup(sharing,{disconnect:()=>disconnected});
+  ui.press('terminal-toggle');
+  const pending=ui.click('disconnect');
+  assert.equal(ui.element('terminal-confirm').hidden,true);
+  assert.equal(ui.element('terminal-toggle').disabled,true);
+  ui.press('terminal-toggle');
+  ui.press('terminal-allow');
+  assert.equal(ui.calls.some(([name])=>name==='set_terminal'),false);
+  finishDisconnect({...base,connected:false});
+  await pending;
+  assert.equal(ui.element('terminal').hidden,true);
 });

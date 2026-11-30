@@ -255,6 +255,8 @@ pub fn stop(app: &AppHandle, id: &str) -> Result<Vec<Exposure>> {
         .stop(app, id)
 }
 pub fn close_connection(app: &AppHandle, connection: &mut crate::Connection) -> Result<()> {
+    // The channel for this computer's ports ends with the connection it belongs to.
+    crate::device::close(connection.device.take());
     if let Some(resources) = connection.forwards.take() {
         resources.close(app)?;
     }
@@ -356,6 +358,9 @@ mod permissions {
             "open_proxy_browser",
             "expose_forward",
             "stop_forward",
+            "set_ports",
+            "set_terminal",
+            "answer_device_approval",
         ] {
             assert!(
                 authority

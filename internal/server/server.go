@@ -146,6 +146,7 @@ type Server struct {
 	plugins pluginFeature
 	// gates asks the plugins whose gate of a ticket's move has not answered.
 	gates          *gateRunner
+	devices        deviceRegistry
 	proxyAuth      proxyAuthState
 	proxyTransport *proxy.Transport
 	pluginForwards pluginForwardRegistry
@@ -294,6 +295,8 @@ func newServer(o Options, logOut io.Writer) (_ *Server, err error) {
 	s.startMCPRelay()
 	s.background(s.settings.Run)
 	s.background(s.runEvents)
+	s.devices.terms, s.devices.wake = map[string]*deviceTerm{}, make(chan struct{}, 1)
+	s.background(s.runDeviceTerminalReaper)
 	// The board exists: scan the workspace roots once now, then on the
 	// timer, when the roots change and on request.
 	s.scan.request(scanStart)
@@ -338,6 +341,20 @@ func (s *Server) Close() error {
 		}
 		s.Shutdown(ended)
 		s.cancel()
+		s.devices.mu.Lock()
+		for _, d := range s.devices.devices {
+			for _, f := range d.forwards {
+				f.close()
+			}
+			for _, p := range d.pending {
+				p.expire()
+				if p.forward != nil {
+					p.forward.close()
+				}
+			}
+			d.cancel()
+		}
+		s.devices.mu.Unlock()
 		if s.relay != nil {
 			_ = s.relay.Close()
 		}

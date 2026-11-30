@@ -760,6 +760,8 @@ Focused checks: core cargo tests, Node bridge tests,
 `node ui/scripts/relay-probe.mjs` for real Go relay/host acceptance/recovery/restart,
 `node ui/scripts/relay-probe.mjs --board` for real embedded board/API, chunked
 upload, SSE/terminal streams and automatic host/relay recovery without re-pairing,
+`node ui/scripts/relay-probe.mjs --device` for this computer's ports against the real core
+through the relay (manual, agents, approval, off),
 `node ui/scripts/relay-probe.mjs --notifications` for real GET mention batches,
 receipt loss/restart/invalid_ack and headless JVM calls into the actual JNI source,
 focused Android notification JVM tests, and Android arm64/Windows GNU shell
@@ -833,7 +835,7 @@ Links in the ui: `ui/core/src/links.rs` (`LinkPolicy`, `normalize_hosts`, `outsi
 `internal/api/ui.go` defines additive UI wire types and flags. `POST /api/ui/capabilities`
 exchanges each side's `features` list; unknown/absent client flags are harmless and
 no list is persisted. Server flags: `ui.capabilities.v1`, `ui.notifications.poll.v1`,
-`ui.forwards.tunnel.v1`, `ui.browser.tunnel.v1`.
+`ui.forwards.tunnel.v1`, `ui.browser.tunnel.v1`, `ui.device.v1`.
 `GET /api/ui/notifications?cursor=<decimal-event-id>&limit=<0..200>` scans committed
 events in a board read transaction (`board/ui.go`), returning
 `{notifications:[{id,kind,title,body,destination}],next_cursor,has_more}`. These routes
@@ -871,6 +873,72 @@ and forward support; Android excludes the connector and tunnel advertisement.
 Shared Go/Rust wire fixture: `internal/api/testdata/forward_tunnel_v1.json`.
 Focused checks: server `TestUIForwardTunnel`, existing UI/auth/proxy tests and
 `cargo test -p omo-ui-core` from `ui/`. Wire and lifecycle details: [Native UI API](wiki/ui-api.md).
+
+Desktop side of the device channel (`ui/core/src/ports.rs`, `device.rs`, `ui/src-tauri/src/device.rs`):
+`Config.ports` (`{mode: off|manual|agents, targets}`, off by default and for configs saved
+before it; `Config::validate` resets it for local mode and Android and normalizes the
+targets) is the per-connection setting. `Policy` (setting plus per-connection approvals,
+which count in agents mode only and are never announced as named targets) decides every
+dial; `DeviceChannel` announces the name and setting, answers `connect` requests after the
+policy check (`refused` with a reason, else dial, then the stream socket), asks an `Approver`
+for `approve` (60 s, withdrawn by a new snapshot), closes streams the new setting no longer
+allows at once, closes port streams while ports are off and reconnects by itself. The shell
+opens it only for an external host on desktop whose capabilities include `ui.device.v1`
+(`Connection.device`, closed in `forwards::close_connection`, so on disconnect, reconfiguration,
+host switch and exit); the relay uses its private board endpoint like the forwards. Setup-only
+commands `set_ports`, `set_terminal` and `answer_device_approval`; the question is shown by the bundled
+Connection screen (`#device-approvals`). Android never offers, stores or opens it (the
+commands refuse). `approve` carries `owner` (the asking agent's name or `user`). Tests: core
+`ports` unit tests, `core/tests/device.rs` (scripted host), `device_live.rs` (real core through
+the relay, `relay-probe.mjs --device`), `ui/tests/setup.test.mjs`.
+
+`Config.terminal` is a separate per-connection grant, false by default and for old configs;
+validation clears it for local mode and Android, and Android serialization omits it. Only
+bundled Connection setup accepts `set_terminal`, after a modal security warning and explicit
+confirmation naming the host; Cancel/Escape never grant access. Both port and terminal setters
+carry the displayed connection id and recheck it under the native operation/session locks,
+so a queued grant cannot enable a replacement host. Native entry points reject Android and local
+mode. The device channel stays open when either ports or terminal access is on.
+`device_terminal.rs` and `device_terminal/{unix,windows}.rs` run the user's shell with the
+requested folder and size, queue `terminal_opened` before output and drain output before
+`terminal_exit`. Input/output are base64 control messages with 32768-byte raw chunks and
+bounded queues; failed/overflowed input ends the channel, so the core observes the loss.
+Every open checks the UI's current grant. Revocation cancels pending starts and joins all
+process, reader and writer workers. Disconnect/reconfiguration/host switch/app exit use the
+same connection cleanup; channel loss kills sessions before reconnecting. Unix uses openpty,
+the account shell, a controlling session and frozen descendant/process-group termination
+before reaping (the core web terminal's force-stop boundary, not containment of deliberately
+reparented processes). Windows uses ConPTY and a suspended root assigned to a kill-on-close
+Job before resume. Android has no PTY implementation. `relay-probe.mjs --device` also builds
+the real CLI and exercises terminal open/send/read/close and exec as the fixture's live agent,
+with terminal-only sharing, off refusal and revocation. Cross-compilation does not establish
+Windows/macOS runtime behavior.
+
+Reverse device transport: `ui.device.v1` is advertised by capability exchange.
+`GET /api/ui/device` (subprotocol `ui.device.v1`) and
+`GET /api/ui/device/{device}/streams/{stream}` (`ui.device.stream.v1`) are
+`userOnly`, reserved board sockets under the normal Host/Origin/auth gates.
+`server/device_ports.go` owns the ephemeral registry, settings reconciliation,
+approvals and loopback listeners; `server/ui_device.go` owns control/stream
+handlers and bounded pumps. `GET /api/devices` (`agentRead`) and
+`POST /api/devices/ports/open|close` (`agentWrite`) are shared by CLI/MCP commands
+in `aicmd/device.go`. Manual exposes exactly named targets; agents mode also
+permits dynamic loopback targets and approval-gated network targets. Off,
+removal and disconnect synchronously revoke listeners/connections. Agent opens
+probe a stream before returning an address; approvals expire after 60 seconds,
+connect requests after 20 seconds. Agents also use a shell on the UI computer
+(`server/device_terminal.go`, `aicmd/device_terminal.go`; routes `GET /api/devices/terminal`
+and `POST /api/devices/terminal/open|send|read|close`, `POST /api/devices/exec`, all
+`agentRead`/`agentWrite`): sessions travel as `terminal_*` control messages on the
+device channel, the UI answers `terminal_opened` before a session counts as running,
+the server refuses while the device's terminal is off and sends nothing, turning it
+off or closing the channel ends the sessions, a session belongs to the agent session
+that opened it and ends with it, unread output is bounded, and sessions are not in
+the board's terminal list. Tests: server `TestDeviceTerminal*`, aicmd
+`TestDeviceTerminal*`.
+Wire types live in `api/ui.go`; the web board does not read them. Contract:
+[Native UI API](wiki/ui-api.md#ui-device-channel-desktop). Focused tests:
+`go test ./internal/server -run TestUIDevice` and `go test ./internal/aicmd -run TestDevice`.
 
 ## Invariants
 

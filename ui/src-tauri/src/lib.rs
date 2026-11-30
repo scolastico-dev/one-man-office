@@ -12,6 +12,8 @@ pub use credentials::RelaySecrets;
 #[cfg(not(target_os = "android"))]
 mod desktop;
 #[cfg(not(target_os = "android"))]
+mod device;
+#[cfg(not(target_os = "android"))]
 mod forwards;
 #[cfg(target_os = "macos")]
 mod macos_auth;
@@ -52,6 +54,12 @@ struct Connection {
     board_label: String,
     #[cfg(not(target_os = "android"))]
     forwards: Option<forwards::Resources>,
+    /// The channel that gives the host the ports of this computer; closed with the connection.
+    #[cfg(not(target_os = "android"))]
+    device: Option<omo_ui_core::DeviceChannel>,
+    /// The host offers the device channel (`ui.device.v1`).
+    #[cfg(not(target_os = "android"))]
+    device_support: bool,
     /// Android relay: the private SOCKS listener behind the board WebView's `.omo` addresses.
     #[cfg(target_os = "android")]
     #[allow(dead_code)] // Held for its Drop: the listener ends with the connection.
@@ -79,6 +87,9 @@ struct Shell {
     session: Mutex<Session>,
     #[cfg(not(target_os = "android"))]
     desktop: desktop::Desktop,
+    /// Questions of the host that wait for the user (a target nothing allows yet).
+    #[cfg(not(target_os = "android"))]
+    prompts: std::sync::Arc<device::Prompts>,
 }
 #[derive(Clone, Serialize)]
 struct Setup {
@@ -91,6 +102,11 @@ struct Setup {
     forward_tunnel: bool,
     browser_tunnel: bool,
     forward_generation: String,
+    /// The host offers its agents the ports of this computer, and this connection may use it.
+    device_ports: bool,
+    device_status: Option<omo_ui_core::DeviceStatus>,
+    /// Questions of the host the user has to answer (Allow or Deny).
+    device_approvals: Vec<serde_json::Value>,
     error: String,
     recovery: Option<Recovery>,
     /// What this device calls itself: the saved name, else the system's own.
@@ -170,6 +186,9 @@ fn snapshot(state: &Shell, _app: &AppHandle) -> Result<Setup> {
         browser_tunnel: s.active.as_ref().is_some_and(|c| c.browser_tunnel)
             && native["proxy_browser_supported"].as_bool().unwrap_or(false),
         forward_generation: String::new(),
+        device_ports: false,
+        device_status: None,
+        device_approvals: Vec::new(),
         error: if s.error.is_empty() {
             native["error"].as_str().unwrap_or("").into()
         } else {
@@ -201,6 +220,20 @@ fn snapshot(state: &Shell, _app: &AppHandle) -> Result<Setup> {
             .and_then(|c| c.forwards.as_ref())
             .map(|r| r.generation.clone())
             .unwrap_or_default(),
+        device_ports: s.active.as_ref().is_some_and(|c| c.device_support)
+            && s.config.as_ref().is_some_and(|c| c.mode != Mode::Local),
+        device_status: s
+            .active
+            .as_ref()
+            .and_then(|c| c.device.as_ref())
+            .map(|d| d.status()),
+        device_approvals: _app
+            .state::<Shell>()
+            .prompts
+            .list()
+            .into_iter()
+            .filter_map(|p| serde_json::to_value(p).ok())
+            .collect(),
         error: s.error.clone(),
         recovery: s.recovery.clone(),
         device_name: s
@@ -277,6 +310,8 @@ fn open_connection(
         stop_with_window: settings.stop_with_window,
         auto_connect: settings.auto_connect,
         device_name: String::new(),
+        ports: Default::default(),
+        terminal: false,
     });
     config.auto_connect = settings.auto_connect;
     config.notifications = settings.notifications;
@@ -289,7 +324,11 @@ fn open_connection(
         p.origin == config.origin && p.auth == config.auth && p.username == config.username
     });
     if same && !settings.reset_identity {
-        config.id = prior.expect("matching prior config").id.clone();
+        let prior = prior.expect("matching prior config");
+        config.id = prior.id.clone();
+        // The same host keeps the choice about this computer's ports; another host starts off.
+        config.ports = prior.ports.clone();
+        config.terminal = prior.terminal;
     }
     let secret = if settings.secret.is_empty() && config.auth != Auth::None && same {
         if let Some(active) = s.active.as_ref() {
@@ -319,6 +358,8 @@ fn open_connection(
     let client = BoardClient::new(config.clone(), secret.clone())?;
     let polling = client.connect(cfg!(target_os = "android"))?;
     let capabilities = client.capabilities(cfg!(target_os = "android"))?;
+    #[cfg(not(target_os = "android"))]
+    let device = capabilities.device;
     #[cfg(not(target_os = "android"))]
     let forward_resources = if capabilities.forward_tunnel || capabilities.browser_tunnel {
         Some(forwards::Resources::new(
@@ -379,6 +420,8 @@ fn open_connection(
     windows::close_boards(&app);
     let board = windows::open_board(&app, &config, &secret, polling, None)?;
     #[cfg(not(target_os = "android"))]
+    let device_channel = device::open(app, &client, &secret, &config, device)?;
+    #[cfg(not(target_os = "android"))]
     let board_label = board.label().to_string();
     #[cfg(target_os = "android")]
     let _ = board;
@@ -397,6 +440,10 @@ fn open_connection(
         board_label,
         #[cfg(not(target_os = "android"))]
         forwards: forward_resources,
+        #[cfg(not(target_os = "android"))]
+        device: device_channel,
+        #[cfg(not(target_os = "android"))]
+        device_support: device,
         #[cfg(target_os = "android")]
         apps: None,
     });
@@ -513,6 +560,98 @@ async fn set_link_hosts(
     })
     .await
     .map_err(|_| "Cannot save the link settings.")?
+}
+#[derive(Deserialize)]
+struct PortsSettings {
+    mode: omo_ui_core::PortMode,
+    /// `[HOST:]PORT`, one target each.
+    targets: Vec<String>,
+}
+/// Set which ports of this computer the external omo may reach. Only the bundled Connection
+/// screen can: agents and the board have no command that changes it.
+#[tauri::command]
+async fn set_ports(
+    window: WebviewWindow,
+    app: AppHandle,
+    connection: String,
+    settings: PortsSettings,
+) -> Result<Setup> {
+    require_setup(&window)?;
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, connection, settings);
+        Err("Ports of this computer are unavailable on Android.".into())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            let state = app.state::<Shell>();
+            let _operation = state
+                .desktop
+                .operation
+                .lock()
+                .map_err(|_| "Connection operation state is unavailable.")?;
+            let targets = device::parse_targets(&settings.targets)?;
+            device::set_ports(&app, &connection, settings.mode, targets)?;
+            snapshot(&state, &app)
+        })
+        .await
+        .map_err(|_| "Cannot save the port settings.")?
+    }
+}
+/// Only bundled Connection setup can grant shell access. Remote content has no permission.
+#[tauri::command]
+async fn set_terminal(
+    window: WebviewWindow,
+    app: AppHandle,
+    connection: String,
+    enabled: bool,
+) -> Result<Setup> {
+    require_setup(&window)?;
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, connection, enabled);
+        Err("Terminal access is unavailable on Android.".into())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            let state = app.state::<Shell>();
+            let _operation = state
+                .desktop
+                .operation
+                .lock()
+                .map_err(|_| "Connection operation state is unavailable.")?;
+            device::set_terminal(&app, &connection, enabled)?;
+            snapshot(&state, &app)
+        })
+        .await
+        .map_err(|_| "Cannot save the terminal setting.")?
+    }
+}
+/// The user's answer to a question of the host about reaching a target.
+#[tauri::command]
+async fn answer_device_approval(
+    window: WebviewWindow,
+    app: AppHandle,
+    id: String,
+    allow: bool,
+) -> Result<Setup> {
+    require_setup(&window)?;
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, id, allow);
+        Err("Ports of this computer are unavailable on Android.".into())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            device::answer(&app, &id, allow)?;
+            snapshot(&app.state::<Shell>(), &app)
+        })
+        .await
+        .map_err(|_| "Cannot answer the question.")?
+    }
 }
 #[tauri::command]
 async fn get_forwards(window: WebviewWindow, app: AppHandle) -> Result<serde_json::Value> {
@@ -907,7 +1046,10 @@ pub fn run() {
             open_proxy_browser,
             expose_forward,
             stop_forward,
-            set_link_hosts
+            set_link_hosts,
+            set_ports,
+            set_terminal,
+            answer_device_approval
         ])
         .setup(|app| {
             let root = app.path().app_config_dir()?;
@@ -933,6 +1075,8 @@ pub fn run() {
                 link_hosts: std::sync::RwLock::new(link_hosts),
                 #[cfg(not(target_os = "android"))]
                 desktop,
+                #[cfg(not(target_os = "android"))]
+                prompts: Default::default(),
                 session: Mutex::new(Session {
                     config,
                     error,

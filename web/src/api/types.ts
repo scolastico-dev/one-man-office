@@ -1168,6 +1168,121 @@ export interface UICapabilities {
   features: string[]
 }
 
+export interface UIDeviceTarget {
+  host: string
+  port: number
+}
+
+export interface UIDeviceForward {
+  target: UIDeviceTarget
+  address: string
+  /** Empty for user-named targets; otherwise the user or agent display name. */
+  owner?: string
+}
+
+export interface UIDevice {
+  id: string
+  name: string
+  port_mode: string
+  targets: UIDeviceTarget[]
+  terminal: boolean
+  forwards: UIDeviceForward[]
+}
+
+export interface UIDeviceList {
+  devices: UIDevice[]
+}
+
+export interface UIDeviceMessage {
+  type: string
+  id?: string
+  name?: string
+  port_mode?: string
+  targets?: UIDeviceTarget[]
+  terminal?: boolean
+  target?: UIDeviceTarget
+  /** Who asks, in an approve request: the agent's display name or "user". */
+  owner?: string
+  approved?: boolean
+  reason?: string
+  code?: string
+  device?: UIDevice
+  cwd?: string
+  cols?: number
+  rows?: number
+  command?: string
+  /** Base64 of raw bytes. */
+  data?: string
+  exit_code?: number
+}
+
+export interface UIDevicePortRequest {
+  device?: string
+  host?: string
+  port: number
+}
+
+export interface UIDeviceTerminalOpen {
+  device?: string
+  cwd?: string
+  cols?: number
+  rows?: number
+}
+
+export interface UIDeviceTerminal {
+  id: string
+  device: string
+  cwd?: string
+  /** running or ended */
+  state: string
+  exit_code?: number
+  end_note?: string
+  unread: number
+}
+
+export interface UIDeviceTerminalList {
+  terminals: UIDeviceTerminal[]
+}
+
+export interface UIDeviceTerminalSend {
+  id: string
+  text?: string
+  keys?: string[]
+}
+
+export interface UIDeviceTerminalRead {
+  id: string
+  wait_ms?: number
+}
+
+export interface UIDeviceTerminalOutput {
+  output: string
+  more: boolean
+  dropped: number
+  ended: boolean
+  exit_code?: number
+  end_note?: string
+}
+
+export interface UIDeviceTerminalClose {
+  id: string
+}
+
+export interface UIDeviceExec {
+  device?: string
+  cwd?: string
+  command: string
+  timeout_ms?: number
+}
+
+export interface UIDeviceExecResult {
+  output: string
+  truncated: boolean
+  exit_code?: number
+  timed_out: boolean
+  end_note?: string
+}
+
 export interface UINotification {
   id: string
   kind: string

@@ -830,6 +830,8 @@ node scripts/relay-probe.mjs
 node scripts/relay-probe.mjs --board
 # Real host mentions, GET receipts/restarts and headless JNI (JDK required):
 node scripts/relay-probe.mjs --notifications
+# This computer's ports for a real core through the relay (no board assets needed):
+node scripts/relay-probe.mjs --device
 # OIDC provider selection, PIN gate, reconnect and headless JNI:
 node scripts/relay-probe.mjs --oidc --notifications
 ```
@@ -1038,3 +1040,138 @@ browser controls. Related app windows keep the same preference. On Android,
 Back and Forward restore each entry's preference, including after visiting the
 board through a notification; opening the same address again can use a different
 preference.
+
+
+## Reaching the UI computer from an external core
+
+Desktop UI port sharing lets agents on an external omo host reach TCP targets
+on the UI computer. It works with direct and relay connections. Sharing starts
+off. Manual mode exposes only targets the user names; agents use their listed
+addresses but cannot add more. Agents mode also lets agents request loopback
+ports. Other hosts on the UI computer's network require approval on that UI,
+unless the user already named that exact host and port. UI may refuse any dial.
+Android does not offer this feature.
+
+On the core host, use `omo ai device list` to see connected device names, modes,
+targets and loopback addresses. `omo ai device port open 3000 --device laptop`
+creates a forward in agents mode; `omo ai device port close 3000 --device laptop`
+closes a forward created by that agent. Use `nas.local:8080` for a network target
+or `'[::1]:3000'` for IPv6. Omit `--device` only when exactly one connected UI has
+port sharing on. Successful open checks the target first, using a short-lived
+TCP connection, then prints an address such as `127.0.0.1:49152` **on the core
+host**. Programs on that host can connect to it. This is independent of
+`omo ai proxy`, which publishes HTTP apps through the board.
+
+Turning sharing off, removing a named target or disconnecting the UI closes its
+listeners and open connections. An unanswered network approval fails after
+60 seconds; a connection request fails after 20 seconds. No host access opens
+before approval, and the UI always checks its own policy before dialing.
+Native integration details are in the
+[device wire contract](ui-api.md#ui-device-channel-desktop).
+
+### In the desktop app
+
+**Connection… → Ports of this computer** appears for a connected direct or relay
+host (not for a local server, and never on Android). It has three states:
+
+- **Off** (the default, also for connections saved before the setting existed):
+  no ports are shared. The channel opens only if terminal access is on.
+- **Manual**: only the targets listed there are reachable, one per line: a port
+  of this computer (`3000`) or a host and port in its network (`nas.local:8080`,
+  `[::1]:3000`). Agents use these addresses and cannot add others.
+- **Agents**: agents open ports of this computer as they like. A host that is
+  not a literal loopback address (`127.0.0.0/8`, `::1`) or `localhost` needs your
+  answer, unless you listed that exact host and port.
+
+The setting belongs to the saved connection and stays when the same host
+reconnects; another host starts off. Only the bundled Connection screen can change
+it (the setup-only commands `set_ports` and `answer_device_approval`); agents, the
+board and remote pages have no command for it. The app opens the channel after
+connecting to a host that advertises `ui.device.v1`, announces the device name
+(the relay device's name, otherwise this computer's host name) and the setting, and
+announces again on every change. An approval is never announced as a named target:
+it lasts for this connection only.
+
+The app is the authority on every request. Each stream request is checked against
+its own setting before the app dials, never against what the host says: manual
+mode refuses everything not listed, agents mode refuses a non-loopback target
+nobody allowed, off refuses all, and a refusal tells the host why. When the host
+asks for a network target the Connection screen opens with a question naming the
+host, who asks (an agent's name, or `user`) and the target; **Allow** adds the
+target for this connection, **Deny** refuses, and no answer within 60 seconds
+refuses. After an Allow the host asks again whenever it opens that target again (its forward was closed or the first open failed); only listed and loopback targets never ask. A new setting withdraws open questions and ends every stream that is no
+longer allowed at once; turning port sharing off ends all port streams.
+The channel stays open while terminal access is on.
+
+The channel and its streams also end on disconnect, on a reconnect with another
+configuration, on a switch of host and when the app exits. If the connection is lost
+(for example a relay reconnect) the app opens the channel again by itself and
+announces again; a host that refuses the announcement (for example a duplicate
+device name) shows its reason on the screen.
+
+### Terminal on the UI computer
+
+**Connection… → Terminal on this computer** is offered only for a connected
+external host on desktop, directly or through a relay. It is off by default,
+including for connections saved before this setting existed. Local mode and
+Android offer no control; Android does not save this setting and its native
+commands refuse terminal access.
+
+Choose **Turn on** to see the security warning and confirmation dialog naming
+the host. Agents
+on the connected omo host can then run any command as you on this computer,
+read and change your files, and reach your network. **Cancel** or Escape leaves
+access off. Only **Allow terminal access** enables it. **Turn off** needs no
+confirmation and ends all running terminal sessions and their process trees.
+Only bundled Connection setup can change the setting (`set_terminal`); agents,
+the board and other remote pages cannot. Sharing changes carry the displayed connection
+identity and are refused if the host changed while a native operation was queued.
+The saved choice belongs to this
+connection: reconnecting the same host preserves it; a different host or a new
+relay pairing starts off.
+
+Terminal access uses the device channel even with port sharing off. The app
+checks its own current grant on every open request. A session starts the user's
+account shell on Unix, or the platform shell (`COMSPEC`, normally `cmd.exe`) on
+Windows, in a real Unix PTY or Windows ConPTY. The requested working folder and
+terminal size are applied; an omitted folder uses the user's home. Interactive
+sessions accept typed bytes and keys. `exec` runs one command through that shell
+and returns its exit code after the final output. Input and output queues are
+bounded; an input failure or overflow ends the channel so the core observes the
+loss rather than keeping a session that cannot receive input.
+
+Turning access off, disconnecting, reconnecting with changed settings, switching
+hosts and exiting the app end all sessions. A lost channel ends them too; an
+automatic reconnect creates a new channel without replaying commands or input.
+Unix cleanup freezes and kills the observed descendants and their process groups,
+like the core's web terminal. This is force-stop cleanup, not a sandbox for
+commands that deliberately detach and reparent themselves. On Windows the root
+starts suspended, joins a kill-on-close Job, then resumes; teardown terminates
+that Job and releases the ConPTY.
+
+The opt-in Linux probe `node ui/scripts/relay-probe.mjs --device` starts an isolated
+real core and relay, builds the actual `omo` CLI, and runs terminal open/send/read/
+close and exec as that core's agent. It also checks terminal-only sharing and
+revocation. Scripted-host tests cover PTY size/folder, ordering, local refusal,
+and process-tree termination on close, off, disconnect and channel loss.
+
+
+When the user turned the terminal on in the UI, agents of the core use a shell
+on that computer. The user's shell runs there with the user's rights; the UI
+alone decides whether to start it, and agents can never turn the terminal on.
+On the core host: `omo ai device terminal open [--device NAME] [--cwd DIR]`
+prints a session id; `send ID TEXT [--key enter]` types text and keys (`-`
+reads the text from standard input; keys: enter, tab, esc, backspace, space,
+arrows, home, end, delete, pageup, pagedown, ctrl-a to ctrl-z); `read ID
+[--wait 5s]` prints the output since the last read, with escape sequences and
+other hidden characters written as `\u{N}`, and says when the session ended
+with its exit code; `close ID`; `list`. `omo ai device exec [--device NAME]
+[--cwd DIR] [--timeout 1m] COMMAND` runs one command and prints output and exit
+code; after the timeout the command is ended. Without `--device` the only
+connected device with the terminal on is used. While the terminal is off the
+commands fail at once and nothing reaches the UI. Turning it off, or
+disconnecting the UI, ends all sessions; the next read says why. A session
+belongs to the agent session that opened it and ends with it. Sessions are not
+in the board's terminal list and keep at most 256 KiB of unread output
+(older output is dropped and reported). The wire contract for the UI is in
+[Terminal sessions](ui-api.md#terminal-sessions).

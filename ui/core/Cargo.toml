@@ -39,6 +39,7 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [dev-dependencies]
 ml-kem = { version = "0.3.4", features = ["hazmat"] }
@@ -57,6 +58,10 @@ required-features = ["relay-integration"]
 
 [[test]]
 name = "relay_notifications_live"
+required-features = ["relay-integration"]
+
+[[test]]
+name = "device_live"
 required-features = ["relay-integration"]
 
 [[test]]
