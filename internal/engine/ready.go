@@ -3,11 +3,13 @@ package engine
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/scolastico-dev/one-man-office/internal/api"
 	"github.com/scolastico-dev/one-man-office/internal/board"
 	"github.com/scolastico-dev/one-man-office/internal/prompts"
+	"github.com/scolastico-dev/one-man-office/internal/settings"
 	"github.com/scolastico-dev/one-man-office/internal/skillsets"
 )
 
@@ -52,8 +54,8 @@ func (e *Engine) Ready(ctx context.Context, a board.Actor) (string, error) {
 
 // rolePrompt renders the prompt of the agent session a: its role's prompt
 // (an export job's own), filled from its ticket and the user's instructions
-// for the role followed by the role's skill set blocks, with the restart
-// note when the session continues work an earlier session of the same slot
+// for the role followed by the role's skill set blocks and the memory rules
+// of the memory mode, with the restart note when the session continues work an earlier session of the same slot
 // started.
 func (e *Engine) rolePrompt(ctx context.Context, a board.Actor) (string, error) {
 	g := e.st.General()
@@ -78,6 +80,7 @@ func (e *Engine) rolePrompt(ctx context.Context, a board.Actor) (string, error) 
 	if a.Role == api.RoleCEO {
 		d.Home, d.ServerLog = e.o.Layout.Root, filepath.Join(e.o.Layout.Run, "omo.log")
 		d.CEOTicketsNeedApproval = g.CEO.TicketsNeedUserApproval
+		d.Instructions = skillsets.Join(d.Instructions, e.memoryBlock(ctx, g.Memory.Mode, nil, true))
 		return e.renderPrompt(name, d), nil
 	}
 
@@ -158,7 +161,69 @@ func (e *Engine) rolePrompt(ctx context.Context, a board.Actor) (string, error) 
 	if found && (a.Role != api.RoleReviewer || prev.ReviewRound == a.ReviewRound) {
 		d.RestartNote = e.renderPrompt("restart", d)
 	}
+	// The memories of the ticket's projects (all of them, also for a reviewer
+	// or an export job that gets one project): a task's own, a story's own.
+	ticketProjects := make([]string, 0, len(t.Projects))
+	for _, p := range t.Projects {
+		ticketProjects = append(ticketProjects, p.Project)
+	}
+	d.Instructions = skillsets.Join(d.Instructions, e.memoryBlock(ctx, g.Memory.Mode, ticketProjects, false))
 	return e.renderPrompt(name, d), nil
+}
+
+// memoryBlock is what an agent is told about memories in the memory mode:
+// nothing in mode provider, the memory-off prompt in mode off, and in mode
+// omo the memory-omo prompt with the memories that match the agent's scope:
+// the global ones and those of projects. The CEO (all) gets the global ones
+// and those of every project omo knows. The list is read now and not
+// updated in a running session.
+func (e *Engine) memoryBlock(ctx context.Context, mode string, projects []string, all bool) string {
+	switch mode {
+	case api.MemoryModeOff:
+		return e.renderPrompt("memory-off", prompts.Data{MemoryMode: mode})
+	case api.MemoryModeOmo:
+	default:
+		return ""
+	}
+	d := prompts.Data{MemoryMode: mode, Memories: []prompts.Memory{}}
+	list, err := e.b.Memories(ctx, board.User, board.MemoryFilter{})
+	if err != nil {
+		e.log.Printf("engine: read the memories for a prompt: %v", err)
+	}
+	for _, m := range list {
+		if !memoryInScope(m, projects, all, e.st.Project) {
+			continue
+		}
+		d.Memories = append(d.Memories, prompts.Memory{ID: m.ID, Title: m.Title, Scope: memoryScope(m)})
+	}
+	return e.renderPrompt("memory-omo", d)
+}
+
+// memoryInScope reports whether the memory m is for an agent that works on
+// projects, or for every project omo knows when all is set; a global memory
+// is for everyone.
+func memoryInScope(m api.Memory, projects []string, all bool, known func(string) (settings.Project, bool)) bool {
+	if m.Global {
+		return true
+	}
+	for _, id := range m.Projects {
+		if all {
+			if _, ok := known(id); ok {
+				return true
+			}
+		} else if slices.Contains(projects, id) {
+			return true
+		}
+	}
+	return false
+}
+
+// memoryScope names where a memory belongs, as omo ai memory list does.
+func memoryScope(m api.Memory) string {
+	if m.Global {
+		return "global"
+	}
+	return "projects " + strings.Join(m.Projects, ", ")
 }
 
 // supervisorWords names a supervising role in a prompt.

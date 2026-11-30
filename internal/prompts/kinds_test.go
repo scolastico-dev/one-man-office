@@ -15,7 +15,7 @@ func TestKinds(t *testing.T) {
 		}
 		counts[k]++
 	}
-	if counts[api.PromptKindRole] != 5 || counts[api.PromptKindInstructions] != 5 || counts[api.PromptKindMessage] != 7 {
+	if counts[api.PromptKindRole] != 5 || counts[api.PromptKindInstructions] != 5 || counts[api.PromptKindMessage] != 9 {
 		t.Fatalf("counts = %v", counts)
 	}
 	for name, want := range map[string]string{

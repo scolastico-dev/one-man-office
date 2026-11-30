@@ -226,6 +226,7 @@ func (e testEnv) Policy() board.Policy {
 		ReviewStoryTask:            g.ReviewDefaults.StoryTask,
 		WhenApprovedStory:          g.WhenApprovedDefaults.Story,
 		WhenApprovedTask:           g.WhenApprovedDefaults.Task,
+		Memory:                     g.Memory,
 	}
 }
 

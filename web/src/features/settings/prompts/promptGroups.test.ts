@@ -6,6 +6,7 @@ const NAMES = [
   'ceo', 'pm', 'developer', 'reviewer', 'export',
   'ceo-instructions', 'pm-instructions', 'developer-instructions', 'reviewer-instructions', 'export-instructions',
   'start', 'restart', 'handoff', 'wait-timeout', 'wait-investigate', 'stalled', 'question-reminder',
+  'memory-omo', 'memory-off',
 ]
 
 function infoOf(name: string): PromptInfo {
@@ -20,7 +21,7 @@ test('groups: every name in the list lands in one group; instructions first', ()
   expect([...landed].sort()).toEqual([...NAMES].sort())
   expect(new Set(landed).size).toBe(NAMES.length)
   for (const g of groups.slice(0, 5)) expect(g.prompts.map((p) => p.kind)).toEqual(['instructions', 'role'])
-  expect(groups[5]!.prompts.map((p) => p.name)).toEqual(['start', 'restart', 'handoff', 'wait-timeout', 'wait-investigate', 'stalled', 'question-reminder'])
+  expect(groups[5]!.prompts.map((p) => p.name)).toEqual(['start', 'restart', 'handoff', 'wait-timeout', 'wait-investigate', 'stalled', 'question-reminder', 'memory-omo', 'memory-off'])
 })
 
 test('groups: titles and one-line explanations per name', () => {
