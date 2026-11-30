@@ -177,57 +177,117 @@ func (s *Server) removeDevice(d *uiDevice) {
 	delete(s.devices.devices, d.id)
 	close(d.done)
 }
+
+var devicePortModeRank = map[string]int{"off": 0, "manual": 1, "agents": 2}
+
+// revokeDeviceLocked applies what a snapshot of the user takes away, whatever
+// else of that snapshot is refused: the terminal, a higher port mode and named
+// targets the snapshot no longer lists. named is nil when the snapshot's targets
+// could not be read; the named targets then stay. The registry lock is held.
+func (s *Server) revokeDeviceLocked(d *uiDevice, m api.UIDeviceMessage, named map[api.UIDeviceTarget]bool) {
+	changed := false
+	if d.settings.Terminal && !m.Terminal {
+		s.endDeviceTerminalsLocked(d, "terminal turned off", true)
+		d.settings.Terminal = false
+		changed = true
+	}
+	if rank, ok := devicePortModeRank[m.PortMode]; ok && rank < devicePortModeRank[d.settings.PortMode] {
+		d.settings.PortMode = m.PortMode
+		changed = true
+	}
+	if named != nil {
+		kept := d.settings.Targets[:0:0]
+		for _, t := range d.settings.Targets {
+			if named[t] {
+				kept = append(kept, t)
+			}
+		}
+		if len(kept) != len(d.settings.Targets) {
+			d.settings.Targets = kept
+			changed = true
+		}
+	}
+	for t, f := range d.forwards {
+		if d.settings.PortMode == "off" || f.named && !slices.Contains(d.settings.Targets, t) || d.settings.PortMode == "manual" && !f.named {
+			f.close()
+			delete(d.forwards, t)
+			changed = true
+		}
+	}
+	if changed {
+		d.revision++
+		s.expireDevicePendingLocked(d)
+	}
+}
+
+// expireDevicePendingLocked ends the in-flight approvals and opens of d: they
+// were evaluated against an older settings snapshot.
+func (s *Server) expireDevicePendingLocked(d *uiDevice) {
+	for _, p := range d.pending {
+		p.expire()
+		if p.forward != nil && d.forwards[p.forward.target] != p.forward {
+			p.forward.close()
+		}
+	}
+}
+
 func (s *Server) announceDevice(d *uiDevice, m api.UIDeviceMessage) (api.UIDevice, error) {
+	// A refused snapshot still revokes: the checks below only decide what the
+	// snapshot adds.
+	var refusal error
+	named := map[api.UIDeviceTarget]bool{}
 	if strings.TrimSpace(m.Name) != m.Name || m.Name == "" || len(m.Name) > 80 || strings.ContainsAny(m.Name, "\r\n\x00") {
-		return api.UIDevice{}, api.Errorf(api.CodeValidation, "device name must be 1 to 80 bytes without line breaks")
+		refusal = api.Errorf(api.CodeValidation, "device name must be 1 to 80 bytes without line breaks")
 	}
 	if m.PortMode == "" {
 		m.PortMode = "off"
 	}
-	if !slices.Contains([]string{"off", "manual", "agents"}, m.PortMode) {
-		return api.UIDevice{}, api.Errorf(api.CodeValidation, "port_mode must be off, manual or agents")
+	if refusal == nil && !slices.Contains([]string{"off", "manual", "agents"}, m.PortMode) {
+		refusal = api.Errorf(api.CodeValidation, "port_mode must be off, manual or agents")
 	}
-	if len(m.Targets) > deviceMaxTargets {
-		return api.UIDevice{}, api.Errorf(api.CodeValidation, "too many named targets (maximum 128)")
+	if refusal == nil && len(m.Targets) > deviceMaxTargets {
+		refusal = api.Errorf(api.CodeValidation, "too many named targets (maximum 128)")
 	}
-	named := map[api.UIDeviceTarget]bool{}
-	for i, t := range m.Targets {
-		normalized, err := normalizeDeviceTarget(t)
-		if err != nil {
-			return api.UIDevice{}, err
+	targetsRead := refusal == nil
+	if targetsRead {
+		targets := slices.Clone(m.Targets)
+		for i, t := range targets {
+			normalized, err := normalizeDeviceTarget(t)
+			if err == nil && named[normalized] {
+				err = api.Errorf(api.CodeValidation, "duplicate target")
+			}
+			if err != nil {
+				refusal, targetsRead = err, false
+				break
+			}
+			targets[i] = normalized
+			named[normalized] = true
 		}
-		if named[normalized] {
-			return api.UIDevice{}, api.Errorf(api.CodeValidation, "duplicate target")
-		}
-		m.Targets[i] = normalized
-		named[normalized] = true
+		m.Targets = targets
 	}
 	s.devices.mu.Lock()
 	defer s.devices.mu.Unlock()
 	if d.ctx.Err() != nil {
 		return api.UIDevice{}, api.Errorf(api.CodeUnavailable, "device disconnected")
 	}
+	revoking := m
+	if !slices.Contains([]string{"off", "manual", "agents"}, revoking.PortMode) {
+		revoking.PortMode = d.settings.PortMode
+	}
+	if !targetsRead {
+		named = nil
+	}
+	s.revokeDeviceLocked(d, revoking, named)
+	if refusal != nil {
+		return api.UIDevice{}, refusal
+	}
 	for _, other := range s.devices.devices {
 		if other != d && other.settings.Name == m.Name {
 			return api.UIDevice{}, api.Errorf(api.CodeConflict, "device name is already connected")
 		}
 	}
-	count := 0
-	if m.PortMode != "off" {
-		count = len(named)
-	}
-	if m.PortMode == "agents" {
-		for t, f := range d.forwards {
-			if !f.named && !named[t] {
-				count++
-			}
-		}
-	}
-	if count > deviceMaxTargets {
-		return api.UIDevice{}, api.Errorf(api.CodeUnavailable, "too many device forwards")
-	}
-	// Bind the complete new set before changing anything. A bind failure preserves
-	// the last acknowledged settings and releases only the tentative listeners.
+	// Bind the complete new set before changing anything more. A bind failure
+	// keeps the revocations above and releases only the tentative listeners.
 	added := map[api.UIDeviceTarget]*deviceForward{}
 	if m.PortMode != "off" {
 		for t := range named {
@@ -247,26 +307,31 @@ func (s *Server) announceDevice(d *uiDevice, m api.UIDeviceMessage) (api.UIDevic
 		}
 	}
 	for t, f := range d.forwards {
-		if m.PortMode == "off" || f.named && !named[t] || m.PortMode == "manual" && !named[t] {
-			f.close()
-			delete(d.forwards, t)
-		} else if named[t] {
+		if named[t] {
 			f.named = true
 			f.owner = ""
 			f.ownerName = ""
 		}
 	}
-	// Any in-flight approval/open was evaluated against an older settings snapshot.
-	for _, p := range d.pending {
-		p.expire()
-		if p.forward != nil && d.forwards[p.forward.target] != p.forward {
-			p.forward.close()
+	// The user's named targets win over agent-made forwards: those give way
+	// until all fit.
+	if over := len(d.forwards) + len(added) - deviceMaxTargets; over > 0 {
+		var agentMade []api.UIDeviceTarget
+		for t, f := range d.forwards {
+			if !f.named {
+				agentMade = append(agentMade, t)
+			}
+		}
+		sort.Slice(agentMade, func(i, j int) bool {
+			return deviceTargetAddress(agentMade[i]) < deviceTargetAddress(agentMade[j])
+		})
+		for _, t := range agentMade[:min(over, len(agentMade))] {
+			d.forwards[t].close()
+			delete(d.forwards, t)
 		}
 	}
+	s.expireDevicePendingLocked(d)
 	d.revision++
-	if d.settings.Terminal && !m.Terminal {
-		s.endDeviceTerminalsLocked(d, "terminal turned off", true)
-	}
 	d.settings = m
 	for t, f := range added {
 		d.forwards[t] = f
@@ -431,6 +496,8 @@ func (s *Server) openDevicePort(ctx context.Context, actor board.Actor, in api.U
 	}
 	d.forwards[target] = f
 	s.serveDeviceListener(d, f)
+	// The agent session may have ended while the open was on its way.
+	s.wakeDeviceTerminals()
 	return f.wire(), nil
 }
 func (s *Server) closeDevicePort(actor board.Actor, in api.UIDevicePortRequest) error {

@@ -174,12 +174,18 @@ func (s *Server) startDeviceTerminal(ctx context.Context, actor board.Actor, dev
 		return nil, err
 	}
 	owner, mine := deviceOwner(actor), 0
+	total := 0
 	for _, t := range s.devices.terms {
+		// An ended session that was not closed yet holds no shell.
+		if t.state == "ended" {
+			continue
+		}
+		total++
 		if t.owner == owner {
 			mine++
 		}
 	}
-	if len(s.devices.terms) >= deviceTermMaxTotal || mine >= deviceTermMaxPerUser {
+	if total >= deviceTermMaxTotal || mine >= deviceTermMaxPerUser {
 		s.devices.mu.Unlock()
 		return nil, api.Errorf(api.CodeUnavailable, "too many terminal sessions; close one you no longer need")
 	}
@@ -556,8 +562,8 @@ func (s *Server) wakeDeviceTerminals() {
 	}
 }
 
-// runDeviceTerminalReaper closes the terminal sessions of agent sessions that
-// have ended, however they ended, until ctx ends.
+// runDeviceTerminalReaper closes the terminal sessions and the forwards of
+// agent sessions that have ended, however they ended, until ctx ends.
 func (s *Server) runDeviceTerminalReaper(ctx context.Context) {
 	for {
 		select {
@@ -570,6 +576,13 @@ func (s *Server) runDeviceTerminalReaper(ctx context.Context) {
 		for _, t := range s.devices.terms {
 			if t.owner != "user" {
 				owners[t.owner] = true
+			}
+		}
+		for _, d := range s.devices.devices {
+			for _, f := range d.forwards {
+				if !f.named && f.owner != "" && f.owner != "user" {
+					owners[f.owner] = true
+				}
 			}
 		}
 		s.devices.mu.Unlock()
@@ -592,6 +605,14 @@ func (s *Server) runDeviceTerminalReaper(ctx context.Context) {
 		for _, t := range s.devices.terms {
 			if owners[t.owner] {
 				s.closeTerminalLocked(t, "agent session ended")
+			}
+		}
+		for _, d := range s.devices.devices {
+			for t, f := range d.forwards {
+				if !f.named && owners[f.owner] {
+					f.close()
+					delete(d.forwards, t)
+				}
 			}
 		}
 		s.devices.mu.Unlock()

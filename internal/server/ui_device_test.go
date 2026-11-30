@@ -12,6 +12,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/scolastico-dev/one-man-office/internal/api"
+	"github.com/scolastico-dev/one-man-office/internal/board"
 )
 
 type deviceTestTarget struct {
@@ -470,9 +471,10 @@ func TestUIDeviceForwardLimitOnSettings(t *testing.T) {
 		targets[i] = deviceTestTarget{Port: 10000 + i}
 	}
 	d.send(deviceTestMessage{Type: "announce", Name: "desktop", PortMode: "agents", Targets: targets})
+	// The user's targets fill the bound; the agent's forward gives way.
 	m := d.read()
-	if m.Type != "error" {
-		t.Fatalf("accepted %d forwards exceeding bound", len(m.Device.Forwards))
+	if m.Type != "announced" || len(m.Device.Forwards) != deviceMaxTargets {
+		t.Fatalf("forwards exceeding bound or snapshot refused: %+v", m)
 	}
 }
 
@@ -563,5 +565,168 @@ func TestUIDeviceReservesBothConnectionDirections(t *testing.T) {
 	defer right.Close()
 	if f.reserveTCP(left) {
 		t.Fatal("pending TCP admitted without room for its return stream")
+	}
+}
+
+// announceRaw sends an announcement and returns the first answer of the
+// announce itself; terminal_close messages queued before it are skipped.
+func (d *fakeUIDevice) announceRaw(m deviceTestMessage) deviceTestMessage {
+	d.t.Helper()
+	m.Type = "announce"
+	d.send(m)
+	for {
+		got := d.read()
+		if got.Type == "announced" || got.Type == "error" {
+			return got
+		}
+	}
+}
+
+// openTerminalOn starts a terminal session of the agent on the fake device and
+// answers the UI's side of it.
+func openTerminalOn(t *testing.T, s *Server, d *fakeUIDevice, session string) *deviceTerm {
+	t.Helper()
+	type result struct {
+		term *deviceTerm
+		err  error
+	}
+	out := make(chan result, 1)
+	go func() {
+		term, err := s.startDeviceTerminal(context.Background(), board.Actor{Role: api.RoleDeveloper, Session: session}, "", "", "", 0, 0, false)
+		out <- result{term, err}
+	}()
+	m := d.read()
+	if m.Type != "terminal_open" {
+		t.Fatalf("terminal open: %+v", m)
+	}
+	d.send(deviceTestMessage{Type: "terminal_opened", ID: m.ID})
+	r := <-out
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	return r.term
+}
+
+func deviceTermEnded(s *Server, term *deviceTerm) string {
+	s.devices.mu.Lock()
+	defer s.devices.mu.Unlock()
+	if term.state != "ended" {
+		return ""
+	}
+	return term.endReason
+}
+
+// The user's snapshot over the forward limit still turns the terminal off: the
+// user's named targets win and agent-made forwards give way.
+func TestUIDeviceRevocationOverLimitStillTurnsTerminalOff(t *testing.T) {
+	s := newTestServer(t)
+	b := newBrowser(t, s)
+	session := liveSession(t, s, api.RoleDeveloper)
+	a := s.agent(t, session.ID)
+	d := newFakeUIDevice(t, s, b, "desktop", "agents")
+	if m := d.announceRaw(deviceTestMessage{Name: "desktop", PortMode: "agents", Terminal: true}); m.Type != "announced" {
+		t.Fatalf("%+v", m)
+	}
+	out := deviceOpenAsync(t, s, session.ID, deviceTestTarget{Port: 9000})
+	probe := d.connect(d.read(), deviceEcho(t))
+	agentForward := deviceOpenResult(t, out, 200)
+	<-probe
+	term := openTerminalOn(t, s, d, session.ID)
+	targets := make([]deviceTestTarget, deviceMaxTargets)
+	for i := range targets {
+		targets[i] = deviceTestTarget{Port: 10000 + i}
+	}
+	m := d.announceRaw(deviceTestMessage{Name: "desktop", PortMode: "agents", Targets: targets})
+	if m.Type != "announced" {
+		t.Fatalf("snapshot of the user refused: %+v", m)
+	}
+	if len(m.Device.Forwards) != deviceMaxTargets {
+		t.Fatalf("%d forwards, want the %d named targets", len(m.Device.Forwards), deviceMaxTargets)
+	}
+	deviceListenerClosed(t, agentForward.Address)
+	if reason := deviceTermEnded(s, term); reason != "terminal turned off" {
+		t.Fatalf("session end %q", reason)
+	}
+	a.fails(403, api.CodeForbidden, "POST", "/api/devices/terminal/open", api.UIDeviceTerminalOpen{})
+}
+
+// A part of the snapshot that is refused never keeps a revocation from taking
+// effect: here the name is taken by another device.
+func TestUIDeviceRefusedSnapshotStillRevokes(t *testing.T) {
+	s := newTestServer(t)
+	b := newBrowser(t, s)
+	session := liveSession(t, s, api.RoleDeveloper)
+	a := s.agent(t, session.ID)
+	target := deviceTestTarget{Port: 3001}
+	d := newFakeUIDevice(t, s, b, "desktop", "manual", target)
+	newFakeUIDevice(t, s, b, "other", "off")
+	if m := d.announceRaw(deviceTestMessage{Name: "desktop", PortMode: "manual", Targets: []deviceTestTarget{target}, Terminal: true}); m.Type != "announced" {
+		t.Fatalf("%+v", m)
+	}
+	term := openTerminalOn(t, s, d, session.ID)
+	s.devices.mu.Lock()
+	var listener string
+	for _, f := range s.devices.devices[d.info.ID].forwards {
+		listener = f.listener.Addr().String()
+	}
+	s.devices.mu.Unlock()
+	if m := d.announceRaw(deviceTestMessage{Name: "other", PortMode: "manual"}); m.Type != "error" {
+		t.Fatalf("snapshot with a taken name accepted: %+v", m)
+	}
+	deviceListenerClosed(t, listener)
+	if reason := deviceTermEnded(s, term); reason != "terminal turned off" {
+		t.Fatalf("session end %q", reason)
+	}
+	a.fails(403, api.CodeForbidden, "POST", "/api/devices/terminal/open", api.UIDeviceTerminalOpen{Device: "desktop"})
+}
+
+// The same holds for a snapshot that is malformed in its targets.
+func TestUIDeviceMalformedSnapshotStillTurnsTerminalOff(t *testing.T) {
+	s := newTestServer(t)
+	b := newBrowser(t, s)
+	session := liveSession(t, s, api.RoleDeveloper)
+	d := newFakeUIDevice(t, s, b, "desktop", "off")
+	if m := d.announceRaw(deviceTestMessage{Name: "desktop", PortMode: "off", Terminal: true}); m.Type != "announced" {
+		t.Fatalf("%+v", m)
+	}
+	term := openTerminalOn(t, s, d, session.ID)
+	targets := make([]deviceTestTarget, deviceMaxTargets+1)
+	for i := range targets {
+		targets[i] = deviceTestTarget{Port: 10000 + i}
+	}
+	if m := d.announceRaw(deviceTestMessage{Name: "desktop", PortMode: "off", Targets: targets}); m.Type != "error" {
+		t.Fatalf("accepted too many targets: %+v", m)
+	}
+	if reason := deviceTermEnded(s, term); reason != "terminal turned off" {
+		t.Fatalf("session end %q", reason)
+	}
+}
+
+// An agent-made forward goes with the agent session that opened it.
+func TestUIDeviceAgentForwardEndsWithItsSession(t *testing.T) {
+	s := newTestServer(t)
+	b := newBrowser(t, s)
+	session := liveSession(t, s, api.RoleDeveloper)
+	d := newFakeUIDevice(t, s, b, "desktop", "agents")
+	out := deviceOpenAsync(t, s, session.ID, deviceTestTarget{Port: 9000})
+	probe := d.connect(d.read(), deviceEcho(t))
+	f := deviceOpenResult(t, out, 200)
+	<-probe
+	s.devices.mu.Lock()
+	var fwd *deviceForward
+	for _, x := range s.devices.devices[d.info.ID].forwards {
+		fwd = x
+	}
+	s.devices.mu.Unlock()
+	if err := s.board.EndSession(context.Background(), session.ID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	<-fwd.ctx.Done()
+	deviceListenerClosed(t, f.Address)
+	s.devices.mu.Lock()
+	n := len(s.devices.devices[d.info.ID].forwards)
+	s.devices.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d forwards left", n)
 	}
 }
