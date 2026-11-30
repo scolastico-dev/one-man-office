@@ -9,11 +9,15 @@ const STEPS = {
 };
 const TITLES = { choose: 'Option', server: 'Server', secret: 'Sign in', device: 'Device', options: 'Options', 'host-begin': 'Host', accept: 'Accept' };
 const ALL_STEPS = ['choose', 'server', 'secret', 'device', 'host-begin', 'accept', 'options'];
-const RELAY_STATUS = {pairing:'Proving the host and this device…',awaiting_accept:'Accept on the host. The board opens automatically.',connecting:'Reconnecting with saved trust…',ready:'Relay connected.',reconnecting:'Connection lost. Reconnecting with saved trust…',unavailable:'Host or relay unavailable. Retrying saved trust only.',failed:'Pairing failed or expired. Reconnect saved trust, or explicitly start a new pairing.',cancelled:'Cancelled. Reconnect saved trust, or explicitly start a new pairing.'};
+const RELAY_STATUS = {sign_in_required:'Sign in again, then reconnect with saved trust. Your device keys and host acceptance are unchanged.',pairing:'Proving the host and this device…',awaiting_accept:'Accept on the host. The board opens automatically.',connecting:'Reconnecting with saved trust…',ready:'Relay connected.',reconnecting:'Connection lost. Reconnecting with saved trust…',unavailable:'Host or relay unavailable. Retrying saved trust only.',failed:'Pairing failed or expired. Reconnect saved trust, or explicitly start a new pairing.',cancelled:'Cancelled. Reconnect saved trust, or explicitly start a new pairing.'};
 const PAIRING_PHASES = ['pairing', 'awaiting_accept', 'connecting', 'reconnecting', 'unavailable'];
 let current;
+let relayAuth;
+let signingIn = false;
 let busy = false;
 let position = 0;
+const relayOrigin = () => field('relay_origin').value.trim().replace(/\/+$/, '');
+const relayAuthMatches = () => relayAuth?.origin === relayOrigin() && relayAuth.allowHttp === field('relay_allow_loopback_http').checked;
 const mode = () => field('mode').value || '';
 const steps = () => STEPS[mode()] || STEPS.direct.slice(0, 1);
 const step = () => steps()[Math.min(position, steps().length - 1)];
@@ -36,7 +40,11 @@ function show() {
   element('server-direct').hidden = mode() !== 'direct';
   element('server-relay').hidden = mode() !== 'relay';
   element('secret-direct').hidden = mode() !== 'direct';
-  element('secret-relay').hidden = mode() !== 'relay';
+  const admissionMode = relayAuthMatches() ? relayAuth.mode : '';
+  element('relay-manual').hidden = mode() !== 'relay' || admissionMode !== 'client-id';
+  element('secret-relay').hidden = mode() !== 'relay' || admissionMode !== 'client-id';
+  element('relay-oidc').hidden = mode() !== 'relay' || admissionMode !== 'oidc';
+  element('relay-sign-in-cancel').hidden = !signingIn;
   element('token-help').hidden = auth !== 'token';
   element('username-label').hidden = auth !== 'basic';
   element('secret-label').hidden = auth === 'none';
@@ -45,11 +53,11 @@ function show() {
   const last = position === list.length - 1;
   const connecting = ['local', 'direct'].includes(mode()) && now === 'options';
   element('back').hidden = position === 0 || now === 'accept';
-  element('next').hidden = now === 'accept' && !['failed', 'cancelled'].includes(current?.relay?.phase);
-  element('next').textContent = connecting ? 'Connect' : now === 'host-begin' ? 'Start pairing' : now === 'accept' ? 'Start a new pairing' : 'Next';
+  element('next').hidden = (now === 'secret' && mode() === 'relay' && admissionMode === 'oidc' && !relayAuth.host_id) || now === 'accept' && !['failed', 'cancelled', 'sign_in_required'].includes(current?.relay?.phase);
+  element('next').textContent = now === 'accept' && current?.relay?.phase === 'sign_in_required' ? 'Sign in again' : connecting ? 'Connect' : now === 'host-begin' ? 'Start pairing' : now === 'accept' ? 'Start a new pairing' : 'Next';
   element('reconnect').hidden = !(now === 'host-begin' && sameRelay(current?.config));
   element('reconnect-hint').hidden = element('reconnect').hidden;
-  if (last && now === 'accept') element('back').hidden = !['failed', 'cancelled'].includes(current?.relay?.phase);
+  if (last && now === 'accept') element('back').hidden = !['failed', 'cancelled', 'sign_in_required'].includes(current?.relay?.phase);
 }
 function render(state, load = false) {
   if (!state.connected || current?.forward_generation !== state.forward_generation) {
@@ -121,7 +129,12 @@ function missing() {
   const now = step();
   if (now === 'choose' && !mode()) return 'Pick one of the options.';
   if (now === 'server' && mode() === 'direct' && !field('origin').value.trim()) return 'Enter the board address.';
-  if (now === 'server' && mode() === 'relay' && (!field('relay_origin').value.trim() || !field('host_id').value.trim())) return 'Enter the relay address and the host client id.';
+  if (now === 'server' && mode() === 'relay' && !field('relay_origin').value.trim()) return 'Enter the relay address.';
+  if (now === 'secret' && mode() === 'relay') {
+    if (!relayAuthMatches()) return 'Discover this relay before continuing.';
+    if (relayAuth.mode === 'client-id' && !field('host_id').value.trim()) return 'Enter the host client id.';
+    if (relayAuth.mode === 'oidc' && !relayAuth.host_id) return 'Sign in with a configured provider.';
+  }
   if (now === 'secret' && mode() === 'direct' && field('auth').value === 'basic' && !field('username').value.trim()) return 'Enter the username.';
   if (now === 'device' && !field('device_name').value.trim()) return 'Give this device a name.';
   return '';
@@ -152,7 +165,14 @@ async function advance() {
   const wrong = missing();
   if (wrong) { problem(wrong); return; }
   problem('');
-  if (now === 'accept') { position = steps().indexOf('host-begin'); show(); return; }
+  if (now === 'server' && mode() === 'relay') {
+    await action(async () => {
+      relayAuth = null; show();
+      const view = await invoke('relay_discover', {origin:relayOrigin(),allowLoopbackHttp:field('relay_allow_loopback_http').checked});
+      setRelayAuth(view); position += 1; show();
+    }); return;
+  }
+  if (now === 'accept') { position = steps().indexOf(current?.relay?.phase === 'sign_in_required' ? 'server' : 'host-begin'); show(); return; }
   if (now === 'host-begin') { await action(() => relayAction(true)); return; }
   if (now === 'options' && mode() !== 'relay') { await action(finish); return; }
   position += 1;
@@ -165,9 +185,38 @@ window.addEventListener('focus', () => { if (!busy) void invoke('get_setup').the
 void action(async () => render(await invoke('get_setup'), true));
 
 async function relayAction(newPair) {
-  const settings = {origin:field('relay_origin').value,host_id:field('host_id').value,admission:field('admission').value || null,new_pair:newPair,relay_allow_loopback_http:field('relay_allow_loopback_http').checked,notifications:field('notifications').checked,notification_mode:field('notification_mode').value,stop_with_window:field('stop_with_window').checked,auto_connect:field('auto_connect').checked,device_name:field('device_name').value.trim()};
+  const settings = {origin:relayOrigin(),host_id:field('host_id').value,admission:relayAuthMatches() && relayAuth.mode === 'oidc' ? null : field('admission').value || null,new_pair:newPair,relay_allow_loopback_http:field('relay_allow_loopback_http').checked,notifications:field('notifications').checked,notification_mode:field('notification_mode').value,stop_with_window:field('stop_with_window').checked,auto_connect:field('auto_connect').checked,device_name:field('device_name').value.trim()};
   try { render(await invoke('relay_connect',{settings}),true); } finally { field('admission').value=''; }
 }
+function setRelayAuth(view) {
+  if (view.origin) field('relay_origin').value = view.origin;
+  relayAuth = {...view,origin:relayOrigin(),allowHttp:field('relay_allow_loopback_http').checked};
+  if (view.mode === 'oidc') { field('host_id').value = view.host_id || ''; field('admission').value = ''; }
+  element('relay-providers').replaceChildren();
+  for (const provider of view.providers) {
+    const button = document.createElement('button'); button.type = 'button'; button.textContent = provider.name;
+    button.addEventListener('click', () => void action(async () => {
+      signingIn = true; relayAuth.host_id = null; field('host_id').value = ''; show();
+      element('relay-sign-in-status').textContent = 'Complete sign-in in your browser, then return here.';
+      element('relay-sign-in-cancel').disabled = false;
+      try {
+        const result = await invoke('relay_sign_in', {provider:provider.id});
+        setRelayAuth(result); position = steps().indexOf('device');
+      } catch (error) {
+        element('relay-sign-in-status').textContent = 'Sign-in ended. Choose a provider to try again.';
+        throw error;
+      } finally {
+        signingIn = false; show();
+      }
+    }));
+    element('relay-providers').append(button);
+  }
+  element('relay-sign-in-status').textContent = view.host_id ? 'Signed in. Your host route is selected.' : '';
+}
+element('relay-sign-in-cancel').addEventListener('click', () => {
+  element('relay-sign-in-cancel').disabled = true;
+  void invoke('relay_sign_in_cancel').catch(error => problem(typeof error === 'string' ? error : 'Cannot cancel sign-in.'));
+});
 window.__TAURI__.event?.listen('relay-state', event=>render(event.payload));
 let forwardBusy = false;
 function showExposures(exposures) {

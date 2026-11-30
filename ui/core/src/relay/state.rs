@@ -1,3 +1,4 @@
+use super::auth::OidcAdmission;
 use super::{
     crypto::{Identity, PairTranscript, commitment, fingerprint, random_bytes},
     wire::{self, Route},
@@ -68,6 +69,8 @@ pub(super) struct PrivateState {
     pub admission: Option<String>,
     #[serde(deserialize_with = "required_option")]
     pub attempt: Option<Attempt>,
+    #[serde(default)]
+    pub oidc: Option<OidcAdmission>,
 }
 pub(super) struct Inner {
     pub state: Mutex<PrivateState>,
@@ -93,12 +96,12 @@ impl RelayClient {
         route: Route,
         admission: Option<String>,
     ) -> Result<Self> {
-        Self::load(store, key, route, admission, false)
+        Self::load(store, key, route, admission, None, false)
     }
     /// Saved profiles must restore: missing secrets are an error, never an
     /// instruction to silently generate a replacement device identity.
     pub fn restore(store: Arc<dyn SecretStore>, key: &str, route: Route) -> Result<Self> {
-        Self::load(store, key, route, None, true)
+        Self::load(store, key, route, None, None, true)
     }
     /// Update relay admission while restoring the same identity. Missing private
     /// state remains an error even when a new admission password was entered.
@@ -108,7 +111,43 @@ impl RelayClient {
         route: Route,
         admission: Option<String>,
     ) -> Result<Self> {
-        Self::load(store, key, route, admission, true)
+        Self::load(store, key, route, admission, None, true)
+    }
+    pub fn open_oidc(
+        store: Arc<dyn SecretStore>,
+        key: &str,
+        route: Route,
+        admission: OidcAdmission,
+    ) -> Result<Self> {
+        Self::load(store, key, route, None, Some(admission), false)
+    }
+    pub fn restore_oidc(
+        store: Arc<dyn SecretStore>,
+        key: &str,
+        route: Route,
+        admission: Option<OidcAdmission>,
+    ) -> Result<Self> {
+        Self::load(store, key, route, None, admission, true)
+    }
+    /// Private native admission for this exact saved profile. Never serialize to setup.
+    pub fn saved_oidc(
+        store: &dyn SecretStore,
+        key: &str,
+        route: &Route,
+    ) -> Result<Option<OidcAdmission>> {
+        let Some(bytes) = store.load(key)? else {
+            return Ok(None);
+        };
+        if bytes.len() > MAX_PRIVATE_STATE_BYTES {
+            return Err("Invalid private relay state.".into());
+        }
+        let s: PrivateState =
+            serde_json::from_slice(&bytes).map_err(|_| "Invalid private relay state.")?;
+        validate(&s)?;
+        if &s.route != route {
+            return Err("Saved relay identity belongs to another route.".into());
+        }
+        Ok(s.oidc)
     }
     /// The admission password saved under `key`, when that state belongs to the
     /// same relay origin. A new pairing uses a new key; this lets it keep the
@@ -133,6 +172,7 @@ impl RelayClient {
         key: &str,
         route: Route,
         admission: Option<String>,
+        oidc: Option<OidcAdmission>,
         require_existing: bool,
     ) -> Result<Self> {
         route.validate()?;
@@ -145,7 +185,7 @@ impl RelayClient {
         if require_existing && loaded.is_none() {
             return Err("Saved relay secrets are missing; restore them or unregister the device before a new ceremony.".into());
         }
-        let update = admission.is_some() || loaded.is_none();
+        let update = admission.is_some() || oidc.is_some() || loaded.is_none();
         let mut state = if let Some(bytes) = loaded.as_ref() {
             if bytes.len() > MAX_PRIVATE_STATE_BYTES {
                 return Err("Invalid private relay state.".into());
@@ -164,9 +204,25 @@ impl RelayClient {
                 seed: wire::b64(&Identity::generate()?.seed()),
                 admission: None,
                 attempt: None,
+                oidc: None,
             }
         };
+        if let Some(new) = oidc {
+            if new.route() != state.route
+                || state.admission.is_some()
+                || state
+                    .oidc
+                    .as_ref()
+                    .is_some_and(|old| !old.same_identity(&new))
+            {
+                return Err("Relay sign-in belongs to another identity, route or admission mode. Start an explicit new pairing.".into());
+            }
+            state.oidc = Some(new);
+        }
         if let Some(password) = admission {
+            if state.oidc.is_some() {
+                return Err("OIDC relay cannot use password admission.".into());
+            }
             state.admission = Some(password);
         }
         validate(&state)?;
@@ -365,6 +421,12 @@ fn validate(s: &PrivateState) -> Result<()> {
         .is_some_and(|p| p.len() > 4096 || p.contains(['\r', '\n']))
     {
         return Err(bad());
+    }
+    if let Some(oidc) = &s.oidc {
+        oidc.validate()?;
+        if s.admission.is_some() || oidc.route() != s.route {
+            return Err(bad());
+        }
     }
     if let Some(a) = &s.attempt {
         if wire::unb64(&a.aid)?.len() != 16 || a.used == a.ru.is_some() {

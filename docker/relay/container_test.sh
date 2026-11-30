@@ -87,9 +87,25 @@ for mode in open protected; do
     # The scratch image must include the notices for the code it links.
     docker cp "$container_id:/usr/share/doc/omo-relay/THIRD_PARTY_NOTICES" "$work_dir/notices"
     [[ -s "$work_dir/notices" ]]
+    # ... and all of them: the OIDC modules the relay links must be named.
+    for module in github.com/coder/websocket github.com/coreos/go-oidc/v3 github.com/go-jose/go-jose/v4 golang.org/x/oauth2; do
+        grep -q -F "$module " "$work_dir/notices" || { printf 'image notices lack %s\n' "$module" >&2; exit 1; }
+    done
     docker stop --time 10 "$container_id" >/dev/null
     container_id=""
 done
+
+# Normal verified HTTPS needs CA roots in the scratch runtime. Run the Go test
+# binary (static, read-only mount) as the image's own non-root user with the
+# image's own default trust store: no network, no override variable.
+CGO_ENABLED=0 go test -c -o "$work_dir/trustprobe" ./internal/relayserver
+chmod 0755 "$work_dir/trustprobe"
+docker run --rm --read-only --network none --cap-drop ALL --security-opt no-new-privileges:true \
+    --tmpfs /tmp:rw,noexec,nosuid,size=1m \
+    --mount "type=bind,src=$work_dir/trustprobe,dst=/trustprobe,readonly" \
+    --env RELAY_TEST_IMAGE_TRUST=1 --entrypoint /trustprobe "$image" \
+    -test.run '^TestDeploymentTrustStore$' -test.v -test.timeout 60s | tee "$work_dir/trust.out"
+grep -q -- '--- PASS: TestDeploymentTrustStore' "$work_dir/trust.out"
 
 docker compose -f docker/relay/compose.yml config --quiet
 printf 'relay executable and container tests passed (open and protected)\n'

@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 #[derive(Deserialize)]
 pub(crate) struct RelaySettings {
     origin: String,
+    #[serde(default)]
     host_id: String,
     admission: Option<String>,
     new_pair: bool,
@@ -35,7 +36,7 @@ fn default_true() -> bool {
 pub(crate) async fn relay_connect(
     window: WebviewWindow,
     app: AppHandle,
-    settings: RelaySettings,
+    mut settings: RelaySettings,
 ) -> Result<Setup> {
     crate::require_setup(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -45,8 +46,26 @@ pub(crate) async fn relay_connect(
         #[cfg(not(target_os = "android"))]
         let _operation = state.desktop.operation.lock().map_err(|_| "Connection operation state is unavailable.")?;
         let prior = state.session.lock().map_err(|_| "Connection state is unavailable.")?.config.clone();
+        let client = omo_ui_core::relay::auth::AuthClient::new(&settings.origin, settings.relay_allow_loopback_http)?;
+        let oidc = {
+            let login = state.relay_login.lock().map_err(|_| "Relay sign-in state is unavailable.")?;
+            if !login.client.as_ref().is_some_and(|c| c.origin() == client.origin()) {
+                return Err("Discover this relay before connecting.".into());
+            }
+            match login.discovery.as_ref().map(|d| d.mode.as_str()) {
+                Some("oidc") => {
+                    if settings.admission.is_some() { return Err("OIDC relay does not use a server password.".into()); }
+                    let credential = login.credential.clone().ok_or(omo_ui_core::relay::auth::SIGN_IN_REQUIRED)?;
+                    settings.host_id = credential.route().host_id;
+                    Some(credential)
+                }
+                Some("client-id") => None,
+                _ => return Err("Discover this relay before connecting.".into()),
+            }
+        };
         let mut config = Config {
             id: Config::new_id(), mode: Mode::Relay, origin: settings.origin, host_id: settings.host_id,
+            relay_provider: oidc.as_ref().map(|c| c.provider().to_string()).unwrap_or_default(),
             relay_allow_loopback_http: settings.relay_allow_loopback_http,
             auth: Auth::None, username: String::new(), remember: true, notifications: settings.notifications,
             notification_mode: settings.notification_mode,
@@ -56,7 +75,7 @@ pub(crate) async fn relay_connect(
         };
         config.validate(cfg!(target_os = "android"))?;
         let mut admission = settings.admission;
-        if settings.new_pair && admission.is_none() {
+        if settings.new_pair && admission.is_none() && oidc.is_none() {
             // A new pairing has a new storage key; keep the relay password saved for this relay.
             if let Some(old) = prior.as_ref().filter(|p| p.mode == Mode::Relay) {
                 let route = Route::new(&config.origin, &config.host_id, config.relay_allow_loopback_http)?;
@@ -68,7 +87,7 @@ pub(crate) async fn relay_connect(
                 .ok_or("No saved relay connection for this route. Run pair begin on the host and choose Start new pairing.")?;
             config.id = old.id;
         }
-        start(&app, config, settings.new_pair, admission, false)?;
+        start(&app, config, settings.new_pair, admission, oidc, false)?;
         snapshot(&state, &app)
     }).await.map_err(|_| "Cannot prepare the native relay connection.")?
 }
@@ -109,6 +128,7 @@ pub(crate) fn start(
     config: Config,
     new_pair: bool,
     admission: Option<String>,
+    oidc: Option<omo_ui_core::relay::auth::OidcAdmission>,
     resume_worker: bool,
 ) -> Result<()> {
     let device_name = config.device_name.clone();
@@ -126,11 +146,27 @@ pub(crate) fn start(
         config.relay_allow_loopback_http,
     )?;
     let store = Arc::new(credentials::RelaySecrets);
-    let client = if new_pair {
-        RelayClient::open(store, &config.id, route, admission)?
+    let oidc = if oidc.is_some() || new_pair {
+        oidc
     } else {
+        RelayClient::saved_oidc(store.as_ref(), &config.id, &route)?
+    };
+    if !config.relay_provider.is_empty() && oidc.is_none() {
+        return Err(omo_ui_core::relay::auth::SIGN_IN_REQUIRED.into());
+    }
+    if let Some(credential) = &oidc {
+        let auth = omo_ui_core::relay::auth::AuthClient::new(
+            &config.origin,
+            config.relay_allow_loopback_http,
+        )?;
+        tauri::async_runtime::block_on(auth.validate(credential))?;
+    }
+    let client = match (new_pair, oidc) {
+        (true, Some(oidc)) => RelayClient::open_oidc(store, &config.id, route, oidc)?,
+        (false, Some(oidc)) => RelayClient::restore_oidc(store, &config.id, route, Some(oidc))?,
+        (true, None) => RelayClient::open(store, &config.id, route, admission)?,
         // Missing saved secrets must never generate a replacement identity.
-        RelayClient::restore_with_admission(store, &config.id, route, admission)?
+        (false, None) => RelayClient::restore_with_admission(store, &config.id, route, admission)?,
     };
     #[cfg(not(target_os = "android"))]
     state.desktop.release(app, None)?;
@@ -196,9 +232,20 @@ pub(crate) fn start(
                         state.session.lock().map_err(|_| "Connection state is unavailable.")?.error = error;
                         windows::show_setup(&app);
                     }
-                } else if matches!(phase, RelayPhase::Failed | RelayPhase::Cancelled) {
+                } else if matches!(phase, RelayPhase::Failed | RelayPhase::Cancelled | RelayPhase::SignInRequired) {
                     state.session.lock().map_err(|_| "Connection state is unavailable.")?.error =
-                        "Relay pairing ended. Reconnect saved trust or explicitly start a new ceremony on the host and here.".into();
+                        if phase == RelayPhase::SignInRequired { omo_ui_core::relay::auth::SIGN_IN_REQUIRED.into() } else { "Relay pairing ended. Reconnect saved trust or explicitly start a new ceremony on the host and here.".into() };
+                    if phase == RelayPhase::SignInRequired {
+                        windows::close_boards(&app);
+                        let mut session = state.session.lock().map_err(|_| "Connection state is unavailable.")?;
+                        if let Some(active) = session.active.as_mut() {
+                            #[cfg(not(target_os = "android"))]
+                            crate::forwards::close_connection(&app, active)?;
+                            #[cfg(target_os = "android")]
+                            crate::android_browser::close(&app, active)?;
+                        }
+                        session.active = None;
+                    }
                     windows::show_setup(&app);
                 }
                 if let Ok(setup) = snapshot(&state, &app) {
@@ -207,7 +254,10 @@ pub(crate) fn start(
                 Ok(true)
             }).await;
             if !matches!(updated, Ok(Ok(true)))
-                || matches!(phase, RelayPhase::Failed | RelayPhase::Cancelled)
+                || matches!(
+                    phase,
+                    RelayPhase::Failed | RelayPhase::Cancelled | RelayPhase::SignInRequired
+                )
             {
                 break;
             }
@@ -274,6 +324,7 @@ fn open_board(app: &AppHandle, config: &Config, owner: &RelayConnection) -> Resu
     effective.mode = Mode::Direct;
     effective.origin = endpoint.origin;
     effective.host_id.clear();
+    effective.relay_provider.clear();
     effective.relay_allow_loopback_http = false;
     effective.auth = Auth::Basic;
     effective.username = endpoint.username;
@@ -402,7 +453,7 @@ pub(crate) fn restore(app: &AppHandle) {
             .and_then(|s| s.config.clone())
             .filter(|c| c.mode == Mode::Relay && c.auto_connect);
         if let Some(config) = config {
-            if let Err(error) = start(&app, config, false, None, true) {
+            if let Err(error) = start(&app, config, false, None, None, true) {
                 crate::report_startup_error(&app, error);
             }
         }

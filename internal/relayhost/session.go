@@ -53,7 +53,7 @@ func (m *Manager) Run(ctx context.Context) {
 		case <-m.wake:
 		default:
 		}
-		enabled := m.enabled && !m.closed
+		enabled := m.enabled && !m.closed && m.state != "authentication_required"
 		var c *connection
 		if enabled {
 			v, e := m.store.Snapshot()
@@ -62,6 +62,10 @@ func (m *Manager) Run(ctx context.Context) {
 				return
 			}
 			cc, ce := context.WithCancel(runCtx)
+			if v.OIDC != nil {
+				ce()
+				cc, ce = context.WithDeadline(runCtx, v.OIDC.ExpiresAt)
+			}
 			c = &connection{m: m, ctx: cc, cancel: ce, done: make(chan struct{}), state: v, sendq: make(chan outbound, endpointQueue), writerDone: make(chan struct{}), peers: map[string]*peer{}, polls: map[string]*notificationWork{}}
 			m.current = c
 		}
@@ -93,6 +97,10 @@ func (m *Manager) Run(ctx context.Context) {
 		}
 		close(c.done)
 		enabled = m.enabled
+		if code == "authentication_required" {
+			m.retry = 0
+			enabled = false
+		}
 		m.mu.Unlock()
 		if runCtx.Err() != nil {
 			return
@@ -137,9 +145,21 @@ type connection struct {
 	wg         sync.WaitGroup
 }
 
-func (c *connection) run() string {
+func (c *connection) run() (code string) {
+	if c.state.OIDC != nil {
+		if !time.Now().Before(c.state.OIDC.ExpiresAt) {
+			return "authentication_required"
+		}
+		defer func() {
+			if !time.Now().Before(c.state.OIDC.ExpiresAt) {
+				code = "authentication_required"
+			}
+		}()
+	}
 	headers := http.Header{}
-	if c.state.AdmissionSecret != "" {
+	if c.state.OIDC != nil {
+		headers.Set("Authorization", "Bearer "+c.state.OIDC.Credential)
+	} else if c.state.AdmissionSecret != "" {
 		r := &http.Request{Header: headers}
 		r.SetBasicAuth("relay", c.state.AdmissionSecret)
 	}
@@ -155,6 +175,9 @@ func (c *connection) run() string {
 	endDial()
 	if e != nil {
 		if response != nil && response.StatusCode == http.StatusUnauthorized {
+			if c.state.OIDC != nil {
+				return "authentication_required"
+			}
 			return "admission_denied"
 		}
 		return "retrying"

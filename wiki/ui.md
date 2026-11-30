@@ -25,8 +25,8 @@ start. Basic authentication uses the native WebView's authentication challenge.
 The setup is a wizard that goes step by step, on every platform. The first step
 lists the options with a short description and when to use which; the next steps
 ask only for what that option needs: the server (a board address, or a relay
-address and the host's client id), the sign-in (a login token, a username and
-password, or the optional relay password), the device's name (relay only), and
+origin), the sign-in (a login token, a username and
+password, or the relay's configured provider or manual client-id/password mode), the device's name (relay only), and
 the options. Where something has to happen on the omo host, the wizard stops and
 shows the command: the command that shows the login token for direct access,
 `omo relay pair begin` before a pairing, and `omo relay pair accept <PIN>` once
@@ -107,8 +107,21 @@ color of the page they frame, with a caption color that stays readable.
 Desktop offers **Local omo**, **Direct to an omo host** and **Through a relay**.
 Android offers the two external choices. Select the
 relay choice and enter its HTTPS origin (no slash/path, query, fragment or
-credentials), the omo host's client id, and an optional separate relay admission
-password. An explicit checkbox permits HTTP only for a loopback relay.
+credentials). An explicit checkbox permits HTTP only for a loopback relay.
+The app discovers the relay's configured pairing mode before asking for admission.
+
+On an OIDC relay, choose a provider by its configured display name. The normal
+external browser opens the relay's one-use sign-in page. Sign in with the same
+provider account used by the omo host, then return to the app. Native code
+privately redeems the handoff and selects that account's host route; no host
+client id or server password is entered. **Cancel sign-in** abandons the local
+handoff. Failed, denied or expired sign-ins require a fresh provider choice;
+failed discovery never silently falls back to manual admission.
+
+On a client-id relay, enter the omo host's client id and optional separate relay
+password. Saved profiles and older relays without discovery retain this path.
+Provider sign-in grants relay admission only. Both modes still require the
+following explicit pairing and local host acceptance for every new device.
 
 The wizard asks for the device's name, prefilled with the device's own (on
 Android the name set in the system settings, on a computer its host name), and
@@ -135,7 +148,7 @@ is not a replacement for the full key.
 The `--` ends flag parsing so an attempt id starting with `-` remains an
 argument. Put optional flags such as `--name <label>` before `--`.
 
-**Connect** uses saved trust only. The app restores its relay connection after a
+**Reconnect with saved trust** uses saved trust only. The app restores its relay connection after a
 restart and reconnects with fresh session keys after host/relay loss. It never
 starts another pairing automatically. Disconnect cancels and waits for this
 connection's socket/bridge to close and closes its board windows. After a failed,
@@ -145,16 +158,23 @@ it on the host before replacing it. Saved candidate trust can instead recover an
 acceptance whose reply was lost. Missing private state is an error; restoration
 never silently creates a replacement identity.
 
-Relay identities, host pins, roots and admission passwords stay in the native
-credential store. Public settings contain the route and connection preferences.
+Relay identities, host pins, roots, admission passwords and OIDC credentials stay
+in the native credential store. Public settings contain the route, provider id
+and connection preferences; verified subjects and redemption secrets stay private.
+Saved OIDC credentials are validated on their relay instance before reconnect.
+They expire without refresh, and relay restart invalidates them. **Sign in again**
+then choose **Reconnect with saved trust** to reuse the endpoint identity, pinned
+host key and acceptance. Reauthentication never creates a replacement device.
+A different account or host route requires explicit new pairing and cannot reuse
+another route's trust. Losing private endpoint state remains an error.
 The board is served through an authenticated private loopback bridge over the
 encrypted relay; bridge credentials never enter page JavaScript. Relay admission
 and TLS routing do not grant host authority. This UI does not bundle the board.
 
 System notifications also work through the relay. Both desktop and Android use
 native `GET /notifications/<host_id>/<ui_id>` checks with the saved paired
-notification root, request MAC and optional separate relay admission Basic
-credentials. The app verifies and decrypts each host reply itself; notification
+notification root and request MAC, plus optional Basic admission in client-id
+mode or private Bearer admission in OIDC mode. The app verifies and decrypts each host reply itself; notification
 checks need no UI WebSocket, board bridge, Tauri event loop or running WebView.
 A restored trusted connection can poll while the board reconnects.
 
@@ -412,8 +432,10 @@ and durable receipts for relay connections. There is no Firebase, Google push or
 account. Native jobs contain only a random scheduling generation, never a token
 or password. The work configuration is encrypted with an Android Keystore key
 in the app's private no-backup directory. For relay workers this contains only
-the notification context/root and optional relay admission password, never the
-pairing private key or application session keys. Receipt/queued notice storage
+the notification context/root and the mode's private relay admission (password
+or expiring OIDC credential), never the pairing private key or application session
+keys. Missing/expired OIDC admission reports sign-in required without accepting
+unverified replies or retiring notification receipts. Receipt/queued notice storage
 is also encrypted. Disconnect invalidates work configuration and cancels
 periodic and foreground work. Turning notifications off retains the current
 connection for existing notification taps while cancelling all polling.
@@ -808,6 +830,8 @@ node scripts/relay-probe.mjs
 node scripts/relay-probe.mjs --board
 # Real host mentions, GET receipts/restarts and headless JNI (JDK required):
 node scripts/relay-probe.mjs --notifications
+# OIDC provider selection, PIN gate, reconnect and headless JNI:
+node scripts/relay-probe.mjs --oidc --notifications
 ```
 
 The integration probe builds an isolated Go fixture and exercises PIN/full-key
@@ -817,6 +841,15 @@ with retained closed handles. It removes its private temporary state and joins
 its child processes. Relay core compilation has been checked on Linux x86_64,
 Android arm64 and Windows x64 GNU; this is not Android/Windows device runtime
 or OS credential-store evidence.
+
+The focused `node ui/scripts/relay-probe.mjs --oidc --notifications` probe runs a
+local ES256 provider with real code/PKCE and production relay/host handlers. It
+checks provider selection, denied/cancelled sign-in, PIN/key gating, encrypted
+board access, saved-trust reconnect, different accounts, relay credential loss,
+notification receipts and the actual headless JNI feed. Browser HTTP is simulated
+outside the WebView; this does not prove native browser launching, OS credential
+prompts, Android Keystore/device scheduling or desktop toast display. Android's
+external browser intent has separate Robolectric coverage.
 
 ### Native board adapter
 

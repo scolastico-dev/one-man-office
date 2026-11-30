@@ -5,6 +5,12 @@
 // web/third-party-notices.txt. A module or package without a licence file
 // is an error, so the file is complete or not written.
 //
+// With -pkg and -program it writes the notices of another program of the
+// repository instead, derived from what that program links. The standalone
+// relay, which has no web app:
+//
+//	go run ./tools/notices -pkg ./cmd/omo-relay -program omo-relay -web= -o RELAY_THIRD_PARTY_NOTICES
+//
 // Run from the repository root: go run ./tools/notices -o THIRD_PARTY_NOTICES
 package main
 
@@ -13,6 +19,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,23 +34,41 @@ var platforms = []string{"linux", "darwin", "windows"}
 
 var licenceFile = regexp.MustCompile(`(?i)^(licen[cs]e|copying|notice|patents)([-._].*)?$`)
 
-type module struct{ path, version, dir string }
+// module is one linked Go module. nested holds the folders below its root
+// of linked packages, which may keep a licence of their own (go-jose's json
+// package is a fork of encoding/json under another licence).
+type module struct {
+	path, version, dir string
+	nested             map[string]bool
+}
+
+// options say which program's notices to write.
+type options struct {
+	out     string // file to write
+	web     string // npm notices of the web build; empty leaves the web app out
+	target  string // package whose linked modules are listed
+	program string // name used in the header
+	dir     string // repository root go list runs in; empty is the current folder
+}
 
 func main() {
-	out := flag.String("o", "THIRD_PARTY_NOTICES", "file to write")
-	web := flag.String("web", "web/third-party-notices.txt", "the npm notices of the web build; empty to leave the web app out")
+	var o options
+	flag.StringVar(&o.out, "o", "THIRD_PARTY_NOTICES", "file to write")
+	flag.StringVar(&o.web, "web", "web/third-party-notices.txt", "the npm notices of the web build; empty to leave the web app out")
+	flag.StringVar(&o.target, "pkg", "./cmd/omo", "the main package whose linked modules are listed")
+	flag.StringVar(&o.program, "program", "omo", "the program the notices are for")
 	flag.Parse()
-	if err := run(*out, *web); err != nil {
+	if err := run(o); err != nil {
 		fmt.Fprintln(os.Stderr, "notices:", err)
 		os.Exit(1)
 	}
 }
 
-func run(out, web string) error {
+func run(o options) error {
 	var b bytes.Buffer
-	b.WriteString("omo includes the third-party software listed below. Each entry\n" +
-		"gives its name, version and licence text. omo itself is licensed under\n" +
-		"AGPL-3.0-or-later; see LICENSE and NOTICE.\n\n")
+	fmt.Fprintf(&b, "%s includes the third-party software listed below. Each entry\n"+
+		"gives its name, version and licence text. %s itself is licensed under\n"+
+		"AGPL-3.0-or-later; see LICENSE and NOTICE.\n\n", o.program, o.program)
 
 	goroot, err := goEnv("GOROOT")
 	if err != nil {
@@ -56,7 +81,7 @@ func run(out, web string) error {
 	if err := section(&b, "Go standard library", goVersion, "Go", goroot, []string{"LICENSE", "PATENTS"}); err != nil {
 		return err
 	}
-	mods, err := modules()
+	mods, err := modules(o.dir, o.target)
 	if err != nil {
 		return err
 	}
@@ -71,15 +96,28 @@ func run(out, web string) error {
 		if err := section(&b, m.path, m.version, "Go module", m.dir, files); err != nil {
 			return err
 		}
+		for _, rel := range slices.Sorted(maps.Keys(m.nested)) {
+			dir := filepath.Join(m.dir, filepath.FromSlash(rel))
+			files, err := licenceFiles(dir)
+			if err != nil {
+				return err
+			}
+			if len(files) == 0 {
+				continue
+			}
+			if err := section(&b, m.path+"/"+rel, m.version, "Go module, licence of a package inside it", dir, files); err != nil {
+				return err
+			}
+		}
 	}
-	if web != "" {
-		raw, err := os.ReadFile(web)
+	if o.web != "" {
+		raw, err := os.ReadFile(o.web)
 		if err != nil {
 			return fmt.Errorf("%w (build the web app first: make web)", err)
 		}
 		b.Write(raw)
 	}
-	return os.WriteFile(out, b.Bytes(), 0o644)
+	return os.WriteFile(o.out, b.Bytes(), 0o644)
 }
 
 func goEnv(name string) (string, error) {
@@ -90,13 +128,14 @@ func goEnv(name string) (string, error) {
 	return strings.TrimSpace(string(raw)), nil
 }
 
-// modules lists the modules linked into ./cmd/omo on every platform.
-func modules() ([]module, error) {
+// modules lists the modules linked into the package target on every platform.
+func modules(dir, target string) ([]module, error) {
 	seen := map[string]module{}
 	for _, goos := range platforms {
 		cmd := exec.Command("go", "list", "-deps", "-f",
-			`{{with .Module}}{{if not .Main}}{{with .Replace}}{{.Path}}	{{.Version}}	{{.Dir}}{{else}}{{.Path}}	{{.Version}}	{{.Dir}}{{end}}{{end}}{{end}}`,
-			"./cmd/omo")
+			`{{with .Module}}{{if not .Main}}{{with .Replace}}{{.Path}}	{{.Version}}	{{.Dir}}{{else}}{{.Path}}	{{.Version}}	{{.Dir}}{{end}}	{{$.Dir}}{{end}}{{end}}`,
+			target)
+		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "GOOS="+goos, "CGO_ENABLED=0")
 		cmd.Stderr = os.Stderr
 		raw, err := cmd.Output()
@@ -105,13 +144,26 @@ func modules() ([]module, error) {
 		}
 		for line := range strings.Lines(string(raw)) {
 			f := strings.Split(strings.TrimSpace(line), "\t")
-			if len(f) != 3 {
+			if len(f) != 4 {
 				continue
 			}
 			if f[2] == "" {
 				return nil, fmt.Errorf("%s %s is not in the module cache (go mod download)", f[0], f[1])
 			}
-			seen[f[0]+"@"+f[1]] = module{path: f[0], version: f[1], dir: f[2]}
+			key := f[0] + "@" + f[1]
+			m, ok := seen[key]
+			if !ok {
+				m = module{path: f[0], version: f[1], dir: f[2], nested: map[string]bool{}}
+			}
+			// Every folder from the package up to, not including, the module root.
+			for dir := f[3]; len(dir) > len(f[2]); dir = filepath.Dir(dir) {
+				rel, err := filepath.Rel(f[2], dir)
+				if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+					break
+				}
+				m.nested[filepath.ToSlash(rel)] = true
+			}
+			seen[key] = m
 		}
 	}
 	if len(seen) == 0 {

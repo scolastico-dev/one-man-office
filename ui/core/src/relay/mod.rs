@@ -1,5 +1,6 @@
 //! Native version-1 relay connection. Forwarded content gets no access to this API.
 //! The caller owns explicit new-pair authorization and reconnect policy.
+pub mod auth;
 mod bridge;
 mod connection;
 pub mod crypto;

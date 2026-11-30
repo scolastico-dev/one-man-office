@@ -464,6 +464,12 @@ export interface ServerInfo {
 }
 
 export interface RelayStatus {
+  mode?: string
+  providers?: RelayProvider[]
+  sign_in_url?: string
+  login_id?: string
+  /** Go's time.Time is serialized even when zero, despite omitempty. */
+  expires_at: string
   state: string
   enabled: boolean
   origin: string
@@ -472,7 +478,18 @@ export interface RelayStatus {
   retry_seconds: number
 }
 
+export interface RelayProvider {
+  id: string
+  name: string
+}
+
+export interface RelayLoginRequest {
+  login_id: string
+  cancel: boolean
+}
+
 export interface RelayConnectRequest {
+  provider?: string
   origin: string
   client_id: string
   new_id: boolean

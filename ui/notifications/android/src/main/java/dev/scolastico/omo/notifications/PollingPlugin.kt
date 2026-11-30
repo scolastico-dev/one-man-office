@@ -93,6 +93,10 @@ class PollingPlugin(private val activity:Activity):Plugin(activity) {
         chrome?.showSetup()
         invoke.resolve()
     }
+    @Command fun openSignIn(invoke:Invoke) {
+        try {SignInBrowser.open(activity,invoke.getArgs().getString("url"));invoke.resolve()}
+        catch(e:Exception) {invoke.reject("Cannot open the system sign-in browser.")}
+    }
     @Command fun openBoard(invoke:Invoke) {
         val frame=chrome ?: return invoke.reject("Native connection frame is unavailable.")
         try {
