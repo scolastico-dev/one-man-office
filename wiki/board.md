@@ -24,7 +24,7 @@ time and shows older tickets with **Load older**. Column headings show the full
 ticket total, including older tickets that have not been loaded. Loading older
 tickets does not change that total. Below 768 px the board shows
 one column at a time, with tabs to switch; a tab with "!" holds something that
-waits for you.
+waits for you. Returning from a ticket keeps the last selected column.
 
 A card shows the ticket's number and title, its project (or "no project"), its
 story, the agents working on it ("developer · calm-badger", "parked",

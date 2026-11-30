@@ -154,7 +154,7 @@ const steps: FirstStep[] = [
     </template>
     <SampleSettings v-if="settings" :section="settingsSection" :picker="pickerOpen" :test-failed="testFailed" />
     <h1 v-if="!settings" class="sr-only">Board</h1>
-    <BoardView v-if="!settings" :columns="columns" :dragging-ticket="drag ? SAMPLE_DRAGGED : null" :initial-column="initialColumn">
+    <BoardView v-if="!settings" :columns="columns" :dragging-ticket="drag ? SAMPLE_DRAGGED : null" :active-column="initialColumn">
       <template v-if="empty" #empty>
         <FirstStepsPanel :steps="steps" />
       </template>

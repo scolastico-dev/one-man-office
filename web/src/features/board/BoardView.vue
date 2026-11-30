@@ -14,22 +14,20 @@ const props = withDefaults(
     columns: ColumnModel[]
     /** Number of the card being dragged, shown as its placeholder. */
     draggingTicket?: number | null
-    /** Column shown first on narrow screens. */
-    initialColumn?: Column
     /** Cards can be dragged with this drag; without it they cannot. */
     drag?: Drag | null
     /** Cards can be moved with the keyboard through this; without it they cannot. */
     keyboard?: KeyboardMove | null
   }>(),
-  { draggingTicket: null, initialColumn: 'planning', drag: null, keyboard: null },
+  { draggingTicket: null, drag: null, keyboard: null },
 )
 const emit = defineEmits<{ open: [n: number]; 'filter-story': [n: number]; 'load-more': [] }>()
 
 /** Below this width the board shows one column at a time. */
 const NARROW = '(max-width: 767.98px)'
 
-/** The one column shown below 768 px. */
-const active = ref<Column>(props.initialColumn)
+/** The column shown below 768 px, kept by the parent while a ticket page replaces the board. */
+const active = defineModel<Column>('activeColumn', { default: 'planning' })
 const root = ref<HTMLElement>()
 
 const dragged = computed(() => props.drag?.active.value?.n ?? props.keyboard?.picked.value?.n ?? props.draggingTicket)

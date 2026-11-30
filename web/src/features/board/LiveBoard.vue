@@ -7,6 +7,7 @@
 // moving cards by dragging them, with the keyboard or through their menu.
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import type { Column } from '../../api/types'
 import { boardLocation, onTicketPage } from '../../locations'
 import { openTicketLocation } from '../ticket/openTicket'
 import { useToast } from '../../components/ui/useToast'
@@ -60,6 +61,7 @@ const keyboard = useKeyboardMove({ targets: moves.targets, order: moves.order, u
 moves.follow(keyboard.picked, () => keyboard.cancel('gone'))
 const moving = computed(() => drag.active.value ?? keyboard.active.value)
 const columns = useBoardColumns({ store, filters: filterState, drag: { active: moving, targets: moves.targets }, moves })
+const activeColumn = ref<Column>('planning')
 const view = ref<InstanceType<typeof BoardView>>()
 
 // A move's dialog closed: the focus goes back to the card, wherever it is now.
@@ -142,6 +144,7 @@ function loadMore() {
     <!-- Under an open ticket panel the columns are covered and take no input; the sidebar and the top bar stay usable. -->
     <BoardView
       v-if="!onSettings"
+      v-model:active-column="activeColumn"
       ref="view"
       :inert="ticketNumber !== null || undefined"
       :columns="columns"
