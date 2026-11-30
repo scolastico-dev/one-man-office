@@ -6,7 +6,7 @@ import { SETTINGS_SECTIONS } from './settingsSections'
 const sources = import.meta.glob(['/src/**/*.{vue,ts}', '!/src/**/*.test.ts'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
 test('the section list has the fourteen sections in order', () => {
-  expect(SETTINGS_SECTIONS.map((s) => s.id)).toEqual(['projects', 'agents', 'roles', 'usage', 'prompts', 'skills', 'mcp', 'lsp', 'environment', 'limits', 'review', 'plugins', 'general', 'backup'])
+  expect(SETTINGS_SECTIONS.map((s) => s.id)).toEqual(['projects', 'agents', 'roles', 'usage', 'prompts', 'skills', 'mcp', 'lsp', 'environment', 'limits', 'review', 'plugins', 'memories', 'general', 'backup'])
 })
 
 test('the sections are listed in the order of the section list', () => {

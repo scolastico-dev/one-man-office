@@ -439,6 +439,17 @@ ticket's own value overrides these.
 through the settings API (`GET`, `PUT`, `PATCH /api/settings`); a refusal names
 the field (`memory.mode`, `memory.max_global`, `memory.max_per_project`).
 
+The **Memories** page (`/settings/memories`) sets the mode (three choices, each
+with a line on what it means) and the two limits, with the Save bar, the
+leave guard and the "Changed on disk" notice of the other pages. While the
+saved mode is `omo` it also lists the stored memories: title, scope (global or
+the project names), who saved it and when; a click on an entry opens its body.
+Above the list a project filter (all projects, global memories or one project)
+and a search over title and body narrow it, and the counts show the global
+memories against `max_global`, or the filtered project's against
+`max_per_project`. The list follows `memory.added` and `memory.removed` and is
+read again after a reconnect. Texts of agents are shown as text.
+
 | Key | Default | Meaning |
 |---|---|---|
 | `mode` | `provider` | `provider`: agents use the memory features of their own program, omo does nothing special (nothing changes for existing homes). `omo`: memories live in omo's memory store and are saved with `omo ai memory save`. `off`: no memories. |

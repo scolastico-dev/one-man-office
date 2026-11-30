@@ -17,6 +17,7 @@ const SECTIONS = [
   ['limits', 'Limits'],
   ['review', 'Review'],
   ['plugins', 'Plugins'],
+  ['memories', 'Memories'],
   ['general', 'General'],
   ['backup', 'Backup'],
 ] as const

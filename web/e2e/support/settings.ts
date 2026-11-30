@@ -16,6 +16,7 @@ const CONTENT: Record<SettingsSection, readonly string[]> = {
   limits: ['[data-field="limits.tasks"]'],
   review: ['[data-field="review_defaults.story"]'],
   plugins: ['ul[data-plugin-list], [data-no-plugins]', '[data-catalog-error], [data-catalog-empty], [data-catalog-plugin]'],
+  memories: ['[data-field="memory.max_global"]'],
   general: ['[data-branches-section]'],
   backup: ['[data-export]'],
 }
