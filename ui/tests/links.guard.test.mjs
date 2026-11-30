@@ -78,7 +78,14 @@ test('the Android board view decides every navigation by the link policy', () =>
   assert.doesNotMatch(board, /setSupportMultipleWindows\(true\)|onCreateWindow/, 'extra windows would bypass the policy');
   for (const file of readdirSync(new URL('../notifications/android/src/main/java/dev/scolastico/omo/notifications/', import.meta.url))) {
     const source = read(`../notifications/android/src/main/java/dev/scolastico/omo/notifications/${file}`);
-    if (file !== 'RemoteBoard.kt') assert.doesNotMatch(source, /WebViewClient\(\)/, `${file}: another WebViewClient needs the link policy too`);
+    if (file === 'ProxyBrowserActivity.kt') {
+      // This browser intentionally admits all web origins, in an isolated proxy process.
+      assert.match(source, /!ready \|\| LinkPolicy\.outsideTarget\(request\.url\.toString\(\)\)\s*==null/);
+      assert.match(source, /ProcessGlobalConfig\(\)\.setDataDirectorySuffix\(this,"proxy-browser"\)/);
+      assert.doesNotMatch(source, /addJavascriptInterface|addDocumentStartJavaScript|app\.tauri|addDirect\(/);
+      const manifest = read('../notifications/android/src/main/AndroidManifest.xml');
+      assert.match(manifest, /android:name="\.ProxyBrowserActivity" android:exported="false"[\s\S]*?android:process=":proxy_browser"/);
+    } else if (file !== 'RemoteBoard.kt') assert.doesNotMatch(source, /WebViewClient\(\)/, `${file}: another WebViewClient needs the link policy too`);
   }
 });
 test('window.open on mobile can only reach the policy through a navigation', () => {

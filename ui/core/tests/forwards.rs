@@ -122,8 +122,21 @@ async fn socks(address: std::net::SocketAddr, host: &str, port: u16) -> (TcpStre
     let mut method = [0; 2];
     tcp.read_exact(&mut method).await.unwrap();
     assert_eq!(method, [5, 0]);
-    let mut request = vec![5, 1, 0, 3, host.len() as u8];
-    request.extend(host.as_bytes());
+    let mut request = vec![5, 1, 0];
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(ip)) => {
+            request.push(1);
+            request.extend(ip.octets());
+        }
+        Ok(std::net::IpAddr::V6(ip)) => {
+            request.push(4);
+            request.extend(ip.octets());
+        }
+        Err(_) => {
+            request.extend([3, host.len() as u8]);
+            request.extend(host.as_bytes());
+        }
+    }
     request.extend(port.to_be_bytes());
     tcp.write_all(&request).await.unwrap();
     let mut reply = [0; 10];
@@ -384,4 +397,65 @@ fn registry_preserves_query_backslashes_and_defers_preview_validation() {
             server.await.unwrap();
         }
     });
+}
+
+// A proxy browser must keep destination DNS and TCP at the core, including TLS ports.
+#[tokio::test]
+async fn browser_listener_routes_arbitrary_hosts_and_ports_and_joins_on_stop() {
+    for (host, port) in [
+        ("localhost", 3000),
+        ("google.com", 443),
+        ("127.0.0.1", 8080),
+        ("::1", 3000),
+    ] {
+        let board = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let service = ForwardListener::browser(connector(board.local_addr().unwrap()))
+            .await
+            .unwrap();
+        let expected = format!(
+            "{}:{port}",
+            if host.contains(':') {
+                format!("[{host}]")
+            } else {
+                host.into()
+            }
+        );
+        let server = tokio::spawn(async move {
+            let (tcp, _) = board.accept().await.unwrap();
+            let mut ws = accept_hdr_async(tcp, |r: &Request, mut response: Response| {
+                assert_eq!(r.uri().path(), "/api/ui/browser/tunnel");
+                let url = url::Url::parse(&format!("http://board{}", r.uri())).unwrap();
+                assert_eq!(
+                    url.query_pairs().find(|(k, _)| k == "target").unwrap().1,
+                    expected
+                );
+                assert_eq!(
+                    r.headers()["authorization"],
+                    format!("Bearer {}", "a".repeat(64))
+                );
+                response.headers_mut().insert(
+                    "sec-websocket-protocol",
+                    "ui.browser.tunnel.v1".parse().unwrap(),
+                );
+                Ok(response)
+            })
+            .await
+            .unwrap();
+            while let Some(Ok(Message::Binary(data))) = ws.next().await {
+                ws.send(Message::Binary(data)).await.unwrap();
+            }
+        });
+        let address = service.address();
+        let (mut tcp, code) = socks(address, host, port).await;
+        assert_eq!(code, 0);
+        let bytes = b"\x16\x03\x01opaque TLS or HTTP bytes";
+        tcp.write_all(bytes).await.unwrap();
+        let mut reply = vec![0; bytes.len()];
+        tcp.read_exact(&mut reply).await.unwrap();
+        assert_eq!(reply, bytes);
+        service.stop().await.unwrap();
+        assert_eq!(tcp.read(&mut [0]).await.unwrap(), 0);
+        drop(TcpListener::bind(address).await.unwrap());
+        server.await.unwrap();
+    }
 }

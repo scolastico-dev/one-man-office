@@ -5,6 +5,7 @@ use tauri::{AppHandle, Manager};
 
 pub struct Resources {
     connector: ForwardConnector,
+    pub browser_tunnel: bool,
     pub generation: String,
     entries: Vec<Entry>,
 }
@@ -29,9 +30,10 @@ pub struct View {
     pub error: String,
 }
 impl Resources {
-    pub fn new(client: &BoardClient, secret: &str) -> Result<Self> {
+    pub fn new(client: &BoardClient, secret: &str, browser_tunnel: bool) -> Result<Self> {
         Ok(Self {
             connector: ForwardConnector::new(&client.config, secret)?,
+            browser_tunnel,
             generation: omo_ui_core::Config::new_id(),
             entries: Vec::new(),
         })
@@ -52,16 +54,42 @@ impl Resources {
         id: &str,
         port: Option<&str>,
     ) -> Result<Vec<Exposure>> {
-        // A fresh authenticated read supplies all routing choices. Pages cannot pass hosts.
-        let forward = client
-            .forwards()?
-            .into_iter()
-            .find(|f| f.id == id)
-            .ok_or("That app is no longer registered. Refresh the app list.")?;
+        self.open_target(app, client, id, port, None)
+    }
+    fn open_target(
+        &mut self,
+        app: &AppHandle,
+        client: &BoardClient,
+        id: &str,
+        port: Option<&str>,
+        browser_address: Option<&str>,
+    ) -> Result<Vec<Exposure>> {
+        let proxy_browser = browser_address.is_some();
+        // A fresh authenticated read supplies registered app routing choices.
+        let forward = if let Some(address) = browser_address {
+            if !self.browser_tunnel {
+                return Err("This server does not support the proxy browser.".into());
+            }
+            RegisteredForward {
+                id: String::new(),
+                name: "Proxy browser".into(),
+                start_path: address.into(),
+                ticket: None,
+                hide_browser_controls: false,
+            }
+        } else {
+            client
+                .forwards()?
+                .into_iter()
+                .find(|f| f.id == id)
+                .ok_or("That app is no longer registered. Refresh the app list.")?
+        };
         let preview = port.is_none();
         // Validate the selected action before creating a profile or listener.
         // Local exposure does not use the initial preview navigation path.
-        let preview_url = if preview {
+        let preview_url = if let Some(address) = browser_address {
+            Some(omo_ui_core::links::browser_address(address)?)
+        } else if preview {
             Some(forward.preview_url()?)
         } else {
             None
@@ -73,6 +101,9 @@ impl Resources {
             None
         };
         let listener = tauri::async_runtime::block_on(async {
+            if proxy_browser {
+                return ForwardListener::browser(self.connector.clone()).await;
+            }
             match port {
                 Some(port) => {
                     ForwardListener::local(
@@ -119,6 +150,7 @@ impl Resources {
                 Some(&mut prepare_profile),
                 None,
                 forward.hide_browser_controls,
+                proxy_browser,
             ) {
                 crate::windows::close_preview(app, &id);
                 tauri::async_runtime::block_on(listener.stop())?;
@@ -197,6 +229,18 @@ pub fn open(app: &AppHandle, id: &str, port: Option<&str>) -> Result<Vec<Exposur
         .as_mut()
         .ok_or("This server does not support desktop app forwarding.")?
         .open(app, &c.client, id, port)
+}
+pub fn open_browser(app: &AppHandle, address: &str) -> Result<Vec<Exposure>> {
+    let state = app.state::<crate::Shell>();
+    let mut s = state
+        .session
+        .lock()
+        .map_err(|_| "Connection state is unavailable.")?;
+    let c = s.active.as_mut().ok_or("Connect to omo first.")?;
+    c.forwards
+        .as_mut()
+        .ok_or("This server does not support the proxy browser.")?
+        .open_target(app, &c.client, "", None, Some(address))
 }
 pub fn stop(app: &AppHandle, id: &str) -> Result<Vec<Exposure>> {
     let state = app.state::<crate::Shell>();
@@ -306,6 +350,7 @@ mod permissions {
             "relay_connect",
             "get_forwards",
             "preview_forward",
+            "open_proxy_browser",
             "expose_forward",
             "stop_forward",
         ] {

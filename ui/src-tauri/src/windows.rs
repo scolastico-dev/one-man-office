@@ -365,6 +365,7 @@ pub fn open_preview(
     mut prepare_profile: Option<&mut dyn FnMut(&WebviewWindow) -> Result<()>>,
     features: Option<NewWindowFeatures>,
     hide_browser_controls: bool,
+    proxy_browser: bool,
 ) -> Result<WebviewWindow> {
     let target: tauri::Url = address.parse().map_err(|_| "Invalid preview address.")?;
     let origin = target.origin().ascii_serialization();
@@ -409,10 +410,17 @@ pub fn open_preview(
             }
             return false;
         }
-        url.as_str() == "about:blank" || url.origin().ascii_serialization() == navigation_origin
+        url.as_str() == "about:blank"
+            || omo_ui_core::links::preview_navigation_allowed(
+                url,
+                &navigation_origin,
+                proxy_browser,
+            )
     })
     .on_new_window(move |url, features| {
-        if url.as_str() != "about:blank" && url.origin().ascii_serialization() != child_origin {
+        if url.as_str() != "about:blank"
+            && !omo_ui_core::links::preview_navigation_allowed(&url, &child_origin, proxy_browser)
+        {
             crate::links::open_outside(&url);
             return NewWindowResponse::Deny;
         }
@@ -425,6 +433,7 @@ pub fn open_preview(
             None,
             Some(features),
             hide_browser_controls,
+            proxy_browser,
         ) {
             Ok(window) => NewWindowResponse::Create { window },
             Err(_) => NewWindowResponse::Deny,
@@ -440,6 +449,13 @@ pub fn open_preview(
     // Keep each preview family separate from the board and other previews.
     #[cfg(windows)]
     {
+        if proxy_browser {
+            // WebView2 otherwise bypasses SOCKS for localhost and loopback IPs.
+            // Explicit arguments replace Wry's defaults, including its proxy flag.
+            builder = builder.additional_browser_args(&format!(
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --proxy-server=socks5://{proxy} --proxy-bypass-list=<-loopback> --disable-quic"
+            ));
+        }
         if let Some(profile) = profile {
             builder = builder.data_directory(profile);
         }
@@ -486,7 +502,9 @@ pub fn open_preview(
             &window,
             None,
             Arc::new(AtomicBool::new(hide_browser_controls)),
-            move |url| url.origin().ascii_serialization() == gate_origin,
+            move |url| {
+                omo_ui_core::links::preview_navigation_allowed(url, &gate_origin, proxy_browser)
+            },
         )?;
         crate::platform::configure(&window, &config, "")?;
         if !child {

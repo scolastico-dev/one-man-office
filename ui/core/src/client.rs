@@ -5,6 +5,7 @@ pub fn features(android: bool, notifications: bool) -> Vec<String> {
     if !android && !cfg!(target_os = "android") {
         out.push("ui.forwards.tunnel.v1".into());
     }
+    out.push("ui.browser.tunnel.v1".into());
     if notifications {
         out.extend([
             "ui.notifications.poll.v1".into(),
@@ -18,6 +19,7 @@ pub fn features(android: bool, notifications: bool) -> Vec<String> {
 pub struct ServerCapabilities {
     pub notification_polling: bool,
     pub forward_tunnel: bool,
+    pub browser_tunnel: bool,
 }
 fn server_capabilities(status: u16, body: &[u8]) -> Result<ServerCapabilities> {
     if status == 404 {
@@ -36,6 +38,7 @@ fn server_capabilities(status: u16, body: &[u8]) -> Result<ServerCapabilities> {
     Ok(ServerCapabilities {
         notification_polling: flags.iter().any(|f| f == "ui.notifications.poll.v1"),
         forward_tunnel: flags.iter().any(|f| f == "ui.forwards.tunnel.v1"),
+        browser_tunnel: flags.iter().any(|f| f == "ui.browser.tunnel.v1"),
     })
 }
 pub fn polling_supported(status: u16, body: &[u8]) -> Result<bool> {

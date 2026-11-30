@@ -142,6 +142,10 @@ pub(crate) fn start(
         if let Some(active) = session.active.as_mut() {
             crate::forwards::close_connection(app, active)?;
         }
+        #[cfg(target_os = "android")]
+        if let Some(active) = session.active.as_mut() {
+            crate::android_browser::close(app, active)?;
+        }
         session.active = None;
         session.relay_view = None;
         session.error.clear();
@@ -326,16 +330,32 @@ fn open_board(app: &AppHandle, config: &Config, owner: &RelayConnection) -> Resu
             .ok()
             .map(|_| listener)
     };
+    let capabilities = client.capabilities(cfg!(target_os = "android"))?;
+    #[cfg(not(target_os = "android"))]
+    let forwards = {
+        if capabilities.forward_tunnel || capabilities.browser_tunnel {
+            Some(crate::forwards::Resources::new(
+                &client,
+                &endpoint.password,
+                capabilities.browser_tunnel,
+            )?)
+        } else {
+            None
+        }
+    };
     session.active = Some(Connection {
         client,
         secret: endpoint.password,
+        browser_tunnel: capabilities.browser_tunnel,
+        #[cfg(target_os = "android")]
+        browser: None,
         polling,
         #[cfg(not(target_os = "android"))]
         delivery: Default::default(),
         #[cfg(not(target_os = "android"))]
         board_label: board.label().to_string(),
         #[cfg(not(target_os = "android"))]
-        forwards: None,
+        forwards,
         #[cfg(target_os = "android")]
         apps,
     });

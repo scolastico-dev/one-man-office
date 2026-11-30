@@ -9,6 +9,7 @@ fn main() {
             "relay_connect",
             "get_forwards",
             "preview_forward",
+            "open_proxy_browser",
             "expose_forward",
             "stop_forward",
             "set_link_hosts",
