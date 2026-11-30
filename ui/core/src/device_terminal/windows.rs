@@ -14,6 +14,7 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{HANDLE, WAIT_OBJECT_0},
+    System::IO::CancelIoEx,
     System::{
         Console::{COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON},
         JobObjects::{
@@ -59,9 +60,9 @@ impl Drop for Console {
         }
     }
 }
-/// The pipe ends when the console closes or the job dies; the caller never waits for it.
+/// Reads and writes are synchronous and are ended from outside by `cancel_io`.
 pub fn read(
-    reader: &mut File,
+    reader: &File,
     buffer: &mut [u8],
     stop: &std::sync::atomic::AtomicBool,
 ) -> std::io::Result<usize> {
@@ -69,7 +70,27 @@ pub fn read(
     if stop.load(std::sync::atomic::Ordering::Relaxed) {
         return Ok(0);
     }
-    reader.read(buffer)
+    (&*reader).read(buffer)
+}
+pub fn write_all(
+    writer: &File,
+    bytes: &[u8],
+    stop: &std::sync::atomic::AtomicBool,
+) -> std::io::Result<()> {
+    use std::io::Write;
+    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err(std::io::ErrorKind::Interrupted.into());
+    }
+    (&*writer).write_all(bytes)
+}
+/// Ends a read or a write another thread is blocked in on these pipes. The session keeps the
+/// handles open until it has called this, so a handle number is never reused meanwhile.
+pub fn cancel_io(reader: &File, writer: &File) {
+    for file in [reader, writer] {
+        unsafe {
+            CancelIoEx(file.as_raw_handle(), null());
+        }
+    }
 }
 pub struct Tree {
     job: OwnedHandle,
@@ -271,8 +292,8 @@ pub fn spawn(request: Request) -> Result<Pty> {
     drop(input_read);
     drop(output_write);
     Ok(Pty {
-        reader,
-        writer,
+        reader: Arc::new(reader),
+        writer: Arc::new(writer),
         process: Process {
             process,
             console: Some(console),

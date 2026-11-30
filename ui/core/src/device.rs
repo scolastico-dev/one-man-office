@@ -502,6 +502,11 @@ fn approval(
     let task_id = id.clone();
     // The count and the insert are one step, so a burst cannot get past the bound.
     let mut waiting = pending.0.lock().unwrap_or_else(|e| e.into_inner());
+    if waiting.contains_key(&id) {
+        drop(waiting);
+        let _ = out.send(answer(false, "a question with that id is already waiting"));
+        return;
+    }
     if waiting.len() >= MAX_PENDING_APPROVALS {
         drop(waiting);
         let _ = out.send(answer(false, "too many questions are waiting for the user"));

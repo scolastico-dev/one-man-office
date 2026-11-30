@@ -931,3 +931,82 @@ async fn the_requester_shown_in_a_question_has_no_direction_or_format_characters
     assert_eq!(*asks.2.lock().unwrap(), vec!["developer-luna".to_string()]);
     channel.close().await;
 }
+
+#[tokio::test]
+async fn a_repeated_request_id_never_adds_a_second_waiting_question() {
+    let mut host = host().await;
+    let silent = Arc::new(Silent(Mutex::new(Vec::new())));
+    let channel = DeviceChannel::start_with(
+        connector(host.address),
+        "work laptop".into(),
+        ports(PortMode::Agents, vec![]),
+        silent.clone(),
+        RETRY,
+    );
+    let mut control = host.controls.recv().await.unwrap();
+    assert_eq!(text(&mut control).await["type"], "announce");
+    say(
+        &mut control,
+        json!({"type":"announced","device":{"id":"d"}}),
+    )
+    .await;
+    for port in [1000, 1001] {
+        say(
+            &mut control,
+            json!({"type":"approve","id":"same","owner":"agent","target":{"host":"10.255.255.1","port":port}}),
+        )
+        .await;
+    }
+    // The second request is the first answer there is: the first one waits for the user.
+    let answer = text(&mut control).await;
+    assert_eq!(answer["id"], "same");
+    assert_eq!(answer["approved"], false);
+    assert_eq!(
+        answer["reason"],
+        "a question with that id is already waiting"
+    );
+    assert_eq!(silent.0.lock().unwrap().len(), 1);
+    channel.close().await;
+}
+
+// The shell turns the terminal raw and leaves; the holder keeps the PTY open and never reads it,
+// so a write of the whole chunk cannot finish. Revocation, close and the end of the runtime
+// (which waits for every blocking worker) must still complete, whenever the writer got to it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn input_blocked_in_the_pty_never_blocks_the_end_of_a_session() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    for action in ["off", "close"] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let binary = std::env::current_exe().unwrap();
+        let binary = binary.to_str().unwrap().replace('\'', "'\\''");
+        let command = format!(
+            "stty raw -echo; TERMINAL_HOLDER_ADDRESS={address} '{binary}' --exact terminal_holder_helper --nocapture"
+        );
+        let mut host = host().await;
+        let (channel, mut control, _) =
+            start(&mut host, ports(PortMode::Manual, vec![]), approver(false)).await;
+        channel.set_terminal(true).await;
+        assert_eq!(text(&mut control).await["type"], "announce");
+        say(
+            &mut control,
+            json!({"type":"terminal_open","id":"raw","command":command}),
+        )
+        .await;
+        assert_eq!(text(&mut control).await["type"], "terminal_opened");
+        let (holder, _) = listener.accept().await.unwrap();
+        say(
+            &mut control,
+            json!({"type":"terminal_input","id":"raw","data":STANDARD.encode(vec![b'x'; 32768])}),
+        )
+        .await;
+        if action == "off" {
+            channel.set_terminal(false).await;
+            channel.close().await;
+        } else {
+            channel.close().await;
+        }
+        drop(holder);
+    }
+}
