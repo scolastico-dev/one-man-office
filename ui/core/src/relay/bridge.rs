@@ -41,6 +41,7 @@ pub enum TransportStatus {
     Ready,
     Reconnecting,
     Unavailable,
+    SignInRequired,
     Stopped,
 }
 /// Own with the configured connection, outside page JavaScript. Watch Ready to
@@ -107,6 +108,11 @@ impl BoardTransport {
                             mux.closed().await;
                             connecting.write().unwrap().take();
                             status.send_replace(TransportStatus::Reconnecting);
+                        }
+                        Err(error) if error == super::auth::SIGN_IN_REQUIRED => {
+                            status.send_replace(TransportStatus::SignInRequired);
+                            stopping.cancelled().await;
+                            return;
                         }
                         Err(_) => {
                             status.send_replace(TransportStatus::Unavailable);

@@ -268,7 +268,9 @@ select one to open its repository. Running instances below it each have **Stop**
 ## Notifications
 
 The bell lists what waits for you (questions, reviews, flagged tickets) and
-mentions of you, with **Mark all as read**. **Desktop notifications** switches
+unread mentions of you, with **Mark all as read**. A mention is read as soon
+as you answer with a comment on its ticket. Read mentions are hidden;
+**Show read notifications** lists them. **Desktop notifications** switches
 on browser notifications in that browser. To get them on your phone, install
 the pushover or discord plugin ([Plugins](plugins.md)). Native UI clients can
 also use the [incremental notification API](ui-api.md); its delivery cursors

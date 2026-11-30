@@ -22,6 +22,7 @@ fn config(address: std::net::SocketAddr, auth: Auth) -> Config {
         mode: Mode::Direct,
         origin: format!("http://{address}"),
         host_id: String::new(),
+        relay_provider: String::new(),
         relay_allow_loopback_http: false,
         auth,
         username: "user".into(),

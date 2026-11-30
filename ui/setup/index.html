@@ -23,8 +23,6 @@
       </div>
       <div id="server-relay">
         <label>Relay address<input name="relay_origin" type="url" placeholder="https://relay.example" spellcheck="false"></label>
-        <label>Host client id<input name="host_id" maxlength="64" pattern="[A-Za-z0-9_-]+" spellcheck="false"></label>
-        <p class="hint">The client id of your omo host on that relay. On the host, <code>omo relay status</code> shows it.</p>
         <label class="check"><input name="relay_allow_loopback_http" type="checkbox">Allow HTTP for a local loopback relay</label>
       </div>
     </section>
@@ -44,9 +42,20 @@
         <label class="check" id="remember-label"><input type="checkbox" name="remember">Remember credentials in the system credential store</label>
         <details><summary>Connection identity</summary><p class="hint">If the database at this address was replaced, start a new notification history for it.</p><label class="check"><input name="reset_identity" type="checkbox">Treat as a new server</label></details>
       </div>
-      <div id="secret-relay">
+      <div id="relay-manual" hidden>
+        <label>Host client id<input name="host_id" maxlength="64" pattern="[A-Za-z0-9_-]+" spellcheck="false"></label>
+        <p class="hint">The client id of your omo host on that relay. On the host, <code>omo relay status</code> shows it.</p>
+      </div>
+      <div id="secret-relay" hidden>
         <label>Relay password (optional)<input name="admission" type="password" autocomplete="off"></label>
         <p class="hint">Only needed when the relay asks for one; it only lets you use the relay. Leave it empty to keep a saved one. Your device key stays in the system credential store.</p>
+      </div>
+      <div id="relay-oidc" hidden>
+        <p>Sign in with the same account used by your omo host. Your normal browser opens for sign-in.</p>
+        <div id="relay-providers"></div>
+        <p id="relay-sign-in-status" role="status"></p>
+        <button type="button" id="relay-sign-in-cancel" hidden>Cancel sign-in</button>
+        <p class="hint">Sign-in finds your host. A new device still needs the host's PIN acceptance and key proofs.</p>
       </div>
     </section>
 

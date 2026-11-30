@@ -80,6 +80,7 @@ fn connector(address: std::net::SocketAddr) -> ForwardConnector {
         origin: format!("http://{address}"),
         host_id: String::new(),
         relay_allow_loopback_http: false,
+        relay_provider: String::new(),
         auth: Auth::Basic,
         username: "user".into(),
         notifications: false,

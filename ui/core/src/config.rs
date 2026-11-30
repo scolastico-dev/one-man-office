@@ -48,6 +48,9 @@ pub struct Config {
     pub origin: String,
     #[serde(default)]
     pub host_id: String,
+    /// Public provider id only; OIDC admission and verified subject stay in OS storage.
+    #[serde(default)]
+    pub relay_provider: String,
     #[serde(default)]
     pub relay_allow_loopback_http: bool,
     pub auth: Auth,
@@ -101,6 +104,15 @@ impl Config {
             self.ports.normalize()?;
         }
         if self.mode == Mode::Relay {
+            if !self.relay_provider.is_empty()
+                && (self.relay_provider.len() > 64
+                    || !self
+                        .relay_provider
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+            {
+                return Err("Invalid relay provider id.".into());
+            }
             Uuid::parse_str(&self.id).map_err(|_| "Invalid connection identity.")?;
             let route = crate::relay::wire::Route::new(&self.origin, &self.host_id, self.relay_allow_loopback_http)
                 .map_err(|_| "Enter a relay HTTPS origin and a host client id (letters, digits, _ or -; at most 64 characters). HTTP requires explicit loopback permission.")?;

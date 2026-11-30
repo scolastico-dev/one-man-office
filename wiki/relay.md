@@ -3,8 +3,10 @@
 ## Relay deployment
 
 The standalone `omo-relay` executable connects outbound omo hosts and native UI
-clients using the [version 1 protocol](relay-protocol.md). It serves only
-`GET /v1/ws` and `GET /notifications/<host_id>/<ui_id>`. It does not run omo,
+clients using the [version 1 protocol](relay-protocol.md). Both modes serve
+`GET /v1/ws` and `GET /notifications/<host_id>/<ui_id>`. Both modes expose public
+admission discovery; OIDC adds the [native sign-in service](#oidc-provider-sign-in).
+The relay does not run omo,
 serve the board, or store content or notifications. All routing state disappears
 on restart. Endpoint pairing, keys and notification receipt state belong to the
 host and UI.
@@ -17,7 +19,8 @@ make relay
 ./bin/omo-relay -version
 ```
 
-The default listen address is `:8091`. Admission is disabled unless
+The default listen address is `:8091`, with `-pairing-mode client-id`.
+Client-id admission is disabled unless
 `-password-file` names a readable, nonempty file. The file contains just the
 password, optionally followed by a newline (maximum file size 4096 bytes).
 It is loaded once at startup; restart the relay to change it. Keep the file
@@ -27,7 +30,7 @@ private and provide its path, rather than a password on the command line:
 ./bin/omo-relay -listen 127.0.0.1:8091 -password-file /run/secrets/relay_password
 ```
 
-With admission enabled, both routes require HTTP Basic username `relay` and
+With client-id admission enabled, both routing routes require HTTP Basic username `relay` and
 that password in the Authorization header. Missing or wrong credentials get
 401 before upgrading or dispatching a notification. Credentials never belong
 in URLs and are never forwarded to omo. Admission grants access to the relay;
@@ -96,7 +99,11 @@ to the current host registration; cancellation and timeout remove them and
 send cancellation to a still-connected host. The relay never acknowledges or
 consumes notifications.
 
-The binary build writes `bin/RELAY_THIRD_PARTY_NOTICES`. The image includes
+The binary build writes `bin/RELAY_THIRD_PARTY_NOTICES` with the licences of
+every module `./cmd/omo-relay` links (derived by `tools/notices -pkg`, so a new
+dependency cannot be left out). The scratch image carries the CA bundle at
+`/etc/ssl/certs/ca-certificates.crt`, which Go's default verified HTTPS (OIDC
+discovery, tokens, keys) reads; verification is never relaxed. The image includes
 `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES` under `/usr/share/doc/omo-relay/`.
 Nightly and release cycles publish this image at
 `ghcr.io/scolastico-dev/one-man-office-relay` for Linux amd64 and arm64. Use
@@ -127,6 +134,241 @@ temporary files on exit. Containers use `--rm`, read-only roots and tmpfs;
 only the individual read-only test secret is mounted from the host. Pass an
 already-built image as the first argument to test it without rebuilding or
 removing that image: `bash docker/relay/container_test.sh omo-relay:local`.
+
+## OIDC provider sign-in
+
+The operator selects exactly one admission mode. Existing invocations keep
+client-id mode and its optional password. OIDC mode has no server password and
+requires an operator-owned JSON file:
+
+```sh
+./bin/omo-relay -listen 127.0.0.1:8091 \
+  -pairing-mode oidc -oidc-config /etc/omo-relay/oidc.json
+```
+
+```json
+{
+  "callback_origin": "https://relay.example",
+  "providers": [
+    {
+      "id": "company",
+      "name": "Company sign-in",
+      "issuer": "https://login.example/realms/company",
+      "client_id": "omo-relay",
+      "client_secret_file": "/run/secrets/oidc_company"
+    }
+  ]
+}
+```
+
+Create a confidential OAuth application at each provider. Enable authorization
+code flow, OpenID Connect and PKCE S256, and register exactly
+`https://relay.example/v1/auth/callback/company` for this example. Each provider
+uses its own `/v1/auth/callback/<id>` on the configured origin; native clients
+cannot supply another issuer, callback or redirect destination. The application
+must support client-secret Basic or client-secret POST authentication and
+asymmetric ID-token signatures. Provider discovery must publish authorization,
+token and JWKS endpoints and supported signing algorithms. The relay verifies
+exact issuer, signature, audience, authorized party where applicable, expiration,
+subject and the flow's nonce. Identity is the exact `(issuer, subject)` tuple;
+email, display name and the local provider alias do not identify an account.
+
+The JSON file is at most 64 KiB, with one object and no unknown fields. Configure
+1–16 providers; ids must match `[a-z][a-z0-9-]{0,31}` and be unique. Display names
+are nonempty visible UTF-8 text, at most 128 bytes. Client ids are nonempty, at
+most 1024 bytes. Client secret files are regular files, at most 4096 bytes,
+containing a nonempty secret with an optional final newline. Protect the config
+and secret files; in the relay container mount each read-only and readable by
+UID 65532, passing the same flags as above. Settings and secrets load once at
+startup. Conflicting mode/provider/password settings, invalid URLs, unreadable
+secrets and failed discovery prevent startup with credential-free diagnostics.
+
+`callback_origin` is an HTTPS origin with no path, trailing slash, credentials,
+query or fragment. Issuers may have a path, but no credentials, query or fragment.
+For explicit local development only, `"allow_loopback_http": true` in the JSON
+also permits HTTP to localhost/loopback IP addresses for callback origin,
+issuers and discovered endpoints. Other HTTP destinations remain refused.
+Provider requests have ten-second deadlines and 1 MiB response bounds; HTTP
+redirects are refused. Key retrieval runs synchronously within the callback and
+supports provider key rotation without a background worker.
+
+Expose `/v1/auth/*` through the same HTTPS proxy as the relay. Preserve callback
+queries, Cookie/Set-Cookie, Content-Type and Authorization headers. Do not log
+request/response bodies, Authorization or cookies. Disable callback/browser URL
+query logging as well: ordinary OAuth state/code values are short-lived flow
+material. Public discovery contains only provider ids and presentation names.
+Provider secrets, handoff redemption material, identity proofs and admission
+credentials never appear in browser URLs or completion pages. The OAuth
+authorization redirect necessarily includes the public application client id,
+state, nonce and PKCE challenge. No provider access, refresh or ID token is
+returned to native clients.
+
+### Native authentication wire contract
+
+All responses use `Cache-Control: no-store`. JSON uses UTF-8; timestamps are RFC
+3339 with optional fractional seconds. Native POSTs require
+`Content-Type: application/json`, accept at most 4096 bytes, reject unknown fields
+and trailing JSON, and must omit Origin. There is no CORS exception. Private
+values go in JSON bodies or Authorization, never queries. All auth routes refuse
+queries except the provider callback. Generic errors are JSON
+`{"error":"<HTTP status text>"}`; browser callback failure uses fixed text.
+Wrong methods return 405 with Allow. Bad requests return 400, browser-origin
+private calls 403, and wrong content types 415.
+
+1. **Discover:** `GET /v1/auth/providers`, public even on a password-protected
+   client-id relay. HTTP 200:
+   `{"mode":"oidc","providers":[{"id":"company","name":"Company sign-in"}]}`.
+   Client-id mode returns `{"mode":"client-id","providers":[]}`. Missing
+   discovery on an older relay can be treated as its existing client-id contract;
+   connection/admission errors must not silently downgrade an OIDC relay.
+2. **Start:** native `POST /v1/auth/start` with `{"provider":"company"}`. HTTP
+   201 returns `{"sign_in_url":"https://relay.example/v1/auth/browser/<state>",
+   "handoff_id":"<opaque-id>","handoff_secret":"<opaque-secret>",
+   "expires_at":"<timestamp>"}`. Keep id and secret private in the initiating
+   process; display only sign_in_url on a headless host or open that exact URL
+   in the external system browser on desktop/Android. Do not open it in a
+   forwarded board WebView. Unknown providers fail 400. Client-id mode has no
+   start/result/credential service (404).
+3. **Browser:** the one-use `GET /v1/auth/browser/<state>` sets a per-flow
+   HttpOnly, SameSite=Lax cookie (Secure on HTTPS) and redirects to the configured
+   provider. `GET /v1/auth/callback/<provider>?state=...&code=...` must carry that
+   cookie and the matching state/provider. An optional `iss` parameter must
+   match the provider exactly. Duplicate state/code/iss/error parameters fail.
+   A valid bound callback consumes state before token exchange; denial or failed
+   verification cannot be retried. Mismatched state/provider/cookie is refused
+   without spending the legitimate flow. Successful completion returns HTTP 200
+   fixed text asking the user to return to omo. No redirect delivers credentials
+   to a native scheme, loopback callback or client-supplied URL. Missing,
+   expired, mismatched or replayed browser flows return 400. Opening the browser
+   link twice also fails; start a fresh sign-in if the browser leg is lost.
+4. **Await privately:** native `POST /v1/auth/result` with
+   `{"handoff_id":"<opaque-id>","handoff_secret":"<opaque-secret>"}`. Before
+   completion, HTTP 202 returns `{"status":"pending","expires_at":"..."}`.
+   Poll only while pending, with a cancellable delay (for example one second)
+   and stop at expires_at. HTTP 200 returns
+   `{"credential":"<opaque-bearer>","principal":{"provider":"company",
+   "issuer":"https://login.example/realms/company","subject":"<verified-sub>"},
+   "host_id":"<opaque-account-route>","expires_at":"<timestamp>"}`. The initiating secret is required even after
+   successful provider login. Wrong/unknown/expired/failed/already-redeemed
+   handoffs return 401. Bad secrets never consume a valid result. Successful
+   redemption is atomic and one-use, including concurrent attempts; a lost 200
+   response requires a fresh sign-in.
+5. **Validate admission:** native `GET /v1/auth/credential` with exactly one
+   `Authorization: Bearer <opaque-bearer>` header, omitting Origin. HTTP 200
+   returns `{"principal":{...},"host_id":"<opaque-account-route>","expires_at":"..."}` with the same identity and
+   expiration; it never echoes the credential. Missing, unknown or expired
+   credentials return 401. This validates relay admission only.
+
+Handoffs expire five minutes after start, including completed but unredeemed
+flows. Credentials expire at the earlier of one hour after verified callback
+and the ID token's expiration. Retrieval and reconnect never extend expiration.
+Credentials and redemption secrets are independently random 256-bit values;
+the relay retains only hashes of those secrets. All state is in memory on one
+relay instance. Expired state is discarded on subsequent activity. There are
+at most 1024 handoffs and 4096 credentials to bound transient memory, with 503
+while capacity is occupied; these are service safety bounds, not account quotas.
+Close cancels and joins admitted auth work, interrupts native request I/O and
+discards credentials/handoffs. Private reads have a ten-second deadline; writes
+have a thirty-second deadline. A closed service returns 503.
+
+Reconnect may reuse the same bearer credential until expiry. There is no refresh
+endpoint, offline refresh token or browser cookie login substitute. On 401,
+expiry, relay restart, lost credentials or lost redemption, explicitly repeat
+discovery/start/browser/result. Retain endpoint keys, accepted device trust,
+pairing epochs and notification receipts; reauthentication never resets them.
+Deploy one relay instance, or route all steps to that same instance. Neither
+handoffs nor credentials survive failover to another process.
+
+### Native UI provider sign-in
+
+In omo ui, choose **Through a relay**, enter the relay origin and continue to
+discovery. OIDC relays show the configured provider names. Choosing one opens the
+system browser; the private handoff and credential remain native. Sign in to the
+same issuer/subject as the host to select its route. Cancelled, denied or expired
+sign-ins do not select a host or start pairing. Client-id relays retain manual
+host id and optional password entry, including compatible saved profiles.
+
+Sign-in alone never enables board or notification access. On a new UI, run
+`omo relay pair begin` locally on the host, choose **Start pairing**, compare the
+proved PIN and accept it on the host. The full-key alternative remains under
+**Advanced**. Saved devices choose **Reconnect with saved trust**. Expired or
+lost relay credentials require provider sign-in again while retaining device
+keys, pinned host trust, pairing epochs and notification receipts. Changing
+identity or host route requires explicit new pairing. See [omo ui](ui.md#connect-through-a-relay).
+
+### Relay Go integration contract
+
+`relayserver.Config` adds `PairingMode` (`ModeClientID` or `ModeOIDC`; empty
+defaults to client-id) and `OIDC *OIDCConfig`. `LoadOIDCConfig(path)` loads the
+strict file above. `New(config)` creates a relay;
+`NewWithContext(ctx, config)` additionally makes discovery and service lifetime
+cancellable. Both validate all configuration before serving. `Server.Close()`
+cancels and joins auth work as well as upgraded sockets.
+
+`Server.Authenticate(credential string) (relayserver.Admission, error)` validates
+an opaque credential issued by that exact server. Invalid, expired, closed and
+foreign-instance credentials return `ErrCredential` with an empty admission.
+`Admission` contains `Principal Principal`, `HostID string` and `ExpiresAt time.Time`.
+The wire types are shared through `relayproto.Admission`, `Principal`,
+`Discovery`, `SignIn` and `Credential`.
+`Principal` has `Provider`, `Issuer` and `Subject` string fields; only the exact
+Issuer/Subject pair is the account identity. Values constructed by a caller are
+not proof: integrations must call Authenticate on the private bearer for each
+admission/reconnect, and stop live work at ExpiresAt or server shutdown.
+
+### Identity routing and admission
+
+The relay selects one stable route for the exact verified issuer and subject:
+
+```text
+host_id = base64url_no_padding(SHA256(E("omo-relay-v1/oidc-route", issuer, subject)))
+```
+
+`E` uses the protocol's unsigned 32-bit big-endian byte-length prefix for each
+UTF-8 field. This yields 43 ASCII characters, independent of provider alias,
+email, display name, credentials and relay process lifetime. Clients consume
+`host_id` from result/credential responses and persist it with their endpoint
+trust. It is a routing name, never a bearer secret. Multiple provider aliases
+for the same issuer/subject select the same host; another issuer or subject
+selects another route. There is one host per provider identity, without shared
+or team routing.
+
+In OIDC mode, `/v1/ws` and notification GETs require exactly one
+`Authorization: Bearer <credential>` header. Missing, expired, forged or
+foreign-instance credentials, including Basic/password credentials, return 401
+with `WWW-Authenticate: Bearer` before upgrade or forwarding. No credential
+belongs in a query. `host.register.host_id` and `ui.attach.host_id` must equal
+the authenticated admission's host_id; another id receives the protocol's
+`error {code:"protocol_error"}` and the socket closes. A notification path for
+another route returns HTTP 403 before dispatch. The same authenticated identity
+can attach to its live host; an absent host receives the existing `host_offline`
+control or notification 204. A second live host registration receives
+`id_in_use`; it never displaces the first registration.
+
+Credential expiry closes each admitted socket and its dependent routing work.
+A notification request ends at the earlier of its admission expiry or ordinary
+30-second timeout, cancelling that exact host poll. Routing boundaries also
+check expiry directly, so delayed timer scheduling cannot extend admission.
+
+Provider login never authorizes application access, notification content, a
+host/UI pair or replacement of pinned endpoint keys. Each new UI still needs
+mutual key-possession proof and the real host's local PIN/full-key acceptance.
+The ordinary accepted-device, encrypted transport, revocation and notification
+MAC/receipt rules apply unchanged. Client-id mode retains its optional Basic
+password and first-live-registration contract.
+
+Focused deterministic fixture checks:
+
+```sh
+go test ./cmd/omo-relay ./internal/relayserver ./internal/relayproto ./internal/relayhost -count=1
+CGO_ENABLED=1 go test -race ./internal/relayserver ./internal/relayhost -count=1
+```
+
+The isolated provider fixture signs real ID tokens and enforces code/PKCE
+exchange. The real relay/host test covers native handoff, matching identity
+routing, no application/notification admission before PIN acceptance, and
+saved-key reconnect after host restart. No production provider or external
+network is needed.
 
 ## Outbound relay host
 
@@ -167,7 +409,34 @@ Keep options before `--`: attempt ids are random base64url and may start with
 `-`. The full public key remains the value of `--public-key`, before `--`, even
 when the key starts with `-`. Keep all six PIN digits, including leading zeroes.
 
-Without either name flag, connect reuses the saved client id, or generates and
+Connect discovers the relay's configured admission mode first. On an OIDC
+relay, run:
+
+```sh
+omo relay connect https://relay.example
+# With several configured providers, select the displayed provider id:
+omo relay connect https://relay.example --provider company
+```
+
+One provider is selected automatically. Several providers produce a list of
+ids/names and an instruction to retry with `--provider`. OIDC refuses
+`--client-id`, `--new-id` and password input. The command prints only the browser
+sign-in URL, then waits for completion; open that URL in any browser, including
+one on another machine for a headless host. Keep this command running while
+signing in. Ctrl+C cancels its local handoff. Pending, cancelled, expired and
+failed sign-in are reported without printing bearer or handoff secrets.
+
+Successful sign-in durably saves admission with the existing endpoint identity
+before enabling the connection. An ordinary reconnect or host restart reuses
+the same unexpired credential, route, host key and accepted devices. Expiry or
+HTTP 401 changes status to `authentication_required`, with no retry loop and no
+password fallback. Run `omo relay connect ORIGIN [--provider ID]` again. Relay
+restart discards its credentials, so both host and UI must sign in again while
+retaining their endpoint trust. A missing discovery route on an older relay
+can use the legacy client-id contract; an origin already saved with OIDC
+admission never downgrades after failed or missing discovery.
+
+In client-id mode, without either name flag, connect reuses the saved client id, or generates and
 saves 16 random bytes as unpadded base64url on first use. A changed relay origin
 or name is an explicit local operation; the UI must be configured for the same
 route. A password is reused on the same origin when omitted, cleared when the
@@ -236,7 +505,8 @@ Repair private state before restarting; deleting it loses host identity/trust.
 `<OMO_HOME>/relay/state.json` is a bounded 4 MiB private file, mode 0600 with a
 protected Windows ACL, in a plain private relay directory. It contains version
 1, the 64-byte ML-KEM seed and host fingerprint, bound origin/id, admission
-secret, global pairing slot, active devices and monotonic authorization
+secret (client-id mode), optional `oidc` object with its bearer credential,
+verified principal and expiry, global pairing slot, active devices and monotonic authorization
 counter. Each device holds UI public key/id, epoch, original aid, notification
 root, local label, acceptance time and generation. Notification state is an
 independent cursor, exact last_ack receipt and optional pending receipt plus
@@ -244,6 +514,9 @@ ordered ids; notification bodies are not copied into relay state.
 
 All updates use one server-owned transaction store with isolated copies and
 atomic private replacement. CLI commands never edit this file concurrently.
+Old version-1 client-id state without `oidc` remains readable. All original
+required fields, duplicate/unknown-field checks and private-file protections
+remain enforced. OIDC and a Basic admission secret cannot coexist.
 Normal UI/host/relay restart preserves trust and receipt state. Settings/database
 exports exclude the relay directory. An imported enabled server.yaml without
 this private identity cannot enable an unknown host. Secure whole-home backup
@@ -260,7 +533,14 @@ Store; do not construct parallel managers or write private state elsewhere.
 
 `NewManager(store, Options)` recovers unfinished pairing slots before remote
 traffic. Server lifecycle calls `Manager.Run(ctx)` once and `Close()` on
-shutdown. Local operations are Connect, Disconnect, Status, PairBegin,
+shutdown. Local client-id setup can use Connect. Human administration uses
+`BeginConnect(ctx, ConnectOptions) (ConnectResult, error)` to discover mode,
+select `ConnectOptions.Provider` or resume valid saved admission. Its result
+embeds Status plus Mode, Providers, SignInURL, LoginID and ExpiresAt.
+`FinishLogin(ctx, loginID, cancel) (ConnectResult, error)` polls or cancels the
+single pending handoff; raw handoff secrets remain manager-owned memory.
+Disconnect and shutdown discard pending handoffs. Local operations also include
+Disconnect, Status, PairBegin,
 PairPending, PairAccept, PairCancel, Devices and Unregister.
 `Server.RelayManager()` exposes that manager for the downstream integrations.
 Startup installs both `relayhost.Callbacks` before `Manager.Run`.
@@ -271,6 +551,19 @@ hooks when replacing it:
 ServeSession func(context.Context, relayhost.Capability, relayproto.RecordIO) error
 PollNotifications func(context.Context, relayhost.Device, relayproto.Poll) (relayproto.NotificationEnvelope, error)
 ```
+
+The local-human socket API adds optional `provider` to
+`POST /api/relay/connect {origin,provider?,client_id?,new_id?,password?}`.
+Responses extend RelayStatus with `mode`; `provider_required` also has
+`providers:[{id,name}]`, while `sign_in_pending` has `sign_in_url`, a local
+`login_id` and `expires_at`. `POST /api/relay/login {login_id,cancel:false}`
+returns pending or completes the durable connection. `cancel:true` returns
+`sign_in_cancelled`; reaching the handoff deadline returns `sign_in_expired`.
+Failed/denied/already-used handoffs return a credential-free 400 message asking
+the user to start again; private-store failure remains 503. Agent sessions,
+browser TCP and paired remote devices are refused by the same local-human
+provenance checks as other relay administration. Neither local endpoint returns
+bearer credentials, raw handoff ids/secrets, provider tokens or endpoint keys.
 
 The manager alone reads relay controls. It authenticates each active device and
 completes reconnect ready/ready.ack before calling ServeSession. RecordIO Send
@@ -383,8 +676,8 @@ deadlines, reset crossings/churn and bounded backpressure deterministically.
 A paired UI can poll `GET /notifications/<host_id>/<ui_id>` without opening a
 UI WebSocket. Send the protocol's `Omo-Notification-Request` and
 `Omo-Notification-MAC` headers, generated with the device's persisted pairing
-epoch and private notification root. Optional relay admission uses the separate
-Basic Authorization header. A public key or routing ID alone grants no access.
+epoch and private notification root. Relay admission uses the separate Authorization header: optional Basic in
+client-id mode, required Bearer in OIDC mode. A public key or routing ID alone grants no access.
 The host verifies authentication before reading mentions or applying a receipt.
 
 Online responses are HTTP 200 encrypted envelopes, including an empty list and

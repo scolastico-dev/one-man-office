@@ -3,7 +3,7 @@
 // user, and the footer with the desktop switch and "Mark all as read". Every
 // text here may come from an agent and is shown through text interpolation
 // only, made visible and single-line first.
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ticketPageLocation } from '../../locations'
 import RelativeTime from '../../components/ui/RelativeTime.vue'
@@ -22,16 +22,22 @@ const announcer = useAnnouncer()
 
 const TONES: Record<WaitingKind, 'warn' | 'accent' | 'danger'> = { question: 'warn', review: 'accent', attention: 'danger' }
 
+// Read mentions stay out of the list until the user asks for them.
+const showRead = ref(false)
+const hasRead = computed(() => n.mentions.value.some((m: MentionNotice) => !n.isUnread(m)))
+
 const mentions = computed(() =>
-  n.mentions.value.map((m: MentionNotice) => ({
-    id: m.comment.id,
-    ticket: m.comment.ticket,
-    by: authorOf(m.comment.author),
-    text: snippetOf(m.comment),
-    at: m.comment.created_at,
-    unread: n.isUnread(m),
-    to: commentTarget(m.comment.ticket, m.comment.id),
-  })),
+  n.mentions.value
+    .filter((m: MentionNotice) => showRead.value || n.isUnread(m))
+    .map((m: MentionNotice) => ({
+      id: m.comment.id,
+      ticket: m.comment.ticket,
+      by: authorOf(m.comment.author),
+      text: snippetOf(m.comment),
+      at: m.comment.created_at,
+      unread: n.isUnread(m),
+      to: commentTarget(m.comment.ticket, m.comment.id),
+    })),
 )
 
 function href(to: TicketTarget): string {
@@ -118,7 +124,10 @@ function onKeydown(e: KeyboardEvent) {
           </a>
         </li>
       </ul>
-      <p v-else class="bell-list__empty">No mentions yet.</p>
+      <p v-else class="bell-list__empty">{{ hasRead ? 'No unread mentions.' : 'No mentions yet.' }}</p>
+      <button v-if="hasRead" type="button" class="bell-list__mark bell-list__show-read" data-show-read :aria-pressed="showRead" @click="showRead = !showRead">
+        {{ showRead ? 'Hide read notifications' : 'Show read notifications' }}
+      </button>
     </section>
     <p v-if="n.error.value" class="bell-list__problem" data-bell-error>{{ n.error.value }}</p>
     <div v-if="n.desktop.supported || n.unread.value > 0" class="bell-list__foot">
@@ -265,6 +274,9 @@ function onKeydown(e: KeyboardEvent) {
   .bell-list__mark:hover {
     text-decoration: underline;
   }
+}
+.bell-list__show-read {
+  justify-self: start;
 }
 .bell-list__desktop {
   display: grid;

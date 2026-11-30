@@ -131,6 +131,7 @@ fn relay_notifications_deliver_real_mentions_and_recover_durable_receipts_withou
         mode: Mode::Relay,
         origin: route.origin.clone(),
         host_id: route.host_id.clone(),
+        relay_provider: String::new(),
         relay_allow_loopback_http: true,
         auth: Auth::None,
         username: String::new(),

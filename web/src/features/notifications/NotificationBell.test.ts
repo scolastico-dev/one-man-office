@@ -90,11 +90,52 @@ test('the button names the counts and opens a labelled list with both groups', a
   expect(region.attributes('role')).toBe('region')
   expect(region.attributes('aria-label')).toBe('Notifications')
   expect(region.findAll('[data-waiting]').map((w) => w.text())).toEqual([expect.stringContaining('#13'), expect.stringContaining('#9')])
+  // Read mentions stay out of the list until asked for.
   const mentions = region.findAll('[data-mention]')
-  expect(mentions).toHaveLength(2)
+  expect(mentions).toHaveLength(1)
   expect(mentions[0]!.attributes('data-unread')).toBe('true')
   expect(mentions[0]!.text()).toContain('Unread')
-  expect(mentions[1]!.attributes('data-unread')).toBe('false')
+  await region.get('[data-show-read]').trigger('click')
+  const all = list(f.wrapper).findAll('[data-mention]')
+  expect(all).toHaveLength(2)
+  expect(all[1]!.attributes('data-unread')).toBe('false')
+})
+
+test('with nothing unread the list shows no mentions, only the button that shows the read ones', async () => {
+  const f = await setup([], { mentions: [notice(97, false), notice(90, false)], seen_through: 100, unread: 0 })
+  await bell(f.wrapper).trigger('click')
+  expect(list(f.wrapper).findAll('[data-mention]')).toHaveLength(0)
+  const button = list(f.wrapper).get('[data-show-read]')
+  expect(button.text()).toBe('Show read notifications')
+  await button.trigger('click')
+  expect(list(f.wrapper).findAll('[data-mention]')).toHaveLength(2)
+  expect(list(f.wrapper).get('[data-show-read]').text()).toBe('Hide read notifications')
+  await list(f.wrapper).get('[data-show-read]').trigger('click')
+  expect(list(f.wrapper).findAll('[data-mention]')).toHaveLength(0)
+})
+
+test('there is no button to show read notifications when there are none', async () => {
+  const f = await setup([], { mentions: [notice(121, true)], seen_through: 100, unread: 1 })
+  await bell(f.wrapper).trigger('click')
+  expect(list(f.wrapper).find('[data-show-read]').exists()).toBe(false)
+})
+
+test('a mention is read, and leaves the list, once the user answers on its ticket', async () => {
+  const f = await setup([], { mentions: [notice(30, true, { ticket: 4 }), notice(20, true, { ticket: 5 })], seen_through: 0, unread: 2 })
+  f.hn.omo.emit('comment.created', { comment: comment(31, { ticket: 4, author: { role: 'user' }, mentions: [] }) }, 4)
+  await flushPromises()
+  expect(bell(f.wrapper).attributes('aria-label')).toBe('Notifications: 0 waiting for you, 1 unread mention')
+  await bell(f.wrapper).trigger('click')
+  const shown = list(f.wrapper).findAll('[data-mention]')
+  expect(shown).toHaveLength(1)
+  expect(shown[0]!.text()).toContain('#5')
+})
+
+test('a mention the server reports as read because it was answered is not unread', async () => {
+  const f = await setup([], { mentions: [notice(30, false), notice(20, true)], seen_through: 0, unread: 1 })
+  expect(bell(f.wrapper).attributes('aria-label')).toBe('Notifications: 0 waiting for you, 1 unread mention')
+  await bell(f.wrapper).trigger('click')
+  expect(list(f.wrapper).findAll('[data-mention]')).toHaveLength(1)
 })
 
 test('Escape closes the list and gives the focus back to the bell', async () => {

@@ -69,16 +69,11 @@ relay: relay-notices
 	@mkdir -p $(BUILD_DIR)
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BUILD_DIR)/omo-relay$(if $(filter windows,$(GOOS)),.exe) ./cmd/omo-relay
 
-## relay-notices: write the standalone relay linked-code notices
+## relay-notices: write the standalone relay linked-code notices, derived from what ./cmd/omo-relay links (no Node.js)
 relay-notices:
 	@mkdir -p $(BUILD_DIR)
-	go mod download github.com/coder/websocket
-	@set -eu; { \
-		printf 'omo-relay includes the Go standard library and github.com/coder/websocket.\nSee LICENSE and NOTICE for omo-relay itself.\n\nGo standard library %s\n' "$$(go env GOVERSION)"; \
-		cat "$$(go env GOROOT)/LICENSE" "$$(go env GOROOT)/PATENTS"; \
-		printf '\n\n%s\n' "$$(go list -m github.com/coder/websocket)"; \
-		cat "$$(go list -m -f '{{.Dir}}' github.com/coder/websocket)/LICENSE.txt"; \
-	} > $(BUILD_DIR)/RELAY_THIRD_PARTY_NOTICES
+	go mod download
+	env -u GOOS -u GOARCH go run ./tools/notices -pkg ./cmd/omo-relay -program omo-relay -web '' -o $(BUILD_DIR)/RELAY_THIRD_PARTY_NOTICES
 
 ## relay-image: build the separate standalone relay image (RELAY_IMAGE overrides tag)
 RELAY_IMAGE ?= omo-relay:local
