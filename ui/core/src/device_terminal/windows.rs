@@ -59,6 +59,18 @@ impl Drop for Console {
         }
     }
 }
+/// The pipe ends when the console closes or the job dies; the caller never waits for it.
+pub fn read(
+    reader: &mut File,
+    buffer: &mut [u8],
+    stop: &std::sync::atomic::AtomicBool,
+) -> std::io::Result<usize> {
+    use std::io::Read;
+    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+        return Ok(0);
+    }
+    reader.read(buffer)
+}
 pub struct Tree {
     job: OwnedHandle,
     killed: KillOnce,

@@ -10,7 +10,10 @@ use std::{
     },
     process::{Child, Command, Stdio},
     ptr,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 pub struct Tree {
@@ -95,6 +98,26 @@ impl Process {
         }
         self.tree.kill();
         self.child.wait().ok().and_then(|status| status.code())
+    }
+}
+/// A read that gives up once `stop` is set: the PTY can stay open for a process outside the tree.
+pub fn read(reader: &mut File, buffer: &mut [u8], stop: &AtomicBool) -> io::Result<usize> {
+    use std::io::Read;
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return Ok(0);
+        }
+        let mut poll = libc::pollfd {
+            fd: reader.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        match unsafe { libc::poll(&mut poll, 1, 100) } {
+            0 => continue,
+            -1 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => continue,
+            -1 => return Err(io::Error::last_os_error()),
+            _ => return reader.read(buffer),
+        }
     }
 }
 // The account's login shell wins over a GUI application's inherited SHELL.
