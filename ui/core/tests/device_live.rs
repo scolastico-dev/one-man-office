@@ -8,7 +8,7 @@ use omo_ui_core::{
 };
 use serde_json::{Value, json};
 use std::{
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     pin::Pin,
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{Arc, Mutex},
@@ -46,6 +46,8 @@ impl Fixture {
                 "-native-relay-fixture",
                 "-native-relay-device-fixture",
             ])
+            .arg("-native-relay-device-cli")
+            .arg(std::env::var_os("OMO_UI_RELAY_CLI").expect("device probe builds its omo CLI"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -69,8 +71,11 @@ impl Fixture {
             0,
             "fixture exited"
         );
-        let r: Value =
-            serde_json::from_str(&line).unwrap_or_else(|_| panic!("fixture failed: {line}"));
+        let r: Value = serde_json::from_str(&line).unwrap_or_else(|_| {
+            let mut rest = String::new();
+            self.output.read_to_string(&mut rest).unwrap();
+            panic!("fixture failed: {line}{rest}")
+        });
         assert_eq!(r["ok"], true, "fixture error: {}", r["error"]);
         r["data"].clone()
     }
@@ -198,13 +203,14 @@ async fn the_host_reaches_exactly_what_the_setting_allows_and_asks_for_the_rest(
         auto_connect: true,
         device_name: String::new(),
         ports: Default::default(),
+        terminal: false,
     };
     let connector = ForwardConnector::new(&config, &endpoint.password).unwrap();
 
     let (named, other) = (echo().await, echo().await);
     let (ask, mut questions) = mpsc::unbounded_channel();
     let channel = DeviceChannel::start(
-        connector,
+        connector.clone(),
         "native laptop".into(),
         ports(PortMode::Manual, &[named]),
         Arc::new(Questions(ask)),
@@ -299,5 +305,111 @@ async fn the_host_reaches_exactly_what_the_setting_allows_and_asks_for_the_rest(
         "the device is still listed after the setting went off"
     );
     channel.close().await;
+    // The actual omo CLI acts as the isolated core's live CEO session.
+    let (ask, _) = mpsc::unbounded_channel();
+    let terminal = DeviceChannel::start(
+        connector,
+        "terminal laptop".into(),
+        ports(PortMode::Manual, &[]),
+        Arc::new(Questions(ask)),
+    );
+    let mut state = terminal.subscribe();
+    state.wait_for(|s| s.connected).await.unwrap();
+    let denied = f.command(json!({"op":"device-cli","args":["terminal","open"]}));
+    assert_eq!(denied["success"], false);
+    assert!(
+        denied["output"].as_str().unwrap().contains("off"),
+        "{denied}"
+    );
+
+    let before = state.borrow().confirmed;
+    terminal.set_terminal(true).await;
+    state.wait_for(|s| s.confirmed > before).await.unwrap();
+    let before = state.borrow().confirmed;
+    terminal.update(Ports::default()); // The terminal keeps the channel open with ports off.
+    state.wait_for(|s| s.confirmed > before).await.unwrap();
+    let list = devices(&mut f);
+    assert_eq!(list[0]["terminal"], true);
+    assert_eq!(list[0]["port_mode"], "off");
+    let cwd = tempfile::tempdir().unwrap();
+    let open = cli(
+        &mut f,
+        json!([
+            "terminal",
+            "open",
+            "--device",
+            "terminal laptop",
+            "--cwd",
+            cwd.path()
+        ]),
+    );
+    let id = open["id"].as_str().unwrap();
+    cli(
+        &mut f,
+        json!([
+            "terminal",
+            "send",
+            id,
+            "printf '\\125\\111\\137\\124\\105\\122\\115\\111\\116\\101\\114\\137\\117\\113\\n'; pwd; exit 9",
+            "--key",
+            "enter"
+        ]),
+    );
+    let mut output = String::new();
+    loop {
+        let read = cli(&mut f, json!(["terminal", "read", id, "--wait", "10s"]));
+        output.push_str(read["output"].as_str().unwrap());
+        if read["ended"] == true {
+            assert_eq!(read["exit_code"], 9);
+            break;
+        }
+    }
+    assert!(output.contains("UI_TERMINAL_OK"), "{output}");
+    assert!(output.contains(cwd.path().to_str().unwrap()), "{output}");
+    cli(&mut f, json!(["terminal", "close", id]));
+    let exec = cli(
+        &mut f,
+        json!([
+            "exec",
+            "--cwd",
+            cwd.path(),
+            "test -t 0 && test -t 1 && printf 'UI_EXEC_OK\\n'; exit 4"
+        ]),
+    );
+    assert_eq!(exec["exit_code"], 4, "{exec}");
+    assert!(
+        exec["output"].as_str().unwrap().contains("UI_EXEC_OK"),
+        "{exec}"
+    );
+
+    // Keep the ports-only channel so the core can acknowledge the terminal's revocation.
+    let before = state.borrow().confirmed;
+    terminal.update(ports(PortMode::Manual, &[]));
+    state.wait_for(|s| s.confirmed > before).await.unwrap();
+    let running = cli(&mut f, json!(["terminal", "open"]));
+    let id = running["id"].as_str().unwrap();
+    let before = state.borrow().confirmed;
+    terminal.set_terminal(false).await;
+    state.wait_for(|s| s.confirmed > before).await.unwrap();
+    loop {
+        let read = cli(&mut f, json!(["terminal", "read", id, "--wait", "10s"]));
+        if read["ended"] == true {
+            assert_eq!(read["end_note"], "terminal turned off");
+            break;
+        }
+    }
+    let denied = f.command(json!({"op":"device-cli","args":["terminal","open"]}));
+    assert_eq!(denied["success"], false);
+    assert!(
+        denied["output"].as_str().unwrap().contains("off"),
+        "{denied}"
+    );
+    terminal.close().await;
     board.close().await;
+}
+
+fn cli(f: &mut Fixture, args: Value) -> Value {
+    let result = f.command(json!({"op":"device-cli","args":args}));
+    assert_eq!(result["success"], true, "{result}");
+    serde_json::from_str(result["output"].as_str().unwrap()).unwrap()
 }

@@ -13,6 +13,11 @@ const RELAY_STATUS = {pairing:'Proving the host and this device…',awaiting_acc
 const PAIRING_PHASES = ['pairing', 'awaiting_accept', 'connecting', 'reconnecting', 'unavailable'];
 let current;
 let busy = false;
+let terminalState;
+let terminalIdentity;
+let terminalConfirmIdentity;
+let terminalBusy = false;
+
 let position = 0;
 const mode = () => field('mode').value || '';
 const steps = () => STEPS[mode()] || STEPS.direct.slice(0, 1);
@@ -103,11 +108,14 @@ function render(state, load = false) {
   element('forwards').hidden = state.android || !state.connected || !(state.forward_tunnel || state.browser_tunnel);
   element('proxy-browser').hidden = !state.connected || !state.browser_tunnel;
   showPorts(state);
+  showTerminal(state);
   show();
 }
 async function action(fn) {
   if (busy) return;
   busy = true;
+  hideTerminalConfirmation();
+  if (current) showTerminal(current);
   for (const button of form.querySelectorAll('button')) button.disabled = true;
   element('problem').hidden = true;
   try { await fn(); } catch (error) {
@@ -116,6 +124,7 @@ async function action(fn) {
   } finally {
     busy = false;
     for (const button of form.querySelectorAll('button')) button.disabled = false;
+    if (current) showTerminal(current);
   }
 }
 function missing() {
@@ -279,7 +288,7 @@ function showPorts(state) {
 }
 let portsBusy = false;
 async function portsAction(fn) {
-  if (portsBusy || element('ports').hidden) return;
+  if (busy || portsBusy || element('ports').hidden) return;
   portsBusy = true;
   element('ports-problem').hidden = true;
   for (const button of element('ports').querySelectorAll('button')) button.disabled = true;
@@ -293,7 +302,7 @@ async function portsAction(fn) {
 }
 element('save-ports').addEventListener('click', () => void portsAction(async () => {
   const targets = element('ports-targets').value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-  render(await invoke('set_ports', {settings:{mode:element('ports-mode').value, targets}}));
+  render(await invoke('set_ports', {connection:current.config.id, settings:{mode:element('ports-mode').value, targets}}));
 }));
 function showApprovals(prompts) {
   element('device-approvals').hidden = prompts.length === 0;
@@ -321,3 +330,62 @@ async function answerApproval(id, allow) {
 }
 window.__TAURI__.event?.listen('device-state', event => render(event.payload));
 window.__TAURI__.event?.listen('omo-device-approvals', event => showApprovals(event.payload ?? []));
+
+// Shell access is a separate, explicit grant, available only in bundled desktop setup.
+function hideTerminalConfirmation() {
+  terminalConfirmIdentity = undefined;
+  const dialog = element('terminal-confirm');
+  dialog.hidden = true;
+  if (dialog.open) dialog.close();
+}
+function showTerminal(state) {
+  const external = !state.android && state.connected && !!state.config && state.config.mode !== 'local';
+  const identity = external ? JSON.stringify([state.config.id, state.config.mode, state.config.origin, state.config.host_id]) : undefined;
+  if (identity !== terminalIdentity || !external) {
+    hideTerminalConfirmation();
+  }
+  terminalIdentity = identity;
+  terminalState = state;
+  element('terminal').hidden = !external;
+  const enabled = !!state.config?.terminal;
+  const supported = !!state.device_ports;
+  element('terminal-toggle').textContent = enabled ? 'Turn off' : 'Turn on';
+  element('terminal-toggle').disabled = busy || terminalBusy || !supported;
+  element('terminal-status').textContent = !supported ? 'This omo host does not offer access to a terminal on this computer.'
+    : !enabled ? 'Off: agents cannot use a terminal on this computer.'
+    : state.device_status?.error ? `Not available: ${state.device_status.error}`
+    : state.device_status?.connected ? 'On: agents on your omo can run commands on this computer.'
+    : 'Connecting to your omo…';
+}
+async function saveTerminal(enabled) {
+  if (busy || terminalBusy || element('terminal').hidden || !terminalState?.device_ports) return;
+  terminalBusy = true;
+  element('terminal-problem').hidden = true;
+  for (const button of element('terminal').querySelectorAll('button')) button.disabled = true;
+  try { render(await invoke('set_terminal', {connection:terminalState.config.id, enabled})); } catch (error) {
+    element('terminal-problem').textContent = typeof error === 'string' ? error : 'Cannot save the terminal setting.';
+    element('terminal-problem').hidden = false;
+  } finally {
+    terminalBusy = false;
+    for (const button of element('terminal').querySelectorAll('button')) button.disabled = false;
+    showTerminal(terminalState);
+  }
+}
+element('terminal-toggle').addEventListener('click', () => {
+  if (busy || terminalBusy || element('terminal').hidden || !terminalState?.device_ports) return;
+  if (terminalState.config?.terminal) return void saveTerminal(false);
+  terminalConfirmIdentity = terminalIdentity;
+  const config = terminalState.config;
+  element('terminal-host').textContent = config.mode === 'relay' ? `Host: ${config.host_id} via relay ${config.origin}` : `Host: ${config.origin}`;
+  element('terminal-confirm').hidden = false;
+  element('terminal-confirm').showModal();
+  element('terminal-cancel').focus?.();
+});
+element('terminal-cancel').addEventListener('click', hideTerminalConfirmation);
+element('terminal-confirm').addEventListener('cancel', hideTerminalConfirmation);
+element('terminal-confirm').addEventListener('close', hideTerminalConfirmation);
+element('terminal-allow').addEventListener('click', () => {
+  if (!terminalConfirmIdentity || terminalConfirmIdentity !== terminalIdentity) return;
+  hideTerminalConfirmation();
+  void saveTerminal(true);
+});

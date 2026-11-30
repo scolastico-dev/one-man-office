@@ -307,6 +307,7 @@ fn open_connection(
         auto_connect: settings.auto_connect,
         device_name: String::new(),
         ports: Default::default(),
+        terminal: false,
     });
     config.auto_connect = settings.auto_connect;
     config.notifications = settings.notifications;
@@ -323,6 +324,7 @@ fn open_connection(
         config.id = prior.id.clone();
         // The same host keeps the choice about this computer's ports; another host starts off.
         config.ports = prior.ports.clone();
+        config.terminal = prior.terminal;
     }
     let secret = if settings.secret.is_empty() && config.auth != Auth::None && same {
         if let Some(active) = s.active.as_ref() {
@@ -563,11 +565,16 @@ struct PortsSettings {
 /// Set which ports of this computer the external omo may reach. Only the bundled Connection
 /// screen can: agents and the board have no command that changes it.
 #[tauri::command]
-async fn set_ports(window: WebviewWindow, app: AppHandle, settings: PortsSettings) -> Result<Setup> {
+async fn set_ports(
+    window: WebviewWindow,
+    app: AppHandle,
+    connection: String,
+    settings: PortsSettings,
+) -> Result<Setup> {
     require_setup(&window)?;
     #[cfg(target_os = "android")]
     {
-        let _ = (app, settings);
+        let _ = (app, connection, settings);
         Err("Ports of this computer are unavailable on Android.".into())
     }
     #[cfg(not(target_os = "android"))]
@@ -580,11 +587,41 @@ async fn set_ports(window: WebviewWindow, app: AppHandle, settings: PortsSetting
                 .lock()
                 .map_err(|_| "Connection operation state is unavailable.")?;
             let targets = device::parse_targets(&settings.targets)?;
-            device::set_ports(&app, settings.mode, targets)?;
+            device::set_ports(&app, &connection, settings.mode, targets)?;
             snapshot(&state, &app)
         })
         .await
         .map_err(|_| "Cannot save the port settings.")?
+    }
+}
+/// Only bundled Connection setup can grant shell access. Remote content has no permission.
+#[tauri::command]
+async fn set_terminal(
+    window: WebviewWindow,
+    app: AppHandle,
+    connection: String,
+    enabled: bool,
+) -> Result<Setup> {
+    require_setup(&window)?;
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, connection, enabled);
+        Err("Terminal access is unavailable on Android.".into())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            let state = app.state::<Shell>();
+            let _operation = state
+                .desktop
+                .operation
+                .lock()
+                .map_err(|_| "Connection operation state is unavailable.")?;
+            device::set_terminal(&app, &connection, enabled)?;
+            snapshot(&state, &app)
+        })
+        .await
+        .map_err(|_| "Cannot save the terminal setting.")?
     }
 }
 /// The user's answer to a question of the host about reaching a target.
@@ -1003,6 +1040,7 @@ pub fn run() {
             stop_forward,
             set_link_hosts,
             set_ports,
+            set_terminal,
             answer_device_approval
         ])
         .setup(|app| {

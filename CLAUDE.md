@@ -874,15 +874,37 @@ which count in agents mode only and are never announced as named targets) decide
 dial; `DeviceChannel` announces the name and setting, answers `connect` requests after the
 policy check (`refused` with a reason, else dial, then the stream socket), asks an `Approver`
 for `approve` (60 s, withdrawn by a new snapshot), closes streams the new setting no longer
-allows at once, closes everything while the mode is off and reconnects by itself. The shell
+allows at once, closes port streams while ports are off and reconnects by itself. The shell
 opens it only for an external host on desktop whose capabilities include `ui.device.v1`
 (`Connection.device`, closed in `forwards::close_connection`, so on disconnect, reconfiguration,
 host switch and exit); the relay uses its private board endpoint like the forwards. Setup-only
-commands `set_ports` and `answer_device_approval`; the question is shown by the bundled
+commands `set_ports`, `set_terminal` and `answer_device_approval`; the question is shown by the bundled
 Connection screen (`#device-approvals`). Android never offers, stores or opens it (the
 commands refuse). `approve` carries `owner` (the asking agent's name or `user`). Tests: core
 `ports` unit tests, `core/tests/device.rs` (scripted host), `device_live.rs` (real core through
 the relay, `relay-probe.mjs --device`), `ui/tests/setup.test.mjs`.
+
+`Config.terminal` is a separate per-connection grant, false by default and for old configs;
+validation clears it for local mode and Android, and Android serialization omits it. Only
+bundled Connection setup accepts `set_terminal`, after a modal security warning and explicit
+confirmation naming the host; Cancel/Escape never grant access. Both port and terminal setters
+carry the displayed connection id and recheck it under the native operation/session locks,
+so a queued grant cannot enable a replacement host. Native entry points reject Android and local
+mode. The device channel stays open when either ports or terminal access is on.
+`device_terminal.rs` and `device_terminal/{unix,windows}.rs` run the user's shell with the
+requested folder and size, queue `terminal_opened` before output and drain output before
+`terminal_exit`. Input/output are base64 control messages with 32768-byte raw chunks and
+bounded queues; failed/overflowed input ends the channel, so the core observes the loss.
+Every open checks the UI's current grant. Revocation cancels pending starts and joins all
+process, reader and writer workers. Disconnect/reconfiguration/host switch/app exit use the
+same connection cleanup; channel loss kills sessions before reconnecting. Unix uses openpty,
+the account shell, a controlling session and frozen descendant/process-group termination
+before reaping (the core web terminal's force-stop boundary, not containment of deliberately
+reparented processes). Windows uses ConPTY and a suspended root assigned to a kill-on-close
+Job before resume. Android has no PTY implementation. `relay-probe.mjs --device` also builds
+the real CLI and exercises terminal open/send/read/close and exec as the fixture's live agent,
+with terminal-only sharing, off refusal and revocation. Cross-compilation does not establish
+Windows/macOS runtime behavior.
 
 Reverse device transport: `ui.device.v1` is advertised by capability exchange.
 `GET /api/ui/device` (subprotocol `ui.device.v1`) and

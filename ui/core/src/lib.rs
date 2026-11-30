@@ -34,3 +34,5 @@ pub use ports::*;
 
 pub mod device;
 pub use device::*;
+
+mod device_terminal;

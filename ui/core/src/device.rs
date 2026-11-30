@@ -62,15 +62,36 @@ pub struct DeviceStatus {
 
 struct Inner {
     policy: Policy,
+    terminal: bool,
+    terminals: HashMap<String, crate::device_terminal::Entry>,
     streams: HashMap<String, (PortTarget, AbortHandle)>,
 }
-struct Shared {
+pub(crate) struct Shared {
     inner: Mutex<Inner>,
     /// Bumped on every change of the setting; the channel task announces again.
     version: watch::Sender<u64>,
     status: watch::Sender<DeviceStatus>,
 }
 impl Shared {
+    pub(crate) fn close_terminal_input(&self, id: &str) {
+        if let Some(entry) = self
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .terminals
+            .get_mut(id)
+        {
+            entry.input.take();
+        }
+    }
+    pub(crate) fn remove_terminal(&self, id: &str) {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .terminals
+            .remove(id);
+    }
+
     fn set_status(&self, f: impl FnOnce(&mut DeviceStatus)) {
         self.status.send_modify(f);
     }
@@ -101,6 +122,8 @@ impl DeviceChannel {
         let shared = Arc::new(Shared {
             inner: Mutex::new(Inner {
                 policy: Policy::new(ports),
+                terminal: false,
+                terminals: HashMap::new(),
                 streams: HashMap::new(),
             }),
             version: watch::channel(0).0,
@@ -136,6 +159,31 @@ impl DeviceChannel {
             });
         }
         self.shared.version.send_modify(|v| *v += 1);
+    }
+    /// Apply the UI's own terminal grant. Revocation waits for every affected process tree
+    /// and both PTY workers, even if a host never acknowledges the new announcement.
+    pub async fn set_terminal(&self, enabled: bool) {
+        let enabled = enabled && !cfg!(target_os = "android");
+        let mut done = {
+            let mut inner = self.shared.inner.lock().unwrap_or_else(|e| e.into_inner());
+            inner.terminal = enabled;
+            if enabled {
+                Vec::new()
+            } else {
+                inner
+                    .terminals
+                    .values()
+                    .map(|entry| {
+                        entry.cancel.cancel();
+                        entry.done.clone()
+                    })
+                    .collect::<Vec<_>>()
+            }
+        };
+        self.shared.version.send_modify(|v| *v += 1);
+        for finished in &mut done {
+            let _ = finished.wait_for(|done| *done).await;
+        }
     }
     pub fn status(&self) -> DeviceStatus {
         self.shared.status.borrow().clone()
@@ -188,7 +236,7 @@ async fn run(
     let mut version = shared.version.subscribe();
     loop {
         // Nothing opens while the setting is off.
-        while mode(&shared) == PortMode::Off {
+        while !enabled(&shared) {
             tokio::select! {
                 _ = cancel.cancelled() => return,
                 changed = version.changed() => if changed.is_err() { return },
@@ -227,30 +275,20 @@ async fn run(
         }
     }
 }
-fn mode(shared: &Shared) -> PortMode {
-    shared
-        .inner
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .policy
-        .ports
-        .mode
+fn enabled(shared: &Shared) -> bool {
+    let inner = shared.inner.lock().unwrap_or_else(|e| e.into_inner());
+    inner.policy.ports.mode != PortMode::Off || inner.terminal
 }
 fn announcement(shared: &Shared, name: &str) -> Value {
-    let ports = shared
-        .inner
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .policy
-        .ports
-        .clone();
+    let inner = shared.inner.lock().unwrap_or_else(|e| e.into_inner());
+    let ports = &inner.policy.ports;
     // Only what the user named: an approval never becomes a named target on the host.
     json!({
         "type": "announce",
         "name": name,
         "port_mode": ports.mode.wire(),
         "targets": ports.targets.iter().map(|t| json!({"host": t.host, "port": t.port})).collect::<Vec<_>>(),
-        "terminal": false,
+        "terminal": inner.terminal,
     })
 }
 
@@ -293,6 +331,9 @@ async fn session(
 ) -> (End, bool) {
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Value>();
     let pending = Arc::new(Pending::default());
+    let (terminal_out, mut terminal_messages) = mpsc::channel::<Value>(64);
+    let mut terminals = tokio::task::JoinSet::new();
+    let terminal_failed = CancellationToken::new();
     let mut device_id: Option<String> = None;
     let mut version = shared.version.subscribe();
     version.mark_unchanged();
@@ -304,13 +345,18 @@ async fn session(
         loop {
             tokio::select! {
                 _ = cancel.cancelled() => break 'session End::Cancelled,
+                _ = terminal_failed.cancelled() => break 'session End::Lost,
                 changed = version.changed() => {
                     if changed.is_err() { break 'session End::Cancelled; }
-                    if mode(shared) == PortMode::Off { break 'session End::Off; }
+                    if !enabled(shared) { break 'session End::Off; }
                     pending.cancel_all(approver);
                     if send(&mut socket, announcement(shared, name)).await.is_err() {
                         break 'session End::Lost;
                     }
+                }
+                Some(_) = terminals.join_next(), if !terminals.is_empty() => {}
+                Some(value) = terminal_messages.recv() => {
+                    if send(&mut socket, value).await.is_err() { break 'session End::Lost; }
                 }
                 Some(value) = out_rx.recv() => {
                     if send(&mut socket, value).await.is_err() { break 'session End::Lost; }
@@ -335,6 +381,16 @@ async fn session(
                         }
                         "approve" => approval(shared, approver, &pending, &out_tx, &value),
                         "connect" => stream(shared, connector, device_id.clone(), &out_tx, &value),
+                        "terminal_open" => terminal_open(shared, &mut terminals, &terminal_out, &out_tx, &terminal_failed, &value),
+                        "terminal_input" | "terminal_close" => {
+                            if let Some(id) = request_id(&value) {
+                                let inner = shared.inner.lock().unwrap_or_else(|e| e.into_inner());
+                                if let Some(entry) = inner.terminals.get(&id) {
+                                    if value["type"] == "terminal_close" { entry.cancel.cancel(); }
+                                    else { entry.input(&value); }
+                                }
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -345,10 +401,14 @@ async fn session(
     pending.cancel_all(approver);
     {
         let mut inner = shared.inner.lock().unwrap_or_else(|e| e.into_inner());
+        for entry in inner.terminals.values() {
+            entry.cancel.cancel();
+        }
         for (_, (_, handle)) in inner.streams.drain() {
             handle.abort();
         }
     }
+    while terminals.join_next().await.is_some() {}
     let _ = socket
         .close(Some(CloseFrame {
             code: CloseCode::Normal,
@@ -358,10 +418,13 @@ async fn session(
     (end, announced)
 }
 async fn send(socket: &mut DeviceSocket, value: Value) -> Result<()> {
-    socket
-        .send(Message::Text(value.to_string().into()))
-        .await
-        .map_err(|_| "The device channel was closed.".into())
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        socket.send(Message::Text(value.to_string().into())),
+    )
+    .await
+    .map_err(|_| "The device channel write stalled.".to_string())?
+    .map_err(|_| "The device channel was closed.".into())
 }
 /// One line of at most 200 characters, without control characters.
 fn clean_reason(reason: &str) -> String {
@@ -526,4 +589,56 @@ async fn pump(
         .map_err(|_| "the host did not accept the stream".to_string())?;
     let _ = tokio::io::copy_bidirectional(&mut tcp, &mut tunnel).await;
     Ok(())
+}
+
+fn terminal_open(
+    shared: &Arc<Shared>,
+    tasks: &mut tokio::task::JoinSet<()>,
+    out: &mpsc::Sender<Value>,
+    refusals: &mpsc::UnboundedSender<Value>,
+    failed: &CancellationToken,
+    value: &Value,
+) {
+    let Some(id) = request_id(value) else {
+        return;
+    };
+    let refuse = |reason: &str| {
+        let _ = refusals.send(json!({"type":"terminal_refused","id":id,"reason":reason}));
+    };
+    let mut inner = shared.inner.lock().unwrap_or_else(|e| e.into_inner());
+    if !inner.terminal {
+        return refuse("Terminal access is off on this computer.");
+    }
+    if inner.terminals.contains_key(&id) {
+        return refuse("Terminal session already exists.");
+    }
+    if inner.terminals.len() >= 128 {
+        return refuse("Too many terminal sessions on this computer.");
+    }
+    let request = match crate::device_terminal::Request::parse(value) {
+        Ok(request) => request,
+        Err(reason) => return refuse(&reason),
+    };
+    let cancel = CancellationToken::new();
+    let (input, receive) = mpsc::channel(8);
+    let (done, finished) = watch::channel(false);
+    inner.terminals.insert(
+        id.clone(),
+        crate::device_terminal::Entry {
+            cancel: cancel.clone(),
+            failed: failed.clone(),
+            input: Some(input),
+            done: finished,
+        },
+    );
+    tasks.spawn(crate::device_terminal::run(
+        shared.clone(),
+        id,
+        request,
+        receive,
+        cancel,
+        out.clone(),
+        done,
+        failed.clone(),
+    ));
 }

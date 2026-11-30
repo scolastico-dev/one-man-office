@@ -482,6 +482,7 @@ pub fn open_preview(
         auto_connect: true,
         device_name: String::new(),
         ports: Default::default(),
+        terminal: false,
     };
     let app_closed = app.clone();
     let closed_group = group.to_string();

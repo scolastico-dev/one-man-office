@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -22,6 +23,8 @@ import (
 
 	"github.com/scolastico-dev/one-man-office/internal/api"
 	"github.com/scolastico-dev/one-man-office/internal/board"
+	"github.com/scolastico-dev/one-man-office/internal/childenv"
+	"github.com/scolastico-dev/one-man-office/internal/childenv/childenvtest"
 	"github.com/scolastico-dev/one-man-office/internal/relayhost"
 	"github.com/scolastico-dev/one-man-office/internal/relayproto"
 	"github.com/scolastico-dev/one-man-office/internal/relayserver"
@@ -31,6 +34,7 @@ import (
 
 var nativeRelayFixture = flag.Bool("native-relay-fixture", false, "serve isolated native relay board test control on stdin/stdout")
 
+var nativeRelayDeviceCLI = flag.String("native-relay-device-cli", "", "isolated omo CLI binary for the device probe")
 var nativeRelayDeviceFixture = flag.Bool("native-relay-device-fixture", false, "exercise the device channel without board assets")
 var nativeRelayNotificationsFixture = flag.Bool("native-relay-notifications-fixture", false, "exercise headless notification polling without board assets")
 
@@ -45,6 +49,7 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 	if !*nativeRelayNotificationsFixture && !*nativeRelayDeviceFixture && !uiBuilt() {
 		t.Fatal("build web assets before running the native board probe")
 	}
+	nativeCLI := *nativeRelayDeviceCLI
 	layout := testHome(t)
 	passwordFile := filepath.Join(t.TempDir(), "relay-password")
 	if err := os.WriteFile(passwordFile, []byte("board-fixture-admission"), 0600); err != nil {
@@ -158,6 +163,8 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 	var s *Server
 	var agent *testAgent
 	var ceo board.Actor
+	var deviceSocket *http.Server
+	var deviceSocketDone chan struct{}
 	firstHost := true
 	startHost := func() {
 		c, err := serverconfig.Load(layout.ServerConfig)
@@ -178,6 +185,15 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 			}
 			firstHost = false
 		}
+		if *nativeRelayDeviceFixture {
+			listener, err := s.ListenSocket()
+			if err != nil {
+				t.Fatal(err)
+			}
+			deviceSocket = &http.Server{Handler: s.SocketHandler()}
+			deviceSocketDone = make(chan struct{})
+			go func() { defer close(deviceSocketDone); _ = deviceSocket.Serve(listener) }()
+		}
 		s.StartEngine()
 		<-s.engineReady
 		session, err := s.engine.StartCEO(context.Background(), false)
@@ -188,6 +204,11 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 		ceo = board.Actor{Role: api.RoleCEO, Session: session.ID}
 	}
 	stopHost := func() {
+		if deviceSocket != nil {
+			_ = deviceSocket.Close()
+			<-deviceSocketDone
+			deviceSocket = nil
+		}
 		if s != nil {
 			_ = s.Close()
 			s = nil
@@ -235,10 +256,11 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 			Count int    `json:"count"`
 			Mode  string `json:"mode"`
 			// The device port commands act as the CEO agent session, or as the user.
-			Host   string `json:"host"`
-			Port   int    `json:"port"`
-			Device string `json:"device"`
-			Agent  bool   `json:"agent"`
+			Host   string   `json:"host"`
+			Port   int      `json:"port"`
+			Device string   `json:"device"`
+			Agent  bool     `json:"agent"`
+			Args   []string `json:"args"`
 		}
 		if err := json.Unmarshal(scanner.Bytes(), &command); err != nil {
 			t.Fatal(err)
@@ -299,6 +321,22 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 				rec := socketDo(t, s, "POST", path, body, session)
 				deviceResults <- map[string]any{"status": rec.Code, "body": rec.Body.String()}
 			}()
+		case "device-cli":
+			// Run the actual CLI as this fixture's agent, with no inherited omo identity.
+			binary := nativeCLI
+			if binary == "" {
+				t.Fatal("device probe needs OMO_UI_RELAY_CLI")
+			}
+			args := append([]string{"ai", "--json", "device"}, command.Args...)
+			cmd := exec.CommandContext(t.Context(), binary, args...)
+			own := map[string]string{"OMO_HOME": layout.Root, "OMO_SOCKET": s.socketEndpoint(), "OMO_AGENT_ID": ceo.Session}
+			cmd.Env = childenvtest.WithoutOmo(childenv.Inherited())
+			for key, value := range own {
+				cmd.Env = append(cmd.Env, key+"="+value)
+			}
+			childenvtest.CheckOmo(t, cmd.Env, own)
+			output, commandErr := cmd.CombinedOutput()
+			data = map[string]any{"success": commandErr == nil, "output": string(output)}
 		case "device-result":
 			data = <-deviceResults
 		case "device-list":

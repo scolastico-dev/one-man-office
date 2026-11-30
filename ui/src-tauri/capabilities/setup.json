@@ -20,6 +20,7 @@
     "allow-set-link-hosts",
     "allow-relay-connect",
     "allow-set-ports",
+    "allow-set-terminal",
     "allow-answer-device-approval",
     "core:event:allow-listen",
     "core:event:allow-unlisten"

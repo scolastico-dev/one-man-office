@@ -54,6 +54,7 @@ pub(crate) async fn relay_connect(
             auto_connect: settings.auto_connect,
             device_name: omo_ui_core::clean_device_name(&settings.device_name),
             ports: Default::default(),
+            terminal: false,
         };
         config.validate(cfg!(target_os = "android"))?;
         let mut admission = settings.admission;
@@ -70,6 +71,7 @@ pub(crate) async fn relay_connect(
             config.id = old.id;
             // The same paired host keeps the choice about this computer's ports.
             config.ports = old.ports;
+            config.terminal = old.terminal;
         }
         start(&app, config, settings.new_pair, admission, false)?;
         snapshot(&state, &app)
@@ -351,7 +353,13 @@ fn open_board(app: &AppHandle, config: &Config, owner: &RelayConnection) -> Resu
     #[cfg(not(target_os = "android"))]
     let saved = session.config.clone().unwrap_or_else(|| config.clone());
     #[cfg(not(target_os = "android"))]
-    let device = crate::device::open(app, &client, &endpoint.password, &saved, capabilities.device)?;
+    let device = crate::device::open(
+        app,
+        &client,
+        &endpoint.password,
+        &saved,
+        capabilities.device,
+    )?;
     #[cfg(not(target_os = "android"))]
     let forwards = {
         if capabilities.forward_tunnel || capabilities.browser_tunnel {

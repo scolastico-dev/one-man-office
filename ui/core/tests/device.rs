@@ -89,6 +89,7 @@ fn connector(address: std::net::SocketAddr) -> ForwardConnector {
         auto_connect: true,
         device_name: String::new(),
         ports: Default::default(),
+        terminal: false,
     };
     ForwardConnector::new(&config, "pass").unwrap()
 }
@@ -538,17 +539,253 @@ async fn a_refusal_of_the_host_is_reported_and_an_unknown_message_is_ignored() {
 async fn a_reopen_of_an_approved_target_asks_again_and_named_or_loopback_targets_never_ask() {
     let mut host = host().await;
     let asks = approver(true);
-    let (channel, mut control, _) = start(&mut host, ports(PortMode::Agents, vec![target("nas.local", 8080)]), asks.clone()).await;
+    let (channel, mut control, _) = start(
+        &mut host,
+        ports(PortMode::Agents, vec![target("nas.local", 8080)]),
+        asks.clone(),
+    )
+    .await;
     for id in ["a1", "a2"] {
-        say(&mut control, json!({"type":"approve","id":id,"target":{"host":"nas.local","port":22}})).await;
+        say(
+            &mut control,
+            json!({"type":"approve","id":id,"target":{"host":"nas.local","port":22}}),
+        )
+        .await;
         let answer = text(&mut control).await;
-        assert_eq!((answer["id"].as_str(), answer["approved"].as_bool()), (Some(id), Some(true)));
+        assert_eq!(
+            (answer["id"].as_str(), answer["approved"].as_bool()),
+            (Some(id), Some(true))
+        );
     }
-    assert_eq!(asks.1.lock().unwrap().len(), 2, "each open of a network target is the user's choice");
+    assert_eq!(
+        asks.1.lock().unwrap().len(),
+        2,
+        "each open of a network target is the user's choice"
+    );
     for (id, host_name, port) in [("n1", "nas.local", 8080), ("l1", "127.0.0.1", 5)] {
-        say(&mut control, json!({"type":"approve","id":id,"target":{"host":host_name,"port":port}})).await;
+        say(
+            &mut control,
+            json!({"type":"approve","id":id,"target":{"host":host_name,"port":port}}),
+        )
+        .await;
         assert_eq!(text(&mut control).await["approved"], true);
     }
-    assert_eq!(asks.1.lock().unwrap().len(), 2, "named and loopback targets ask nobody");
+    assert_eq!(
+        asks.1.lock().unwrap().len(),
+        2,
+        "named and loopback targets ask nobody"
+    );
+    channel.close().await;
+}
+
+#[cfg(unix)]
+async fn terminal_result(control: &mut Ws, id: &str) -> (Vec<u8>, Value) {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut output = Vec::new();
+    loop {
+        let message = text(control).await;
+        if message["id"] != id {
+            continue;
+        }
+        match message["type"].as_str().unwrap() {
+            "terminal_output" => {
+                let bytes = STANDARD.decode(message["data"].as_str().unwrap()).unwrap();
+                assert!(bytes.len() <= 32768);
+                output.extend(bytes);
+            }
+            "terminal_exit" => return (output, message),
+            other => panic!("unexpected terminal message: {other}"),
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn terminals_require_the_local_grant_and_run_commands_in_a_sized_pty() {
+    let mut host = host().await;
+    let (channel, mut control, _) =
+        start(&mut host, ports(PortMode::Manual, vec![]), approver(false)).await;
+    say(&mut control, json!({"type":"terminal_open","id":"off"})).await;
+    assert_eq!(text(&mut control).await["type"], "terminal_refused");
+    channel.set_terminal(true).await;
+    let announce = text(&mut control).await;
+    assert_eq!(announce["terminal"], true);
+    let cwd = tempfile::tempdir().unwrap();
+    say(
+        &mut control,
+        json!({"type":"terminal_open","id":"exec","cols":91,"rows":37,"cwd":cwd.path(),
+        "command":"test -t 0 && test -t 1 && printf 'PTY_OK\\n'; pwd; stty size; exit 7"}),
+    )
+    .await;
+    assert_eq!(
+        text(&mut control).await,
+        json!({"type":"terminal_opened","id":"exec"})
+    );
+    let (output, end) = terminal_result(&mut control, "exec").await;
+    let output = String::from_utf8_lossy(&output);
+    assert!(output.contains("PTY_OK"), "{output}");
+    assert!(output.contains(cwd.path().to_str().unwrap()), "{output}");
+    assert!(output.contains("37 91"), "{output}");
+    assert_eq!(end["exit_code"], 7);
+    for request in [
+        json!({"cwd":"/omo-ui-folder-that-does-not-exist"}),
+        json!({"cols":1001}),
+        json!({"rows":0}),
+    ] {
+        let mut request = request;
+        request["type"] = "terminal_open".into();
+        request["id"] = "bad".into();
+        say(&mut control, request).await;
+        assert_eq!(text(&mut control).await["type"], "terminal_refused");
+    }
+    channel.close().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn terminal_only_opens_the_channel_and_input_and_revocation_are_ordered() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut host = host().await;
+    let channel = DeviceChannel::start_with(
+        connector(host.address),
+        "terminal laptop".into(),
+        Ports::default(),
+        approver(false),
+        RETRY,
+    );
+    channel.set_terminal(true).await;
+    let mut control = host.controls.recv().await.unwrap();
+    let announce = text(&mut control).await;
+    assert_eq!(announce["port_mode"], "off");
+    assert_eq!(announce["terminal"], true);
+    say(
+        &mut control,
+        json!({"type":"announced","device":{"id":"d"}}),
+    )
+    .await;
+    say(&mut control, json!({"type":"terminal_open","id":"input","command":"read answer; printf 'READ:%s\\n' \"$answer\""})).await;
+    assert_eq!(text(&mut control).await["type"], "terminal_opened");
+    say(
+        &mut control,
+        json!({"type":"terminal_input","id":"input","data":STANDARD.encode(b"hello\r")}),
+    )
+    .await;
+    let (output, end) = terminal_result(&mut control, "input").await;
+    assert!(String::from_utf8_lossy(&output).contains("READ:hello"));
+    assert_eq!(end["exit_code"], 0);
+    channel.update(ports(PortMode::Manual, vec![]));
+    assert_eq!(text(&mut control).await["type"], "announce");
+    channel.set_terminal(false).await;
+    assert_eq!(text(&mut control).await["terminal"], false);
+    say(
+        &mut control,
+        json!({"type":"terminal_open","id":"revoked","command":"exit 0"}),
+    )
+    .await;
+    assert_eq!(text(&mut control).await["type"], "terminal_refused");
+    channel.close().await;
+}
+
+// A helper process that owns a descendant in a separate process group. The socket's EOF
+// proves termination; there is no sleep or assertion based on a guessed cleanup interval.
+#[cfg(unix)]
+#[test]
+fn terminal_descendant_helper() {
+    use std::os::unix::process::CommandExt;
+    let Ok(address) = std::env::var("TERMINAL_TEST_ADDRESS") else {
+        return;
+    };
+    if std::env::var_os("TERMINAL_TEST_DESCENDANT").is_some() {
+        let mut tcp = std::net::TcpStream::connect(address).unwrap();
+        let mut byte = [0];
+        let _ = std::io::Read::read(&mut tcp, &mut byte);
+    } else {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "terminal_descendant_helper", "--nocapture"])
+            .env("TERMINAL_TEST_DESCENDANT", "1")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        assert!(child.wait().unwrap().success());
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn revocation_close_disconnect_and_reconnect_kill_the_entire_terminal_tree() {
+    for action in ["off", "close", "disconnect", "lost", "bad-input"] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let binary = std::env::current_exe().unwrap();
+        let binary = binary.to_str().unwrap().replace('\'', "'\\''");
+        let command = format!(
+            "TERMINAL_TEST_ADDRESS={address} '{binary}' --exact terminal_descendant_helper --nocapture"
+        );
+        let mut host = host().await;
+        let (channel, mut control, _) =
+            start(&mut host, ports(PortMode::Manual, vec![]), approver(false)).await;
+        channel.set_terminal(true).await;
+        assert_eq!(text(&mut control).await["type"], "announce");
+        say(
+            &mut control,
+            json!({"type":"terminal_open","id":"tree","command":command}),
+        )
+        .await;
+        assert_eq!(text(&mut control).await["type"], "terminal_opened");
+        let (mut child_socket, _) = listener.accept().await.unwrap();
+        match action {
+            "off" => {
+                channel.set_terminal(false).await;
+                channel.close().await;
+            }
+            "close" => {
+                say(&mut control, json!({"type":"terminal_close","id":"tree"})).await;
+                let mut byte = [0];
+                assert_eq!(child_socket.read(&mut byte).await.unwrap(), 0, "{action}");
+                channel.close().await;
+                continue;
+            }
+            "bad-input" => {
+                say(
+                    &mut control,
+                    json!({"type":"terminal_input","id":"tree","data":"not base64!"}),
+                )
+                .await;
+                let mut byte = [0];
+                assert_eq!(child_socket.read(&mut byte).await.unwrap(), 0, "{action}");
+                channel.close().await;
+                continue;
+            }
+            "disconnect" => {
+                channel.close().await;
+            }
+            "lost" => {
+                drop(control);
+                let mut again = host.controls.recv().await.unwrap();
+                assert_eq!(text(&mut again).await["terminal"], true);
+                channel.close().await;
+            }
+            _ => unreachable!(),
+        }
+        let mut byte = [0];
+        assert_eq!(child_socket.read(&mut byte).await.unwrap(), 0, "{action}");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn terminal_output_is_chunked_without_losing_the_tail_before_exit() {
+    let mut host = host().await;
+    let (channel, mut control, _) =
+        start(&mut host, ports(PortMode::Manual, vec![]), approver(false)).await;
+    channel.set_terminal(true).await;
+    assert_eq!(text(&mut control).await["type"], "announce");
+    say(&mut control, json!({"type":"terminal_open","id":"large","command":"printf '%070000d' 0; printf 'END'; exit 3"})).await;
+    assert_eq!(text(&mut control).await["type"], "terminal_opened");
+    let (output, end) = terminal_result(&mut control, "large").await;
+    assert_eq!(output.len(), 70003);
+    assert!(output[..70000].iter().all(|b| *b == b'0'));
+    assert_eq!(&output[70000..], b"END");
+    assert_eq!(end["exit_code"], 3);
     channel.close().await;
 }

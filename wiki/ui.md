@@ -1042,7 +1042,7 @@ Native integration details are in the
 host (not for a local server, and never on Android). It has three states:
 
 - **Off** (the default, also for connections saved before the setting existed):
-  nothing is shared and the app does not open the channel.
+  no ports are shared. The channel opens only if terminal access is on.
 - **Manual**: only the targets listed there are reachable, one per line: a port
   of this computer (`3000`) or a host and port in its network (`nas.local:8080`,
   `[::1]:3000`). Agents use these addresses and cannot add others.
@@ -1067,7 +1067,8 @@ asks for a network target the Connection screen opens with a question naming the
 host, who asks (an agent's name, or `user`) and the target; **Allow** adds the
 target for this connection, **Deny** refuses, and no answer within 60 seconds
 refuses. After an Allow the host asks again whenever it opens that target again (its forward was closed or the first open failed); only listed and loopback targets never ask. A new setting withdraws open questions and ends every stream that is no
-longer allowed at once; turning sharing off closes the channel.
+longer allowed at once; turning port sharing off ends all port streams.
+The channel stays open while terminal access is on.
 
 The channel and its streams also end on disconnect, on a reconnect with another
 configuration, on a switch of host and when the app exits. If the connection is lost
@@ -1075,7 +1076,52 @@ configuration, on a switch of host and when the app exits. If the connection is 
 announces again; a host that refuses the announcement (for example a duplicate
 device name) shows its reason on the screen.
 
-### Terminal on the UI computer (core side)
+### Terminal on the UI computer
+
+**Connection… → Terminal on this computer** is offered only for a connected
+external host on desktop, directly or through a relay. It is off by default,
+including for connections saved before this setting existed. Local mode and
+Android offer no control; Android does not save this setting and its native
+commands refuse terminal access.
+
+Choose **Turn on** to see the security warning and confirmation dialog naming
+the host. Agents
+on the connected omo host can then run any command as you on this computer,
+read and change your files, and reach your network. **Cancel** or Escape leaves
+access off. Only **Allow terminal access** enables it. **Turn off** needs no
+confirmation and ends all running terminal sessions and their process trees.
+Only bundled Connection setup can change the setting (`set_terminal`); agents,
+the board and other remote pages cannot. Sharing changes carry the displayed connection
+identity and are refused if the host changed while a native operation was queued.
+The saved choice belongs to this
+connection: reconnecting the same host preserves it; a different host or a new
+relay pairing starts off.
+
+Terminal access uses the device channel even with port sharing off. The app
+checks its own current grant on every open request. A session starts the user's
+account shell on Unix, or the platform shell (`COMSPEC`, normally `cmd.exe`) on
+Windows, in a real Unix PTY or Windows ConPTY. The requested working folder and
+terminal size are applied; an omitted folder uses the user's home. Interactive
+sessions accept typed bytes and keys. `exec` runs one command through that shell
+and returns its exit code after the final output. Input and output queues are
+bounded; an input failure or overflow ends the channel so the core observes the
+loss rather than keeping a session that cannot receive input.
+
+Turning access off, disconnecting, reconnecting with changed settings, switching
+hosts and exiting the app end all sessions. A lost channel ends them too; an
+automatic reconnect creates a new channel without replaying commands or input.
+Unix cleanup freezes and kills the observed descendants and their process groups,
+like the core's web terminal. This is force-stop cleanup, not a sandbox for
+commands that deliberately detach and reparent themselves. On Windows the root
+starts suspended, joins a kill-on-close Job, then resumes; teardown terminates
+that Job and releases the ConPTY.
+
+The opt-in Linux probe `node ui/scripts/relay-probe.mjs --device` starts an isolated
+real core and relay, builds the actual `omo` CLI, and runs terminal open/send/read/
+close and exec as that core's agent. It also checks terminal-only sharing and
+revocation. Scripted-host tests cover PTY size/folder, ordering, local refusal,
+and process-tree termination on close, off, disconnect and channel loss.
+
 
 When the user turned the terminal on in the UI, agents of the core use a shell
 on that computer. The user's shell runs there with the user's rights; the UI

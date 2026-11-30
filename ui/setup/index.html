@@ -121,6 +121,20 @@
     <p>Your connected omo asks to reach a target in this computer’s network. Allow it only if you expect it.</p>
     <ul id="device-approval-list"></ul>
   </section>
+  <section id="terminal" hidden aria-label="Terminal on this computer">
+    <h2>Terminal on this computer</h2>
+    <p>Let agents on your connected omo use your shell on this computer. Off unless you explicitly allow it.</p>
+    <button type="button" id="terminal-toggle">Turn on</button>
+    <p id="terminal-status" role="status"></p>
+    <p id="terminal-problem" role="alert" hidden></p>
+    <dialog id="terminal-confirm" hidden role="alertdialog" aria-modal="true" aria-labelledby="terminal-warning-title" aria-describedby="terminal-warning">
+      <p id="terminal-host"></p>
+      <h3 id="terminal-warning-title">Give agents full command access to this computer?</h3>
+      <p id="terminal-warning"><strong>Agents on the connected omo host can run any command on this computer as you. They can read and change your files and reach your network.</strong> Only allow this for a host and agents you trust. Turning it off ends all their running terminal sessions.</p>
+      <button type="button" id="terminal-cancel">Cancel</button>
+      <button type="button" id="terminal-allow">Allow terminal access</button>
+    </dialog>
+  </section>
   <section id="ports" hidden aria-label="Ports of this computer">
     <h2>Ports of this computer</h2>
     <p>Let your connected omo and its agents reach ports of this computer, and with your approval other hosts reachable from it. Nothing is shared unless you choose.</p>
