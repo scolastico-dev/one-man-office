@@ -35,8 +35,8 @@ const notice = (id: number, unread: boolean, o: Partial<Comment> = {}): MentionN
 interface Fixture {
   hn: PanelHarness
   n: NotificationsState
-  /** What `GET /api/notifications` answers next. */
-  server: { value: Notifications }
+  /** What `GET /api/notifications` answers next; with `hold`, the answer (as it was when asked) waits for it. */
+  server: { value: Notifications; hold?: Promise<void> }
   reads: () => number
   marks: () => number[]
 }
@@ -46,14 +46,15 @@ async function setup(tickets: TicketSummary[], first: Notifications): Promise<Fi
     omo.tickets = tickets
     omo.projects = [project('demo')]
   })
-  const server = { value: first }
+  const server: Fixture['server'] = { value: first }
   let reads = 0
   const client = hn.session.client
   const get = client.get.bind(client)
   client.get = ((path: string, query?: Record<string, unknown>) => {
     if (path === '/api/notifications') {
       reads++
-      return Promise.resolve(ok(server.value))
+      const asked = server.value
+      return server.hold === undefined ? Promise.resolve(ok(asked)) : server.hold.then(() => ok(asked))
     }
     return get(path, query as never)
   }) as typeof client.get
@@ -310,4 +311,24 @@ describe('a flood of mentions', () => {
     expect(f.notes.at(-1)).toMatchObject({ tag: 'ticket:5', title: 'Mention on #5' })
     expect(f.n.unread.value).toBe(NOTICE_LIMIT + 4)
   })
+})
+
+test('marking a mention read moves the marker past mentions the user answered', async () => {
+  const f = await setup([], { mentions: [notice(30, true, { ticket: 5 }), notice(10, false, { ticket: 4 })], seen_through: 0, unread: 1 })
+  await f.n.markRead(30)
+  expect(f.marks()).toEqual([30])
+  expect(f.n.unread.value).toBe(0)
+})
+
+test('an answer that arrives before the response that lists its mention still answers it', async () => {
+  const f = await setup([], empty)
+  let release!: () => void
+  f.server.hold = new Promise<void>((r) => (release = r))
+  f.server.value = { mentions: [notice(30, true, { ticket: 4 })], seen_through: 0, unread: 1 }
+  const pending = f.n.refresh()
+  f.hn.omo.emit('comment.created', { comment: comment(31, { ticket: 4, author: { role: 'user' }, mentions: [] }) }, 4)
+  release()
+  await pending
+  expect(unreadIds(f.n)).toEqual([])
+  expect(f.n.unread.value).toBe(0)
 })

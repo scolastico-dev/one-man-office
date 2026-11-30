@@ -3,40 +3,28 @@
 // user, and the footer with the desktop switch and "Mark all as read". Every
 // text here may come from an agent and is shown through text interpolation
 // only, made visible and single-line first.
-import { computed, ref, watch } from "vue";
-import { useRouter } from "vue-router";
-import { ticketPageLocation } from "../../locations";
-import RelativeTime from "../../components/ui/RelativeTime.vue";
-import StatusBadge from "../../components/ui/StatusBadge.vue";
-import Toggle from "../../components/ui/Toggle.vue";
-import { useAnnouncer } from "../../components/ui/useAnnouncer";
-import type { MentionNotice } from "../../api/types";
-import {
-  authorOf,
-  commentTarget,
-  snippetOf,
-  useNotifications,
-  type TicketTarget,
-  type WaitingItem,
-  type WaitingKind,
-} from "./useNotifications";
+import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ticketPageLocation } from '../../locations'
+import RelativeTime from '../../components/ui/RelativeTime.vue'
+import StatusBadge from '../../components/ui/StatusBadge.vue'
+import Toggle from '../../components/ui/Toggle.vue'
+import { useAnnouncer } from '../../components/ui/useAnnouncer'
+import type { MentionNotice } from '../../api/types'
+import { authorOf, commentTarget, snippetOf, useNotifications, type TicketTarget, type WaitingItem, type WaitingKind } from './useNotifications'
 
-defineProps<{ id: string }>();
-const emit = defineEmits<{ close: []; go: [to: TicketTarget] }>();
+defineProps<{ id: string }>()
+const emit = defineEmits<{ close: []; go: [to: TicketTarget] }>()
 
-const n = useNotifications();
-const router = useRouter();
-const announcer = useAnnouncer();
+const n = useNotifications()
+const router = useRouter()
+const announcer = useAnnouncer()
 
-const TONES: Record<WaitingKind, "warn" | "accent" | "danger"> = {
-  question: "warn",
-  review: "accent",
-  attention: "danger",
-};
+const TONES: Record<WaitingKind, 'warn' | 'accent' | 'danger'> = { question: 'warn', review: 'accent', attention: 'danger' }
 
 // Read mentions stay out of the list until the user asks for them.
-const showRead = ref(false);
-const hasRead = computed(() => n.mentions.value.some((m) => !n.isUnread(m)));
+const showRead = ref(false)
+const hasRead = computed(() => n.mentions.value.some((m: MentionNotice) => !n.isUnread(m)))
 
 const mentions = computed(() =>
   n.mentions.value
@@ -50,84 +38,64 @@ const mentions = computed(() =>
       unread: n.isUnread(m),
       to: commentTarget(m.comment.ticket, m.comment.id),
     })),
-);
+)
 
 function href(to: TicketTarget): string {
-  return router.resolve(
-    ticketPageLocation(to.ticket, router.currentRoute.value, to),
-  ).href;
+  return router.resolve(ticketPageLocation(to.ticket, router.currentRoute.value, to)).href
 }
 
 function waitingTarget(w: WaitingItem): TicketTarget {
-  return w.kind === "question"
-    ? { ticket: w.ticket, tab: "comments" }
-    : { ticket: w.ticket };
+  return w.kind === 'question' ? { ticket: w.ticket, tab: 'comments' } : { ticket: w.ticket }
 }
 
 async function openWaiting(w: WaitingItem) {
-  emit("go", await n.targetOf(w));
+  emit('go', await n.targetOf(w))
 }
 
 function openMention(id: number, to: TicketTarget) {
-  void n.markRead(id);
-  emit("go", to);
+  void n.markRead(id)
+  emit('go', to)
 }
 
 const desktopOn = computed({
   get: () => n.desktop.enabled.value,
   set: (v: boolean) => {
-    if (v) void n.desktop.enable();
-    else n.desktop.disable();
+    if (v) void n.desktop.enable()
+    else n.desktop.disable()
   },
-});
+})
 
 // Refusals are shown in place and read out.
 watch(
   () => n.desktop.reason.value,
   (r) => {
-    if (r !== "") announcer.polite(r);
+    if (r !== '') announcer.polite(r)
   },
-);
+)
 watch(
   () => n.error.value,
   (e) => {
-    if (e !== "") announcer.polite(e);
+    if (e !== '') announcer.polite(e)
   },
-);
+)
 
 function onKeydown(e: KeyboardEvent) {
-  if (e.key !== "Escape") return;
-  e.stopPropagation();
-  emit("close");
+  if (e.key !== 'Escape') return
+  e.stopPropagation()
+  emit('close')
 }
 </script>
 
 <template>
-  <div
-    :id="id"
-    class="bell-list"
-    role="region"
-    aria-label="Notifications"
-    data-bell-list
-    @keydown="onKeydown"
-  >
+  <div :id="id" class="bell-list" role="region" aria-label="Notifications" data-bell-list @keydown="onKeydown">
     <section class="bell-list__group" :aria-labelledby="`${id}-waiting`">
       <h2 :id="`${id}-waiting`" class="bell-list__h">
-        Waiting for you
-        <span class="bell-list__n">{{ n.waiting.value.length }}</span>
+        Waiting for you <span class="bell-list__n">{{ n.waiting.value.length }}</span>
       </h2>
       <ul v-if="n.waiting.value.length > 0" class="bell-list__items">
         <li v-for="w in n.waiting.value" :key="w.ticket">
-          <a
-            class="bell-list__item"
-            :href="href(waitingTarget(w))"
-            :data-waiting="w.ticket"
-            @click.prevent="openWaiting(w)"
-          >
-            <span class="bell-list__title"
-              ><span class="bell-list__num">#{{ w.ticket }}</span>
-              {{ w.title }}</span
-            >
+          <a class="bell-list__item" :href="href(waitingTarget(w))" :data-waiting="w.ticket" @click.prevent="openWaiting(w)">
+            <span class="bell-list__title"><span class="bell-list__num">#{{ w.ticket }}</span> {{ w.title }}</span>
             <StatusBadge :tone="TONES[w.kind]" :text="w.text" />
           </a>
         </li>
@@ -149,59 +117,25 @@ function onKeydown(e: KeyboardEvent) {
             @click.prevent="openMention(m.id, m.to)"
           >
             <span class="bell-list__meta"
-              ><span
-                v-if="m.unread"
-                class="bell-list__dot"
-                aria-hidden="true"
-              ></span
-              ><span v-if="m.unread" class="sr-only">Unread: </span
-              ><span class="bell-list__num">#{{ m.ticket }}</span> {{ m.by }} ·
-              <RelativeTime :at="m.at"
+              ><span v-if="m.unread" class="bell-list__dot" aria-hidden="true"></span><span v-if="m.unread" class="sr-only">Unread: </span
+              ><span class="bell-list__num">#{{ m.ticket }}</span> {{ m.by }} · <RelativeTime :at="m.at"
             /></span>
             <span class="bell-list__text">{{ m.text }}</span>
           </a>
         </li>
       </ul>
-      <p v-else class="bell-list__empty">
-        {{ hasRead ? "No unread mentions." : "No mentions yet." }}
-      </p>
-      <button
-        v-if="hasRead"
-        type="button"
-        class="bell-list__mark bell-list__show-read"
-        data-show-read
-        :aria-pressed="showRead"
-        @click="showRead = !showRead"
-      >
-        {{ showRead ? "Hide read notifications" : "Show read notifications" }}
+      <p v-else class="bell-list__empty">{{ hasRead ? 'No unread mentions.' : 'No mentions yet.' }}</p>
+      <button v-if="hasRead" type="button" class="bell-list__mark bell-list__show-read" data-show-read :aria-pressed="showRead" @click="showRead = !showRead">
+        {{ showRead ? 'Hide read notifications' : 'Show read notifications' }}
       </button>
     </section>
-    <p v-if="n.error.value" class="bell-list__problem" data-bell-error>
-      {{ n.error.value }}
-    </p>
-    <div
-      v-if="n.desktop.supported || n.unread.value > 0"
-      class="bell-list__foot"
-    >
+    <p v-if="n.error.value" class="bell-list__problem" data-bell-error>{{ n.error.value }}</p>
+    <div v-if="n.desktop.supported || n.unread.value > 0" class="bell-list__foot">
       <div v-if="n.desktop.supported" class="bell-list__desktop" data-desktop>
         <Toggle v-model="desktopOn" size="sm" label="Desktop notifications" />
-        <p
-          v-if="n.desktop.reason.value"
-          class="bell-list__problem"
-          data-desktop-reason
-        >
-          {{ n.desktop.reason.value }}
-        </p>
+        <p v-if="n.desktop.reason.value" class="bell-list__problem" data-desktop-reason>{{ n.desktop.reason.value }}</p>
       </div>
-      <button
-        v-if="n.unread.value > 0"
-        type="button"
-        class="bell-list__mark"
-        data-mark-all
-        @click="n.markAllRead()"
-      >
-        Mark all as read
-      </button>
+      <button v-if="n.unread.value > 0" type="button" class="bell-list__mark" data-mark-all @click="n.markAllRead()">Mark all as read</button>
     </div>
   </div>
 </template>
