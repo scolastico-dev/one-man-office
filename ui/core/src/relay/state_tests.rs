@@ -189,3 +189,100 @@ fn commit_carries_only_a_clean_device_name() {
     bad["name"] = Value::String("x".repeat(129));
     assert!(wire::encode_inner(&bad).is_err());
 }
+
+#[test]
+fn oidc_reauthentication_preserves_proved_keys_root_epoch_and_notification_receipt() {
+    use super::super::auth::OidcAdmission;
+    let v = Arc::new(Vault::default());
+    let route = Route::new("https://relay.example", "account", false).unwrap();
+    let admission = |secret: &str| {
+        OidcAdmission::from_result(&route.origin, json!({"credential":secret,"principal":{"provider":"company","issuer":"https://login.example","subject":"alice"},"host_id":"account","expires_at":"2099-01-01T00:00:00Z"})).unwrap()
+    };
+    let c = RelayClient::open_oidc(v.clone(), "device", route.clone(), admission("old-bearer"))
+        .unwrap();
+    let commit = c.inner.prepare_commit().unwrap();
+    c.inner.reveal(&contribution(&commit)).unwrap();
+    c.inner.save_root(&[9; 32]).unwrap();
+    c.inner.trust().unwrap();
+    let identity = c.identity_id().unwrap();
+    let before = serde_json::to_value(c.inner.snapshot().unwrap()).unwrap();
+    drop(c);
+    let restored =
+        RelayClient::restore_oidc(v, "device", route.clone(), Some(admission("new-bearer")))
+            .unwrap();
+    let after = serde_json::to_value(restored.inner.snapshot().unwrap()).unwrap();
+    assert_eq!(identity, restored.identity_id().unwrap());
+    assert_eq!(before["attempt"], after["attempt"]);
+    assert_eq!(restored.status().unwrap().state, TrustState::Trusted);
+    let worker = serde_json::to_value(restored.notification_secrets().unwrap()).unwrap();
+    assert_eq!(worker["oidc"]["credential"], "new-bearer");
+    assert!(worker.get("seed").is_none());
+}
+
+#[tokio::test]
+async fn oidc_notification_unauthorized_keeps_receipt_and_uses_bearer_in_headless_capability() {
+    use super::super::{
+        NotificationSecrets, RelayDelivery, RelayNotifier,
+        auth::{OidcAdmission, SIGN_IN_REQUIRED},
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let route = Route::new(&origin, "account", true).unwrap();
+    let admission=OidcAdmission::from_result(&origin,json!({"credential":"private-bearer","principal":{"provider":"company","issuer":"https://login.example","subject":"alice"},"host_id":"account","expires_at":"2099-01-01T00:00:00Z"})).unwrap();
+    let c = RelayClient::open_oidc(Arc::new(Vault::default()), "device", route, admission).unwrap();
+    let commit = c.inner.prepare_commit().unwrap();
+    c.inner.reveal(&contribution(&commit)).unwrap();
+    c.inner.save_root(&[9; 32]).unwrap();
+    c.inner.trust().unwrap();
+    // This serialization is exactly the protected Android worker/JNI boundary.
+    let bytes = serde_json::to_vec(&c.notification_secrets().unwrap()).unwrap();
+    let capability: NotificationSecrets = serde_json::from_slice(&bytes).unwrap();
+    let config:crate::Config=serde_json::from_value(json!({"id":crate::Config::new_id(),"mode":"relay","origin":origin,"host_id":"account","relay_provider":"company","relay_allow_loopback_http":true,"auth":"none","username":"","notifications":true,"remember":true})).unwrap();
+    let mut task = tokio::task::spawn_blocking(move || {
+        let mut missing = serde_json::to_value(&capability).unwrap();
+        missing.as_object_mut().unwrap().remove("oidc");
+        let missing: NotificationSecrets = serde_json::from_value(missing).unwrap();
+        assert_eq!(
+            RelayNotifier::new(config.clone(), missing).err().unwrap(),
+            SIGN_IN_REQUIRED
+        );
+        let notifier = RelayNotifier::new(config, capability).unwrap();
+        let receipt = json!({"batch":wire::b64(&[1;16]),"through":"18","token":wire::b64(&[2;32])});
+        let mut delivery = RelayDelivery::default();
+        delivery.receipt = Some(receipt.clone());
+        let error = notifier
+            .poll(
+                &mut delivery,
+                |_| panic!("unauthorized reply must not deliver"),
+                |_| Ok(()),
+            )
+            .err()
+            .unwrap();
+        assert_eq!(error, SIGN_IN_REQUIRED);
+        assert_eq!(delivery.receipt, Some(receipt));
+        assert!(delivery.received.is_empty());
+    });
+    let (mut socket, _) = tokio::select! { accepted=listener.accept()=>accepted.unwrap(), done=&mut task=>{done.unwrap();panic!("worker ended before request")} };
+    let mut request = Vec::new();
+    loop {
+        let mut b = [0];
+        socket.read_exact(&mut b).await.unwrap();
+        request.push(b[0]);
+        if request.ends_with(b"\r\n\r\n") {
+            break;
+        }
+    }
+    assert!(
+        String::from_utf8(request)
+            .unwrap()
+            .to_lowercase()
+            .contains("authorization: bearer private-bearer\r\n")
+    );
+    socket
+        .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+        .await
+        .unwrap();
+    task.await.unwrap();
+    assert_eq!(c.status().unwrap().state, TrustState::Trusted);
+}

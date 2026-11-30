@@ -6,7 +6,6 @@ use super::{
     wire,
 };
 use crate::{Config, Mode, Notice, Poll, Result};
-use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::{blocking::Client, redirect::Policy};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -22,6 +21,8 @@ pub struct NotificationSecrets {
     context: NotificationContext,
     root: String,
     admission: Option<String>,
+    #[serde(default)]
+    oidc: Option<super::auth::OidcAdmission>,
 }
 impl Drop for NotificationSecrets {
     fn drop(&mut self) {
@@ -52,6 +53,7 @@ impl RelayClient {
                 .clone()
                 .ok_or("Saved relay notification root is missing.")?,
             admission: s.admission.clone(),
+            oidc: s.oidc.clone(),
         })
     }
 }
@@ -167,6 +169,15 @@ impl RelayNotifier {
         {
             return Err("Invalid relay admission credentials.".into());
         }
+        if let Some(oidc) = &secrets.oidc {
+            oidc.validate()?;
+            if secrets.admission.is_some() || oidc.route() != secrets.context.route {
+                return Err("Relay admission belongs to another notification route.".into());
+            }
+        }
+        if !config.relay_provider.is_empty() && secrets.oidc.is_none() {
+            return Err(super::auth::SIGN_IN_REQUIRED.into());
+        }
         let root = Zeroizing::new(wire::unb64(&secrets.root)?);
         crypto::new_poll(&secrets.context, &root, &[0; 32], None)?;
         let context = serde_json::to_vec(&(&config.id, &secrets.context))
@@ -206,6 +217,10 @@ impl RelayNotifier {
             self.config.destination(&notice.destination)?;
         }
         delivery.deliver(deliver, &mut persist)?;
+        let authorization = super::auth::authorization(
+            self.secrets.admission.as_deref(),
+            self.secrets.oidc.as_ref(),
+        )?;
         let root = Zeroizing::new(wire::unb64(&self.secrets.root)?);
         let request = crypto::random_bytes(32)?;
         let headers = crypto::new_poll(
@@ -229,15 +244,15 @@ impl RelayNotifier {
             .get(url)
             .header("Omo-Notification-Request", headers.request_header)
             .header("Omo-Notification-MAC", headers.request_mac);
-        if let Some(password) = &self.secrets.admission {
-            req = req.header(
-                "Authorization",
-                format!("Basic {}", STANDARD.encode(format!("relay:{password}"))),
-            );
+        if let Some(value) = authorization {
+            req = req.header("Authorization", value);
         }
         let response = req
             .send()
             .map_err(|_| "Cannot reach relay notifications.")?;
+        if response.status().as_u16() == 401 && self.secrets.oidc.is_some() {
+            return Err(super::auth::SIGN_IN_REQUIRED.into());
+        }
         if response.status().as_u16() != 200 {
             return Err(format!(
                 "Relay notification check unavailable (HTTP {}).",

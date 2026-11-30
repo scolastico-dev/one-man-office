@@ -17,6 +17,7 @@ mod platform;
 #[cfg(windows)]
 mod preview_profile;
 mod relay;
+mod relay_auth;
 #[cfg(not(target_os = "android"))]
 mod toast_identity;
 mod windows;
@@ -66,6 +67,7 @@ struct Shell {
     #[cfg(target_os = "android")]
     operation: Mutex<()>,
     relay: Mutex<Option<std::sync::Arc<omo_ui_core::relay::RelayConnection>>>,
+    relay_login: Mutex<relay_auth::Login>,
     root: PathBuf,
     /// Hosts the user added: the ui shows pages of these hosts itself.
     link_hosts: std::sync::RwLock<Vec<String>>,
@@ -245,6 +247,7 @@ fn open_connection(
     local_config: Option<Config>,
 ) -> Result<Setup> {
     let state = app.state::<Shell>();
+    relay_auth::cancel(app)?;
     relay::stop(app)?;
     let mut s = state
         .session
@@ -255,6 +258,7 @@ fn open_connection(
         mode: settings.mode,
         origin: settings.origin,
         host_id: String::new(),
+        relay_provider: String::new(),
         relay_allow_loopback_http: false,
         auth: settings.auth,
         username: settings.username,
@@ -403,6 +407,7 @@ async fn disconnect(window: WebviewWindow, app: AppHandle) -> Result<Setup> {
             .map_err(|_| "Local operation state is unavailable.")?;
         #[cfg(not(target_os = "android"))]
         state.desktop.release(&app, None)?;
+        relay_auth::cancel(&app)?;
         relay::stop(&app)?;
         let mut s = state
             .session
@@ -840,6 +845,9 @@ pub fn run() {
             recover,
             local_connect,
             relay::relay_connect,
+            relay_auth::relay_discover,
+            relay_auth::relay_sign_in,
+            relay_auth::relay_sign_in_cancel,
             get_forwards,
             preview_forward,
             expose_forward,
@@ -865,6 +873,7 @@ pub fn run() {
                 #[cfg(target_os = "android")]
                 operation: Mutex::new(()),
                 relay: Mutex::new(None),
+                relay_login: Mutex::new(relay_auth::Login::default()),
                 root,
                 link_hosts: std::sync::RwLock::new(link_hosts),
                 #[cfg(not(target_os = "android"))]

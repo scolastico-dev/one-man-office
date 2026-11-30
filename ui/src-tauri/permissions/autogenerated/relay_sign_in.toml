@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-relay-sign-in"
+description = "Enables the relay_sign_in command without any pre-configured scope."
+commands.allow = ["relay_sign_in"]
+
+[[permission]]
+identifier = "deny-relay-sign-in"
+description = "Denies the relay_sign_in command without any pre-configured scope."
+commands.deny = ["relay_sign_in"]

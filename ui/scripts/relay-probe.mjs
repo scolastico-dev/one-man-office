@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const notifications = process.argv.includes('--notifications');
 const board = process.argv.includes('--board');
-const server = board || notifications;
+const oidc = process.argv.includes('--oidc');
+const server = board || notifications || oidc;
 const work = await mkdtemp(path.join(tmpdir(), 'omo-ui-relay-probe-'));
 const executable = path.join(work, process.platform === 'win32' ? 'relayhost.exe' : 'relayhost');
 const env = { ...process.env, TMPDIR: work, TMP: work, TEMP: work, GOTMPDIR: work };
@@ -51,7 +52,7 @@ function run(command, args, cwd, extraEnv = {}) {
 }
 
 try {
-  if (board) await run('npm', ['--prefix', 'web', 'run', 'build'], root);
+  if (board || oidc) await run('npm', ['--prefix', 'web', 'run', 'build'], root);
   await run('go', server
     ? ['test', '-c', '-o', executable, './internal/server']
     : ['build', '-o', executable, './ui/core/tests/support/relayhost'], root);
@@ -77,7 +78,7 @@ mod android_notifications;
   }
   const library = process.platform === 'win32' ? 'omo_ui_jni_probe.dll' : process.platform === 'darwin' ? 'libomo_ui_jni_probe.dylib' : 'libomo_ui_jni_probe.so';
   const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME,'bin',process.platform === 'win32' ? 'java.exe' : 'java') : 'java';
-  await run('cargo', ['test', '-p', 'omo-ui-core', '--features', 'relay-integration', '--test', notifications ? 'relay_notifications_live' : board ? 'relay_board' : 'relay_native'],
+  await run('cargo', ['test', '-p', 'omo-ui-core', '--features', 'relay-integration', '--test', oidc ? 'relay_oidc' : notifications ? 'relay_notifications_live' : board ? 'relay_board' : 'relay_native'],
     path.join(root, 'ui'), { OMO_UI_RELAY_FIXTURE: executable, ...(notifications ? { OMO_UI_JNI_JAVA: java, OMO_UI_JNI_CLASSES: work, OMO_UI_JNI_LIBRARY: path.join(root,'ui/target/debug',library) } : {}) });
 } catch (error) {
   console.error(error.message);
@@ -86,5 +87,6 @@ mod android_notifications;
   if (stopping) await stopping;
   process.off('SIGINT', onInterrupt);
   process.off('SIGTERM', onInterrupt);
+  if (!work || !path.isAbsolute(work) || path.dirname(work) !== path.resolve(tmpdir()) || !path.basename(work).startsWith('omo-ui-relay-probe-')) throw new Error('Refusing unsafe probe cleanup.');
   await rm(work, { recursive: true, force: true });
 }

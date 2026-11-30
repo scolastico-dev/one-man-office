@@ -2,7 +2,9 @@
 //! The policy (what is omo's, the hosts the user added) is `omo_ui_core::links`.
 #[cfg(not(target_os = "android"))]
 use omo_ui_core::links::{LinkPolicy, outside_target};
-use tauri::{AppHandle, Manager, Url};
+#[cfg(not(target_os = "android"))]
+use tauri::Url;
+use tauri::{AppHandle, Manager};
 
 /// The hosts the user added in the settings, as saved.
 pub fn hosts(app: &AppHandle) -> Vec<String> {
@@ -45,15 +47,15 @@ pub fn open_outside(url: &Url) {
 }
 
 #[cfg(target_os = "linux")]
-fn launch(address: &str) {
-    run("xdg-open", address);
+fn launch(address: &str) -> bool {
+    run("xdg-open", address)
 }
 #[cfg(target_os = "macos")]
-fn launch(address: &str) {
-    run("open", address);
+fn launch(address: &str) -> bool {
+    run("open", address)
 }
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn run(program: &str, address: &str) {
+fn run(program: &str, address: &str) -> bool {
     use std::process::{Command, Stdio};
     // The address always starts with http:// or https://, so it cannot read as an option.
     if let Ok(mut child) = Command::new(program)
@@ -63,11 +65,18 @@ fn run(program: &str, address: &str) {
         .stderr(Stdio::null())
         .spawn()
     {
-        let _ = child.wait();
+        // Some launchers remain alive for the browser's lifetime. Reap separately
+        // so native redemption and cancellation never wait for the browser to close.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        true
+    } else {
+        false
     }
 }
 #[cfg(windows)]
-fn launch(address: &str) {
+fn launch(address: &str) -> bool {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
     let wide = |text: &str| {
@@ -78,7 +87,7 @@ fn launch(address: &str) {
     };
     let (verb, file) = (wide("open"), wide(address));
     // SAFETY: both strings are NUL terminated and live across the call.
-    unsafe {
+    let result = unsafe {
         ShellExecuteW(
             std::ptr::null_mut(),
             verb.as_ptr(),
@@ -86,6 +95,21 @@ fn launch(address: &str) {
             std::ptr::null(),
             std::ptr::null(),
             SW_SHOWNORMAL,
-        );
+        )
+    };
+    result as isize > 32
+}
+
+/// Open only a validated relay browser leg, with launch failure reported to setup.
+#[cfg(not(target_os = "android"))]
+pub(crate) fn open_sign_in(address: &str) -> omo_ui_core::Result<()> {
+    let url = Url::parse(address).map_err(|_| "Invalid relay browser address.")?;
+    if outside_target(&url).is_none() {
+        return Err("Invalid relay browser address.".into());
+    }
+    if launch(address) {
+        Ok(())
+    } else {
+        Err("Cannot open the sign-in browser. Check the system browser configuration.".into())
     }
 }

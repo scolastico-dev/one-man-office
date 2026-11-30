@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-relay-sign-in-cancel"
+description = "Enables the relay_sign_in_cancel command without any pre-configured scope."
+commands.allow = ["relay_sign_in_cancel"]
+
+[[permission]]
+identifier = "deny-relay-sign-in-cancel"
+description = "Denies the relay_sign_in_cancel command without any pre-configured scope."
+commands.deny = ["relay_sign_in_cancel"]

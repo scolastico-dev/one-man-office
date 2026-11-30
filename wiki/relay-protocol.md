@@ -49,6 +49,14 @@ In OIDC mode the stable route is
 Only exact verified issuer/subject determine routing; aliases and email do not.
 Clients retain this route in the existing endpoint cryptographic contexts.
 
+The native UI discovers providers before showing admission controls. It keeps
+handoff redemption material in native memory and admission in protected OS
+storage; setup receives provider names/ids and the resolved route only. It opens
+the exact relay browser URL externally, then uses the private result route for
+its existing key/PIN transcript. Provider sign-in never replaces local PIN/full-key
+acceptance. Reauthentication restores the same endpoint identity and pinned trust;
+missing credentials and 401 never trigger a new ceremony or mode downgrade.
+
 OIDC routing requires one `Authorization: Bearer <credential>` on WebSocket
 upgrade and notification GET. Invalid/expired/missing credentials or Basic
 admission return HTTP 401 with a Bearer challenge. Socket host_id must match

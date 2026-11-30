@@ -33,6 +33,8 @@ var nativeRelayFixture = flag.Bool("native-relay-fixture", false, "serve isolate
 
 var nativeRelayNotificationsFixture = flag.Bool("native-relay-notifications-fixture", false, "exercise headless notification polling without board assets")
 
+var nativeRelayOIDCFixture = flag.Bool("native-relay-oidc-fixture", false, "exercise native OIDC sign-in with a local provider")
+
 func TestNativeRelayBoardFixture(t *testing.T) {
 	if !*nativeRelayFixture {
 		return
@@ -48,6 +50,10 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 	passwordFile := filepath.Join(t.TempDir(), "relay-password")
 	if err := os.WriteFile(passwordFile, []byte("board-fixture-admission"), 0600); err != nil {
 		t.Fatal(err)
+	}
+	var provider *nativeOIDCProvider
+	if *nativeRelayOIDCFixture {
+		provider = newNativeOIDCProvider(t)
 	}
 	var router *relayserver.Server
 	var relayHTTP *http.Server
@@ -65,7 +71,11 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 			t.Fatal(err)
 		}
 		address = listener.Addr().String()
-		router, err = relayserver.New(relayserver.Config{PasswordFile: passwordFile})
+		config := relayserver.Config{PasswordFile: passwordFile}
+		if provider != nil {
+			config = provider.config(t, "http://"+address)
+		}
+		router, err = relayserver.New(config)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -200,7 +210,23 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 	}
 	startHost()
 	password := "board-fixture-admission"
-	if err := s.relay.Connect(relayhost.ConnectOptions{Origin: origin, ClientID: "native-board", Password: &password}); err != nil {
+	loginHost := func() {
+		result, err := s.relay.BeginConnect(t.Context(), relayhost.ConnectOptions{Origin: origin, Provider: "company"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.SignInURL != "" {
+			if err = provider.browser(result.SignInURL, "alice", false); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = s.relay.FinishLogin(t.Context(), result.LoginID, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if provider != nil {
+		loginHost()
+	} else if err := s.relay.Connect(relayhost.ConnectOptions{Origin: origin, ClientID: "native-board", Password: &password}); err != nil {
 		t.Fatal(err)
 	}
 	waitRelayState(t, func() bool { return s.relay.Status().State == "connected" })
@@ -210,7 +236,7 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 	}
 	n := ticket.Number
 	info := func() any {
-		return map[string]any{"origin": origin, "host_id": "native-board", "admission": password, "ticket": n, "terminal": agent.termID}
+		return map[string]any{"origin": origin, "host_id": s.relay.Status().HostID, "admission": password, "ticket": n, "terminal": agent.termID}
 	}
 	encoder := json.NewEncoder(os.Stdout)
 	reply := func(data any, err error) {
@@ -226,12 +252,14 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
 		var command struct {
-			Op    string `json:"op"`
-			AID   string `json:"aid"`
-			PIN   string `json:"pin"`
-			UIID  string `json:"ui_id"`
-			Count int    `json:"count"`
-			Mode  string `json:"mode"`
+			Op      string `json:"op"`
+			AID     string `json:"aid"`
+			PIN     string `json:"pin"`
+			UIID    string `json:"ui_id"`
+			Count   int    `json:"count"`
+			Mode    string `json:"mode"`
+			URL     string `json:"url"`
+			Subject string `json:"subject"`
 		}
 		if err := json.Unmarshal(scanner.Bytes(), &command); err != nil {
 			t.Fatal(err)
@@ -239,6 +267,14 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 		var data any
 		var err error
 		switch command.Op {
+		case "browser":
+			if provider == nil || !strings.HasPrefix(command.URL, origin+"/v1/auth/browser/") {
+				t.Fatal("invalid fixture browser request")
+			}
+			err = provider.browser(command.URL, command.Subject, command.Mode == "denied")
+		case "devices":
+			data, err = s.relay.Devices()
+
 		case "mention":
 			ids := []string{}
 			for range command.Count {
@@ -286,6 +322,9 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 			stopRelay()
 		case "start-relay":
 			startRelay()
+			if provider != nil {
+				loginHost()
+			}
 			waitRelayState(t, func() bool { return s.relay.Status().State == "connected" })
 		case "typed":
 			data = agent.proc.typed()

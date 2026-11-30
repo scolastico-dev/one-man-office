@@ -6,9 +6,9 @@ const source = readFileSync(new URL('../setup/app.js',import.meta.url),'utf8');
 // Run the real setup against a form adapter and resolve on action()'s completed
 // render, rather than waiting a guessed number of event-loop turns.
 async function setup(state, replies = {}) {
-  const elements = new Map(); const fields = new Map(); const calls=[]; let submit; let finish; let update;
+  const elements = new Map(); const fields = new Map(); const calls=[]; let submit; let finish; let update; let actionStarted=false;
   const loaded = new Promise(resolve => { finish=resolve; });
-  const button={set disabled(value){if(!value)finish();}};
+  const button={set disabled(value){if(value)actionStarted=true;else finish();}};
   const local={remove(){this.removed=true}};
   const field=name=>{if(!fields.has(name))fields.set(name,{value:'',checked:false,querySelector(){return local}});return fields.get(name)};
   const listeners = new Map();
@@ -21,12 +21,12 @@ async function setup(state, replies = {}) {
   const element=id=>{if(!elements.has(id)){const node=make(id==='forward-app'?'select':'div');node.addEventListener=(name,fn)=>listeners.set(id+':'+name,fn);elements.set(id,node)}return elements.get(id)};
   const form={elements:{namedItem:field},querySelectorAll(){return [button]},addEventListener(name,fn){if(name==='submit')submit=fn}};
   const document={querySelector(){return form},getElementById:element,createElement:make};
-  const window={__TAURI__:{event:{listen(name,fn){update=fn}},core:{async invoke(name,args){calls.push([name,args]);return Object.hasOwn(replies,name)?replies[name]:state}}},addEventListener(){}};
+  const window={__TAURI__:{event:{listen(name,fn){update=fn}},core:{async invoke(name,args){calls.push([name,args]);const reply=Object.hasOwn(replies,name)?replies[name]:(name==='relay_discover'?{mode:'client-id',providers:[],host_id:null}:state);return typeof reply==='function'?reply(args):reply}}},addEventListener(){}};
   vm.runInNewContext(source,{document,window});
   await loaded;
   return {field,element,local,calls,update(state){update({payload:state})},press(id){listeners.get(id+':click')()},async click(id){
     const completed = new Promise(resolve => { finish=resolve; });
-    listeners.get(id+':click')();await completed;
+    actionStarted=false;listeners.get(id+':click')();if(!actionStarted)finish();await completed;
   },async clickNode(node){
     const completed = new Promise(resolve => { finish=resolve; });
     node.listeners.get('click')();await completed;
@@ -124,7 +124,7 @@ test('relay goes through server, password, device name and options, then stops f
   assert.equal(ui.element('server-relay').hidden,false);
   ui.press('next');
   assert.match(ui.element('problem').textContent,/relay address/);
-  ui.field('relay_origin').value='https://relay.example';ui.field('host_id').value='office';ui.press('next');
+  ui.field('relay_origin').value='https://relay.example/';ui.field('host_id').value='office';await ui.click('next');
   assert.deepEqual(visibleSteps(ui),['secret']);
   assert.equal(ui.element('secret-relay').hidden,false);
   assert.equal(ui.element('secret-direct').hidden,true);
@@ -188,7 +188,7 @@ test('failure events never retry pairing; a new ceremony and saved trust each ne
   ui.update({...state,relay:{phase:'failed'}});
   assert.equal(ui.calls.length,count);
   assert.deepEqual(visibleSteps(ui),['choose']);
-  ui.press('next');ui.press('next');ui.press('next');
+  ui.press('next');await ui.click('next');ui.press('next');
   assert.deepEqual(visibleSteps(ui),['device']);
   ui.press('next');ui.press('next');
   assert.deepEqual(visibleSteps(ui),['host-begin']);
@@ -211,7 +211,7 @@ test('desktop relay connect carries the do-not-close-to-the-tray checkbox',async
   const state={...base,config:{mode:'relay',origin:'https://relay.example',host_id:'office',auth:'none',remember:true,stop_with_window:true},relay:{phase:'failed'}};
   const ui=await setup(state);
   assert.equal(ui.field('stop_with_window').checked,true);
-  for (let i=0;i<6;i++) ui.press('next');
+  ui.press('next');await ui.click('next');for (let i=0;i<3;i++) ui.press('next');
   await ui.click('reconnect');
   assert.equal(ui.calls.at(-1)[0],'relay_connect');
   assert.equal(ui.calls.at(-1)[1].settings.stop_with_window,true);
@@ -321,8 +321,79 @@ test('the connect-automatically choice is on for a fresh form and a config saved
   assert.equal(local.calls.at(-1)[0],'local_connect');
   assert.equal(local.calls.at(-1)[1].settings.auto_connect,false);
   const relay=await setup({...old,config:{mode:'relay',origin:'https://relay.example',host_id:'office',auth:'none',remember:true,auto_connect:false},relay:{phase:'failed'}});
-  for (let i=0;i<6;i++) relay.press('next');
+  relay.press('next');await relay.click('next');for (let i=0;i<3;i++) relay.press('next');
   await relay.click('reconnect');
   assert.equal(relay.calls.at(-1)[0],'relay_connect');
   assert.equal(relay.calls.at(-1)[1].settings.auto_connect,false);
+});
+
+test('OIDC discovery offers configured names without client id or password; sign-in still stops at PIN acceptance',async()=>{
+  const ui=await setup(base,{
+    relay_discover:{mode:'oidc',providers:[{id:'company',name:'Company sign-in'}],host_id:null},
+    relay_sign_in:{mode:'oidc',providers:[{id:'company',name:'Company sign-in'}],host_id:'account'},
+    relay_connect:{...base,config:{mode:'relay',origin:'https://relay.example',host_id:'account',auth:'none',remember:true},relay:{phase:'awaiting_accept',pairing:{pin:'123456',aid:'attempt',public_key:'raw-key'}}},
+  });
+  ui.field('mode').value='relay';ui.press('next');
+  ui.field('relay_origin').value='https://relay.example';
+  await ui.click('next');
+  assert.deepEqual(visibleSteps(ui),['secret']);
+  assert.equal(ui.element('relay-manual').hidden,true);
+  assert.equal(ui.element('secret-relay').hidden,true);
+  assert.equal(ui.element('relay-oidc').hidden,false);
+  const button=ui.element('relay-providers').children[0];
+  assert.equal(button.textContent,'Company sign-in');
+  await ui.clickNode(button);
+  assert.equal(ui.calls.at(-1)[0],'relay_sign_in');
+  assert.equal(ui.calls.at(-1)[1].provider,'company');
+  assert.equal(ui.field('host_id').value,'account');
+  assert.deepEqual(visibleSteps(ui),['device']);
+  ui.press('next');ui.press('next');
+  assert.deepEqual(visibleSteps(ui),['host-begin']);
+  assert.equal(ui.calls.some(([name])=>name==='relay_connect'),false);
+  await ui.click('next');
+  assert.deepEqual(visibleSteps(ui),['accept']);
+  assert.equal(ui.element('pair-pin').textContent,'123456');
+  assert.equal(ui.element('pair-command').textContent,'omo relay pair accept 123456');
+  assert.equal(ui.calls.at(-1)[1].settings.admission,null);
+});
+
+test('failed discovery stays on relay origin and never reveals manual admission',async()=>{
+  const ui=await setup(base,{relay_discover:()=>{throw 'Relay provider discovery failed.'}});
+  ui.field('mode').value='relay';ui.press('next');ui.field('relay_origin').value='https://relay.example';
+  await ui.click('next');
+  assert.deepEqual(visibleSteps(ui),['server']);
+  assert.equal(ui.element('relay-manual').hidden,true);
+  assert.match(ui.element('problem').textContent,/discovery failed/);
+  assert.equal(ui.calls.some(([name])=>name==='relay_connect'),false);
+});
+
+test('cancelled native sign-in stays on provider choices and cannot pair or reconnect',async()=>{
+  let started, rejectLogin;
+  const pending=new Promise(resolve=>{started=resolve});
+  const ui=await setup(base,{
+    relay_discover:{mode:'oidc',providers:[{id:'company',name:'Company sign-in'}],host_id:null},
+    relay_sign_in:()=>new Promise((_,reject)=>{rejectLogin=reject;started()}),
+    relay_sign_in_cancel:()=>{rejectLogin('Relay sign-in cancelled.');return null},
+  });
+  ui.field('mode').value='relay';ui.press('next');ui.field('relay_origin').value='https://relay.example';await ui.click('next');
+  const signing=ui.clickNode(ui.element('relay-providers').children[0]);await pending;
+  assert.equal(ui.element('relay-sign-in-cancel').hidden,false);
+  assert.equal(ui.element('relay-sign-in-cancel').disabled,false);
+  ui.press('relay-sign-in-cancel');await signing;
+  assert.deepEqual(visibleSteps(ui),['secret']);assert.equal(ui.field('host_id').value,'');
+  assert.match(ui.element('problem').textContent,/cancelled/);
+  assert.match(ui.element('relay-sign-in-status').textContent,/Choose a provider/);
+  assert.equal(ui.calls.some(([name])=>name==='relay_connect'),false);
+});
+
+test('native canonical relay origin preserves saved-trust reconnect after alternate spelling',async()=>{
+  const state={...base,config:{mode:'relay',origin:'https://relay.example',host_id:'account',auth:'none',remember:true},relay:{phase:'failed'}};
+  const ui=await setup(state,{relay_discover:{origin:'https://relay.example',mode:'oidc',providers:[{id:'company',name:'Company sign-in'}],host_id:'account'}});
+  ui.press('next');ui.field('relay_origin').value='https://RELAY.EXAMPLE:443/';await ui.click('next');
+  assert.equal(ui.field('relay_origin').value,'https://relay.example');
+  ui.press('next');ui.press('next');ui.press('next');
+  assert.equal(ui.element('reconnect').hidden,false);
+  await ui.click('reconnect');
+  assert.equal(ui.calls.at(-1)[1].settings.new_pair,false);
+  assert.equal(ui.calls.at(-1)[1].settings.origin,'https://relay.example');
 });
