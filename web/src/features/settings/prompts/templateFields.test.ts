@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
-import { EXPORT_FIELDS, PROJECT_FIELDS, TEMPLATE_FIELDS } from './templateFields'
+import { EXPORT_FIELDS, MEMORY_FIELDS, PROJECT_FIELDS, TEMPLATE_FIELDS } from './templateFields'
 
 const PROMPTS = join(import.meta.dirname, '..', '..', '..', '..', '..', 'internal', 'prompts')
 
@@ -23,14 +23,15 @@ test('the field list names exactly the fields of the template data', () => {
   expect(TEMPLATE_FIELDS.map((f) => f.name).sort()).toEqual(structFields('Data').sort())
   expect(PROJECT_FIELDS.map((f) => f.name).sort()).toEqual(structFields('Project').sort())
   expect(EXPORT_FIELDS.map((f) => f.name).sort()).toEqual(structFields('ExportData').sort())
-  for (const f of [...TEMPLATE_FIELDS, ...PROJECT_FIELDS, ...EXPORT_FIELDS]) expect(f.text).not.toBe('')
+  expect(MEMORY_FIELDS.map((f) => f.name).sort()).toEqual(structFields('Memory').sort())
+  for (const f of [...TEMPLATE_FIELDS, ...PROJECT_FIELDS, ...EXPORT_FIELDS, ...MEMORY_FIELDS]) expect(f.text).not.toBe('')
   // The fields of .Export are listed by the page (TemplateFieldsList.test.ts); the entry points to them.
   expect(TEMPLATE_FIELDS.find((f) => f.name === 'Export')!.text).toContain('listed below')
 })
 
 test('every field the default prompts use is in the list', () => {
   const dir = join(PROMPTS, 'defaults')
-  const known = new Set([...TEMPLATE_FIELDS, ...PROJECT_FIELDS, ...EXPORT_FIELDS].map((f) => f.name))
+  const known = new Set([...TEMPLATE_FIELDS, ...PROJECT_FIELDS, ...EXPORT_FIELDS, ...MEMORY_FIELDS].map((f) => f.name))
   const used = new Set<string>()
   for (const file of readdirSync(dir)) {
     const text = readFileSync(join(dir, file), 'utf8')

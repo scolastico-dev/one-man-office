@@ -33,6 +33,14 @@ export const TEMPLATE_FIELDS: readonly TemplateField[] = [
     name: 'Repositories',
     text: 'For a task without a project: every project omo knows, to read but not change; walk them with range (ID, Name, Folder).',
   },
+  {
+    name: 'MemoryMode',
+    text: "The memory mode (omo or off); only the memory prompts get it.",
+  },
+  {
+    name: 'Memories',
+    text: "For the memory prompt of mode omo: the memories that match the agent's scope; walk them with range (ID, Title, Scope).",
+  },
   { name: 'CEOEnabled', text: 'True when the CEO is on.' },
   { name: 'CEOMayApprove', text: 'True when the CEO may approve stories.' },
   { name: 'CEOTicketsNeedApproval', text: "For the CEO: true when the tickets it creates wait for the user's approval." },
@@ -67,6 +75,13 @@ export const EXPORT_FIELDS: readonly TemplateField[] = [
   { name: 'Commit', text: 'The commit omo pushed.' },
   { name: 'Branch', text: 'The branch omo pushed it to.' },
   { name: 'Base', text: 'The branch the pull request targets.' },
+]
+
+/** The fields of one memory inside `range .Memories`. */
+export const MEMORY_FIELDS: readonly TemplateField[] = [
+  { name: 'ID', text: "The memory's id, for omo ai memory show." },
+  { name: 'Title', text: "The memory's title." },
+  { name: 'Scope', text: 'Where it belongs: global, or the projects it is for.' },
 ]
 
 /** The fields of one project inside `range .Projects` (and `range .Repositories`, which sets ID, Name and Folder). */

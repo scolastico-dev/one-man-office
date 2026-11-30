@@ -105,7 +105,23 @@ Per role (CEO, Product manager, Developer, Reviewer, Export):
   server checks it when you save.
 
 **Messages**: the short texts omo types into running agents: Start, Restart,
-Handoff, Wait timeout, Wait investigate, Stalled, Question reminder.
+Handoff, Wait timeout, Wait investigate, Stalled, Question reminder, and the
+two memory prompts. Which of the memory prompts an agent gets depends on the
+[memory mode](#memory): in mode `omo`, **Memory rules (omo)** tells it not to
+use its provider's memory features or write memory files, to save memories
+with `omo ai memory save` (`--global` or `--project`), to remove one that is
+no longer needed when a save is refused at the limit, and lists the id, title
+and scope of the memories that match it (the global ones and those of its
+ticket's projects; a task without a project gets the global ones; the CEO gets
+the global ones and those of every project) with `omo ai memory show ID` to
+read one; in mode `off`, **Memory rules (off)** tells it to store no memories
+with provider features and to edit only an existing `AGENTS.md` or
+`CLAUDE.md` (or one a ticket asks for). Either text is added to the role's
+instructions, after your own instructions and the skill sets, at every start
+of every agent (CEO, product manager, developer, reviewer and export jobs),
+also when you changed the role's prompt; the list is read at the start and not
+updated in a running session. In mode `provider` nothing is added. The
+templates use `MemoryMode` and `.Memories` (each with `ID`, `Title`, `Scope`).
 
 Agents run as you and can read these files: nothing written here is a secret
 from them.
@@ -428,6 +444,10 @@ the field (`memory.mode`, `memory.max_global`, `memory.max_per_project`).
 | `mode` | `provider` | `provider`: agents use the memory features of their own program, omo does nothing special (nothing changes for existing homes). `omo`: memories live in omo's memory store and are saved with `omo ai memory save`. `off`: no memories. |
 | `max_global` | 20 | How many global memories omo keeps (1 to 1000). |
 | `max_per_project` | 20 | How many memories one project may have (1 to 1000); a memory of several projects counts for each of them. |
+
+What agents are told about memories at every start depends on the mode (the
+prompts **Memory rules (omo)** and **Memory rules (off)**, see
+[Prompts](#prompts); nothing in mode `provider`).
 
 In mode `omo`, agents save, show, list and remove memories (see
 [Memories](cli.md#memories)). A save is refused while the limit of the

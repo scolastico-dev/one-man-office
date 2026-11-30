@@ -36,6 +36,8 @@ var engineFields = map[string][]string{
 	"wait-investigate":  {"Name", "Role", "Ticket", "WaitTimeout", "Timeouts"},
 	"stalled":           {"Name", "Role", "Ticket", "Silent"},
 	"question-reminder": {"Question", "Ticket"},
+	"memory-omo":        {"MemoryMode", "Memories"},
+	"memory-off":        {"MemoryMode"},
 }
 
 func TestSampleDataUsesOnlyEngineFields(t *testing.T) {

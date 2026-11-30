@@ -857,3 +857,67 @@ func TestRangeOverRepositoriesIsAllowed(t *testing.T) {
 		t.Fatal("range over another field was accepted")
 	}
 }
+
+func memoryData(mode string, memories ...Memory) Data {
+	return Data{MemoryMode: mode, Memories: memories}
+}
+
+func TestMemoryPromptsAreMessagePrompts(t *testing.T) {
+	for _, name := range []string{"memory-omo", "memory-off"} {
+		if Kind(name) != "message" {
+			t.Errorf("%s has kind %q, want message", name, Kind(name))
+		}
+		if strings.TrimSpace(Defaults()[name]) == "" {
+			t.Errorf("%s has no default text", name)
+		}
+	}
+}
+
+func TestMemoryOmoPromptTeachesTheStore(t *testing.T) {
+	out, err := RenderBounded("memory-omo", Defaults()["memory-omo"], memoryData("omo",
+		Memory{ID: "aa11", Title: "Tests need Postgres", Scope: "global"},
+		Memory{ID: "bb22", Title: "Use make db", Scope: "projects web, api"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"MEMORY.md", "omo ai memory save", "--global", "--project", "omo ai memory remove ID",
+		"omo ai memory show ID", "omo ai memory list",
+		"aa11  Tests need Postgres  (global)", "bb22  Use make db  (projects web, api)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("memory-omo lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestMemoryOmoPromptSaysWhenThereAreNone(t *testing.T) {
+	out, err := RenderBounded("memory-omo", Defaults()["memory-omo"], memoryData("omo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "no memories") {
+		t.Errorf("an empty list is not said plainly:\n%s", out)
+	}
+}
+
+func TestMemoryOffPromptAllowsOnlyAgentsFiles(t *testing.T) {
+	out, err := RenderBounded("memory-off", Defaults()["memory-off"], memoryData("off"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"AGENTS.md", "CLAUDE.md", "already exists", "ticket asks"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("memory-off lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "omo ai memory") {
+		t.Errorf("memory-off names the omo memory commands:\n%s", out)
+	}
+}
+
+func TestRangeOverMemoriesIsAllowed(t *testing.T) {
+	if _, err := RenderBounded("memory-omo", "{{range .Memories}}{{.ID}}{{end}}", memoryData("omo", Memory{ID: "x"})); err != nil {
+		t.Error(err)
+	}
+}
