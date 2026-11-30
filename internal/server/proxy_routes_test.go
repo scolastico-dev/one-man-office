@@ -340,7 +340,7 @@ func TestProxyReservedEndpointsAndBoard(t *testing.T) {
 	// Exact board sockets remain on the board despite a last-forward cookie.
 	h.Set("Upgrade", "websocket")
 	h.Set("Connection", "Upgrade")
-	for path, want := range map[string]int{"/api/agents/missing/terminal": 503, "/api/terminals/missing/socket": 404} {
+	for path, want := range map[string]int{"/api/agents/missing/terminal": 503, "/api/terminals/missing/socket": 404, "/api/ui/device": 400, "/api/ui/device/missing/streams/missing": 400} {
 		wantStatus(t, proxyRequest(t, b, "GET", path, "", h).StatusCode, want)
 		// They remain board sockets even if a client sends a proxy Referer.
 		h.Set("Referer", b.srv.URL+f.BasePath)

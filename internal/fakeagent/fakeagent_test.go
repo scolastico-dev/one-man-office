@@ -571,7 +571,7 @@ func TestMCPToolsOpListsTheToolsOfTheSession(t *testing.T) {
 		t.Fatalf("code %d\n%s", res.code, res.out)
 	}
 	contains(t, res.out, "fake: mcp tools: ")
-	contains(t, res.out, "comment, comments, done, ")
+	contains(t, res.out, "comment, comments, device_list, device_port_close, device_port_open, done, ")
 	if strings.Contains(res.out, " wait") {
 		t.Fatalf("a command line only tool is listed:\n%s", res.out)
 	}

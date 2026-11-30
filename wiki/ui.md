@@ -1005,3 +1005,32 @@ browser controls. Related app windows keep the same preference. On Android,
 Back and Forward restore each entry's preference, including after visiting the
 board through a notification; opening the same address again can use a different
 preference.
+
+
+## Reaching the UI computer from an external core
+
+Desktop UI port sharing lets agents on an external omo host reach TCP targets
+on the UI computer. It works with direct and relay connections. Sharing starts
+off. Manual mode exposes only targets the user names; agents use their listed
+addresses but cannot add more. Agents mode also lets agents request loopback
+ports. Other hosts on the UI computer's network require approval on that UI,
+unless the user already named that exact host and port. UI may refuse any dial.
+Android does not offer this feature.
+
+On the core host, use `omo ai device list` to see connected device names, modes,
+targets and loopback addresses. `omo ai device port open 3000 --device laptop`
+creates a forward in agents mode; `omo ai device port close 3000 --device laptop`
+closes a forward created by that agent. Use `nas.local:8080` for a network target
+or `'[::1]:3000'` for IPv6. Omit `--device` only when exactly one connected UI has
+port sharing on. Successful open checks the target first, using a short-lived
+TCP connection, then prints an address such as `127.0.0.1:49152` **on the core
+host**. Programs on that host can connect to it. This is independent of
+`omo ai proxy`, which publishes HTTP apps through the board.
+
+Turning sharing off, removing a named target or disconnecting the UI closes its
+listeners and open connections. An unanswered network approval fails after
+60 seconds; a connection request fails after 20 seconds. No host access opens
+before approval, and the UI always checks its own policy before dialing.
+The channel reserves a separate terminal on/off setting; terminal execution is
+not part of the port-sharing protocol. Native integration details are in the
+[device wire contract](ui-api.md#ui-device-channel-desktop).

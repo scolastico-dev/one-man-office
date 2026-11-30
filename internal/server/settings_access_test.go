@@ -104,6 +104,8 @@ func newAccessFixture(t *testing.T) *accessFixture {
 			"DELETE /api/prompts/{name}":  "/api/prompts/pm",
 		},
 		bodies: map[string]any{
+			"POST /api/devices/ports/open":    api.UIDevicePortRequest{Port: 3000},
+			"POST /api/devices/ports/close":   api.UIDevicePortRequest{Port: 3000},
 			"POST /api/tickets/{n}/follow-up": api.FollowUpRequest{Role: "developer", Comment: "Rebase onto main"},
 			"POST /api/projects":              api.CreateProject{Path: newRepo(t), Name: "evil"},
 			"PATCH /api/projects/{id}":        map[string]any{"enabled": false},
@@ -230,6 +232,12 @@ func TestSettingsRouteTableAccess(t *testing.T) {
 						rec = socketDo(t, s, method, path, body, sessions[role])
 					}
 					switch {
+					case row.access == agentWrite && fam == "devices":
+						// Agents reach device selection; no UI is connected in this fixture.
+						text := rec.Body.String()
+						if rec.Code != http.StatusConflict || errorCode(t, rec.Body) != api.CodeConflict || !strings.Contains(text, "select a connected device") {
+							t.Errorf("%s as %s: want device-selection conflict, got %d: %s", row.pattern, role, rec.Code, rec.Body)
+						}
 					case row.access == agentWrite && fam == "proxy":
 						want := http.StatusNoContent
 						if method == http.MethodPost {
@@ -386,6 +394,10 @@ func TestSettingsRoutesInTable(t *testing.T) {
 	// board's rule for comments (TestImageRoutesInTable), and the removal of
 	// a project from a ticket.
 	nonUserRows := map[string]routeAccess{
+		// Device settings and stream admission remain user-only; agents select/use ports.
+		"GET /api/devices":              agentRead,
+		"POST /api/devices/ports/open":  agentWrite,
+		"POST /api/devices/ports/close": agentWrite,
 		// Maintenance is available only to the user and CEO (TestMaintenanceAccess).
 		"POST /api/maintenance/repository": ceoMaintenance,
 		"POST /api/maintenance/project":    ceoMaintenance,

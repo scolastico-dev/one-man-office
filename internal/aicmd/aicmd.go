@@ -188,6 +188,7 @@ func Commands() []Command {
 	out = append(out, maintenanceCommands()...)
 	out = append(out, imageCommands()...)
 	out = append(out, proxyCommands()...)
+	out = append(out, deviceCommands()...)
 	out = append(out, memoryCommands()...)
 	out = append(out, lspCommands()...)
 	return out
@@ -204,6 +205,8 @@ func Groups() []Group {
 		{Path: []string{"image"}, Use: "image", Short: "Images on tickets: add one, then write its reference into a comment or description", Example: "  omo ai image add 12 ./screenshot.png"},
 		{Path: []string{"lsp"}, Use: "lsp", Short: "Language-server issues omo reports in your worktree", Example: "  omo ai lsp confirm TOKEN"},
 		{Path: []string{"memory"}, Use: "memory", Short: "omo's memory store: save, show, list and remove memories", Example: "  omo ai memory list"},
+		{Path: []string{"device"}, Use: "device", Short: "Reach ports on connected UI computers", Example: "  omo ai device list"},
+		{Path: []string{"device", "port"}, Use: "port", Short: "Open and close UI-computer targets", Example: "  omo ai device port open 3000"},
 		{Path: []string{"proxy"}, Use: "proxy", Short: "Register, list and remove web UI forwards", Example: "  omo ai proxy add --port 5173 --name \"dev server\""},
 	}
 }

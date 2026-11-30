@@ -2,8 +2,8 @@
 
 Native UI clients load the board from their configured omo server. These
 additive endpoints support capability discovery and system notification
-polling without a second notification queue, plus a desktop forward tunnel over
-WebSockets. Shared Go wire types live in `internal/api/ui.go`. The board's `web/src/api/types.ts` mirrors
+polling without a second notification queue, plus desktop forward tunnels and a
+reverse device channel over WebSockets. Shared Go wire types live in `internal/api/ui.go`. The board's `web/src/api/types.ts` mirrors
 `UICapabilities`, `UINotification`, `UINotificationFeed` and
 `UINotificationCursorReset`; `web/src/api/types.test.ts` guards field parity
 with the Go API types. Notification IDs and all feed and recovery cursors
@@ -11,7 +11,8 @@ are strings in both languages.
 
 ## Authentication and access
 
-All endpoints are **user-only**, over the normal API transport:
+All `/api/ui/...` endpoints are **user-only**, over the normal API transport.
+The separate `/api/devices` agent routes are documented in the device section:
 
 - Token mode: `Authorization: Bearer <login token>`.
 - Basic mode: HTTP Basic authentication with the configured credentials.
@@ -43,11 +44,12 @@ poll and display system notifications sends:
 The server returns its own list:
 
 ```json
-{"features":["ui.capabilities.v1","ui.notifications.poll.v1","ui.forwards.tunnel.v1","ui.browser.tunnel.v1"]}
+{"features":["ui.capabilities.v1","ui.notifications.poll.v1","ui.forwards.tunnel.v1","ui.browser.tunnel.v1","ui.device.v1"]}
 ```
 
 | Flag | Meaning |
 |---|---|
+| `ui.device.v1` | Desktop UI control channel and reverse TCP streams from core to the UI computer. |
 | `ui.capabilities.v1` | This capability exchange contract is supported. |
 | `ui.notifications.poll.v1` | The incremental GET feed below is supported. |
 | `ui.browser.tunnel.v1` | Arbitrary TCP destinations for the native proxy browser; DNS and target connections belong to the core. |
@@ -298,3 +300,191 @@ another caller's notifications, or reads/changes the bell's marker.
 existing mention-list and user-reading semantics. Reading the bell also
 never consumes this feed. Capability exchange does not change the browser
 client or its desktop notification setting.
+
+## UI device channel (desktop)
+
+`ui.device.v1` lets a desktop UI give an external core access to TCP targets
+reachable **from that UI computer**. Core does not resolve or dial these targets.
+Android must not offer or advertise it. Port sharing and terminal access default
+to off in the client. This contract only reserves the terminal setting; it does
+not implement a terminal transport or execute terminal commands.
+
+### Control connection and settings
+
+Open `GET /api/ui/device` with required WebSocket subprotocol `ui.device.v1`.
+Use the configured core's user credentials, including when transported through
+the relay. Normal Host and Origin checks apply before upgrade; native clients
+omit Origin. Agent sessions receive HTTP 403 on this and the stream route.
+These sockets are reserved board sockets, so app Referer/cookie routing cannot
+redirect them to a Web UI forward. Missing protocol returns 400; authentication
+failures retain 401/403. There is no query-string credential or target selector.
+
+Send this **text JSON** message within 20 seconds after upgrade, and resend a
+complete snapshot whenever settings change:
+
+```json
+{"type":"announce","name":"work laptop","port_mode":"manual","targets":[{"port":3000},{"host":"nas.local","port":8080}],"terminal":false}
+```
+
+| Field | Contract |
+|---|---|
+| `name` | Unique among connected devices, case-sensitive, 1–80 UTF-8 bytes, no surrounding whitespace, NUL or line breaks. Duplicate names are refused. |
+| `port_mode` | `off` (default if omitted), `manual`, or `agents`. |
+| `targets` | Complete user-named/approved allowlist, at most 128 distinct host/port pairs; omitted/null means empty. |
+| `targets[].host` | Omitted/empty means `127.0.0.1` on the UI computer. DNS name, IPv4 or unbracketed IPv6 literal, without a zone, scheme, path or port. Names are lowercased and one trailing dot is removed; IPs use canonical spelling, with IPv4-mapped IPv6 unmapped. |
+| `targets[].port` | Integer 1–65535. |
+| `terminal` | Boolean, false if omitted. Reserved for the separate terminal protocol; no terminal capability is advertised here. |
+
+Core replies **after** applying the complete snapshot and closing revoked
+listeners/connections:
+
+```json
+{"type":"announced","device":{"id":"<device-id>","name":"work laptop","port_mode":"manual","targets":[{"host":"127.0.0.1","port":3000},{"host":"nas.local","port":8080}],"terminal":false,"forwards":[{"target":{"host":"127.0.0.1","port":3000},"address":"127.0.0.1:49152"},{"target":{"host":"nas.local","port":8080},"address":"127.0.0.1:49153"}]}}
+```
+
+`id` is an opaque, connection-scoped identifier. A reconnect gets a new ID.
+`address` is a random-port TCP listener on **the core host's IPv4 loopback**.
+It is not a browser URL or an address on the UI computer. `forwards` and
+`targets` are always arrays in device records. A dynamic forward may also carry
+`owner`, the creating agent's display name (or `user`); session credentials are
+never returned. Settings are ephemeral and not written to core configuration.
+
+Manual mode publishes exactly the named targets. Agents may use their addresses
+but cannot add or remove targets. Agents mode also publishes named targets and
+lets agents create dynamic forwards. Off publishes none, even with a retained
+allowlist. Removing a named target closes its listener and active connections.
+Switching agents to manual removes dynamic targets absent from the new list.
+Switching off closes everything. A new snapshot cancels all pending approval
+and connection requests evaluated against the previous snapshot. Invalid
+snapshots preserve the last acknowledged settings and listeners, returning:
+
+```json
+{"type":"error","code":"validation","reason":"port_mode must be off, manual or agents"}
+```
+
+Control messages in either direction are text JSON objects, at most 131072 bytes,
+with a string `type`. Request IDs are at most 128 bytes; refusal/approval
+reasons are at most 1024 bytes. Larger IDs/reasons get a `validation` error
+without echoing the overlong field. Unknown fields are ignored for additive evolution. Unknown
+types get `error` with `bad_request`; unknown/expired/already answered request
+IDs get `error` with `not_found` and the original `id`. Invalid JSON closes with
+1007; binary control messages close with 1003; oversized messages close the
+connection. The client must keep reading while any request is outstanding.
+No application-level heartbeat or replay/resume is defined; WebSocket controls
+are permitted. A control write stalled for 20 seconds ends the channel.
+
+### Network approval
+
+In agents mode, a request for a target other than a literal loopback address
+(`127.0.0.0/8`, `::1`, including canonicalized mapped IPv4) or exactly `localhost`
+requires approval unless that exact host/port is already named or has a live
+forward. No DNS resolution is used to infer loopback; other spellings/aliases
+need approval. Core sends:
+
+```json
+{"type":"approve","id":"<request-id>","target":{"host":"nas.local","port":8080}}
+```
+
+UI asks its user, then sends one answer:
+
+```json
+{"type":"approval","id":"<request-id>","approved":true}
+```
+
+Denial uses `approved:false` (also the default if omitted), optionally with a
+plain-text `reason`. No listener or target stream opens before approval. The
+request expires after **60 seconds**, or sooner on caller cancellation, settings
+change, disconnect or shutdown. Late/duplicate answers cannot revive it.
+Approval is scoped to the target of that request. The resulting forward is
+usable by other agents while live; closing it requires fresh approval for a
+later open unless the user names it in a new snapshot. An approval does not
+change the UI's settings automatically. UI remains the authority on every dial,
+including named/loopback targets, and can still refuse the connection below.
+Concurrent approvals do not block other channel requests or API reads.
+
+### Opening a TCP stream
+
+For each accepted core-loopback connection, core sends:
+
+```json
+{"type":"connect","id":"<stream-id>","target":{"host":"127.0.0.1","port":3000}}
+```
+
+UI checks its **current** local policy and dials the exact target on its computer.
+Only after the dial succeeds, open a separate authenticated WebSocket:
+
+`GET /api/ui/device/{device-id}/streams/{stream-id}`
+
+Its required subprotocol is `ui.device.stream.v1`. Both IDs must match a live,
+unclaimed core request. No target or destination may be substituted through the
+URL. User auth/Host/Origin gates apply again. Unknown, expired, duplicate or
+revoked streams return HTTP 404; missing subprotocol returns 400. The admission
+budget is **20 seconds** from the connect request, including UI dialing.
+A stream may outlive that admission budget once accepted.
+
+If dialing or policy checks fail, send on the control channel instead:
+
+```json
+{"type":"refused","id":"<stream-id>","reason":"connection refused"}
+```
+
+A missing reason gets a generic refusal. It fails the waiting open with 503,
+or closes the waiting local TCP connection. A raw TCP listener cannot convey a
+structured error; callers see EOF/reset. The agent **port open API probes a
+stream before publishing/returning an address**, so a UI refusal is an API error
+instead of an address that hangs. This probe opens and immediately closes a
+real target connection. UI implementations must support it. Even an idempotent
+open probes again. The actual subsequent local connection uses a fresh stream.
+There is no guarantee a target remains reachable between probe and use.
+
+Stream messages are **binary only**, each at most **65536 bytes**. Concatenate
+payloads in order; boundaries have no TCP meaning. Empty binary messages carry
+no bytes. Text/oversized messages fail that stream. Compression is not
+negotiated. Data stays opaque, including TLS, and outer credentials never enter
+it. Pumps use bounded buffers and backpressure, without whole-stream buffering.
+Closing either stream endpoint or the local TCP connection ends both directions;
+no half-close, replay or reconnect is provided. Reusing a forward is cancelled if that forward is closed during the open probe.
+Revoking a forward, closing its
+control channel or shutting down core closes listeners and established streams.
+
+Core bounds each channel to 128 forwards/named targets, 128 pending requests,
+a 64-message control queue, and 256 connection endpoints per forward (each
+accepted TCP connection reserves two endpoints, including before its return
+stream arrives). At most 32 device channels may be
+connected. Capacity errors fail requests rather than growing an unbounded queue.
+
+### Agent API, CLI and MCP
+
+The following ordinary JSON routes admit user and authenticated agent sessions;
+none can change device settings:
+
+| Route | Request/response |
+|---|---|
+| `GET /api/devices` | `{ "devices": [<device records above>] }`, sorted by name; empty is `[]`. |
+| `POST /api/devices/ports/open` | `{ "device":"work laptop", "host":"127.0.0.1", "port":3000 }`; success 200 with `{ "target":{"host":"127.0.0.1","port":3000}, "address":"127.0.0.1:49152", "owner":"agent name" }`. |
+| `POST /api/devices/ports/close` | Same selection/target input; success 200 `{}` after listener/connection revocation. |
+
+`device` is an optional exact name. Without it, select the only connected device
+whose ports are on. Zero/multiple eligible devices, or an unknown name, returns
+409 with connected names and a request to select `--device`. Manual/off open
+returns 403 naming the mode and available named targets. Invalid host/port
+returns 422. Denied approval returns 403; timeout, refusal, cancellation, changed
+settings, resource exhaustion or disconnect returns 503. Existing forwards are
+reused after probing. Close returns 404 for a missing target and 403 for a named
+forward or another agent session's forward. User may close any dynamic forward.
+Agent-created listeners last until explicitly closed, settings revocation or
+device disconnect; they do not belong to a ticket or the Web UI proxy registry.
+
+```sh
+omo ai device list
+omo ai device port open 3000 --device "work laptop"
+omo ai device port open nas.local:8080 --device "work laptop"
+omo ai device port close '[::1]:3000' --device "work laptop"
+```
+
+Shared MCP tools are `device_list`, `device_port_open`, `device_port_close`.
+Port tools take `target` as `[HOST:]PORT` and optional `device`; bracket IPv6 in
+this string. CLI/MCP output prints the local core address. Local programs on the
+core host can use that address without additional authentication; enabling
+sharing grants that host access. This is TCP forwarding, independent of the
+HTTP Web UI proxy and its cookies, URLs and grants.
