@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -42,5 +43,54 @@ func TestRelayNoticesCoverEveryLinkedModule(t *testing.T) {
 		if strings.Contains(text, unwanted) {
 			t.Errorf("relay notices hold %q, which the relay does not link", unwanted)
 		}
+	}
+}
+
+// TestNestedLicencesOfLinkedPackagesAreIncluded checks, apart from the tool's
+// own walk, that every licence file in a linked package's folder below its
+// module root (go-jose's json package keeps a BSD licence of its own) has its
+// text in the notices.
+func TestNestedLicencesOfLinkedPackagesAreIncluded(t *testing.T) {
+	root := filepath.Join("..", "..")
+	out := filepath.Join(t.TempDir(), "RELAY_THIRD_PARTY_NOTICES")
+	if err := run(options{out: out, target: "./cmd/omo-relay", program: "omo-relay", dir: root}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "list", "-deps", "-f", `{{with .Module}}{{if not .Main}}{{.Dir}}{{end}}{{end}}	{{.Dir}}`, "./cmd/omo-relay")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	listed, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for line := range strings.Lines(string(listed)) {
+		f := strings.Split(strings.TrimRight(line, "\r\n"), "\t")
+		if len(f) != 2 || f[0] == "" || f[0] == f[1] {
+			continue
+		}
+		for dir := f[1]; dir != f[0] && len(dir) > len(f[0]); dir = filepath.Dir(dir) {
+			files, err := licenceFiles(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range files {
+				body, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				found++
+				if !strings.Contains(string(raw), strings.TrimSpace(string(body))) {
+					t.Errorf("notices lack the licence text of %s", filepath.Join(dir, name))
+				}
+			}
+		}
+	}
+	if found == 0 {
+		t.Error("no nested licence file found; go-jose's json package should have one")
 	}
 }
