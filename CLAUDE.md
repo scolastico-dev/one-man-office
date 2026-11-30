@@ -99,7 +99,7 @@ Package map (`internal/`):
 | `oldhome` | the upgrade from omo 0.11 and older: `Find` lists the old home, offices and worktrees, `Remove` deletes exactly that, `DisableUpdateCheck`; used only by `cli` |
 | `gittest`, `testpath` | test support: `gittest.Isolate` keeps tests away from the developer's git configuration; `testpath.Without` hands a started omo a `PATH` without the real agent programs |
 
-Default role prompts reserve supervisor mentions and questions for clarifications and decisions the agent cannot make itself; progress needs no supervisor message, and useful notes may be comments without mentions. This includes the CEO on user-supervised tickets. `TestRolePromptsReserveSupervisorNotificationsForQuestions` guards all four roles; omo's own notifications are independent of this prompt rule.
+Default role prompts reserve supervisor mentions and questions for clarifications and decisions the agent cannot make itself; progress needs no supervisor message, and useful notes may be comments without mentions. Questions only the user can answer go directly to the user (`omo ai ask N --to user` or an `@user` comment), without a CEO or PM relay. The CEO resolves internal coordination, such as dependencies between tickets and contracts between them; the PM coordinates within its story. The blocked-wait reminder and shared CLI/MCP ask help teach the same routing. This includes the CEO on user-supervised tickets. `TestRolePromptsReserveSupervisorNotificationsForQuestions` guards all four roles; omo's own notifications are independent of this prompt rule.
 
 ## Frontend (`web/`)
 
