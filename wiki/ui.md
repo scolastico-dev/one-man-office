@@ -1067,7 +1067,7 @@ nobody allowed, off refuses all, and a refusal tells the host why. When the host
 asks for a network target the Connection screen opens with a question naming the
 host, who asks (an agent's name, or `user`) and the target; **Allow** adds the
 target for this connection, **Deny** refuses, and no answer within 60 seconds
-refuses. A new setting withdraws open questions and ends every stream that is no
+refuses. After an Allow the host asks again whenever it opens that target again (its forward was closed or the first open failed); only listed and loopback targets never ask. A new setting withdraws open questions and ends every stream that is no
 longer allowed at once; turning sharing off closes the channel.
 
 The channel and its streams also end on disconnect, on a reconnect with another

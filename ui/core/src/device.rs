@@ -398,15 +398,20 @@ fn approval(
         let _ = out.send(answer(false, "invalid target"));
         return;
     };
-    let needs = shared
-        .inner
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .policy
-        .needs_approval(&target);
+    let (agents, needs) = {
+        let inner = shared.inner.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            inner.policy.ports.mode == PortMode::Agents,
+            inner.policy.needs_approval(&target),
+        )
+    };
+    if !agents {
+        let _ = out.send(answer(false, "this computer is not shared with agents"));
+        return;
+    }
     if !needs {
-        // Approval exists for agents mode only; a target that is already allowed needs none.
-        let _ = out.send(answer(false, "this computer does not ask for this target"));
+        // Loopback and named targets are always allowed in agents mode: nothing to ask.
+        let _ = out.send(approval_message(&id, true, ""));
         return;
     }
     let owner = clean_reason(value["owner"].as_str().unwrap_or(""));

@@ -176,9 +176,13 @@ impl Policy {
             }
         }
     }
-    /// A request for approval is meaningful only in agents mode, for a target nothing allows yet.
+    /// The host asks for this target in agents mode. A target nobody named and that is not
+    /// loopback needs the user's consent every time the host asks, also after an earlier Allow:
+    /// the host asks again only when its forward is gone or its first open failed.
     pub fn needs_approval(&self, target: &PortTarget) -> bool {
-        self.ports.mode == PortMode::Agents && !self.allows(target)
+        self.ports.mode == PortMode::Agents
+            && !target.is_loopback()
+            && !self.ports.targets.contains(target)
     }
     pub fn approve(&mut self, target: PortTarget) {
         if self.ports.mode == PortMode::Agents && !self.approved.contains(&target) {
@@ -266,7 +270,9 @@ mod tests {
         assert!(p.needs_approval(&t("nas.local", 22)));
         p.approve(t("nas.local", 22));
         assert!(p.allows(&t("nas.local", 22)));
-        assert!(!p.needs_approval(&t("nas.local", 22)));
+        assert!(p.needs_approval(&t("nas.local", 22)), "a later open asks again");
+        assert!(!p.needs_approval(&t("nas.local", 8080)));
+        assert!(!p.needs_approval(&t("", 1)));
     }
     #[test]
     fn off_allows_nothing_and_other_modes_end_approvals() {

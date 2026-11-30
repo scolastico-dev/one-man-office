@@ -533,3 +533,22 @@ async fn a_refusal_of_the_host_is_reported_and_an_unknown_message_is_ignored() {
         .unwrap();
     channel.close().await;
 }
+
+#[tokio::test]
+async fn a_reopen_of_an_approved_target_asks_again_and_named_or_loopback_targets_never_ask() {
+    let mut host = host().await;
+    let asks = approver(true);
+    let (channel, mut control, _) = start(&mut host, ports(PortMode::Agents, vec![target("nas.local", 8080)]), asks.clone()).await;
+    for id in ["a1", "a2"] {
+        say(&mut control, json!({"type":"approve","id":id,"target":{"host":"nas.local","port":22}})).await;
+        let answer = text(&mut control).await;
+        assert_eq!((answer["id"].as_str(), answer["approved"].as_bool()), (Some(id), Some(true)));
+    }
+    assert_eq!(asks.1.lock().unwrap().len(), 2, "each open of a network target is the user's choice");
+    for (id, host_name, port) in [("n1", "nas.local", 8080), ("l1", "127.0.0.1", 5)] {
+        say(&mut control, json!({"type":"approve","id":id,"target":{"host":host_name,"port":port}})).await;
+        assert_eq!(text(&mut control).await["approved"], true);
+    }
+    assert_eq!(asks.1.lock().unwrap().len(), 2, "named and loopback targets ask nobody");
+    channel.close().await;
+}

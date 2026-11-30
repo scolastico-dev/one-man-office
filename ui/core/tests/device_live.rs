@@ -266,6 +266,17 @@ async fn the_host_reaches_exactly_what_the_setting_allows_and_asks_for_the_rest(
     let allowed: Value = serde_json::from_str(allowed["body"].as_str().unwrap()).unwrap();
     through(allowed["address"].as_str().unwrap(), b"approved host").await;
 
+    // Closing the forward and opening it again asks the user again, and the reopen works.
+    f.command(json!({"op":"device-close","agent":true,"host":"0.0.0.0","port":other}));
+    assert_eq!(f.command(json!({"op":"device-result"}))["status"], 200);
+    f.command(json!({"op":"device-open","agent":true,"host":"0.0.0.0","port":other}));
+    let (_, answer) = questions.recv().await.unwrap();
+    answer.send(true).unwrap();
+    let again = f.command(json!({"op":"device-result"}));
+    assert_eq!(again["status"], 200, "{again}");
+    let again: Value = serde_json::from_str(again["body"].as_str().unwrap()).unwrap();
+    through(again["address"].as_str().unwrap(), b"reopened").await;
+
     // Off ends the channel and every stream: the host sees no device any more.
     let mut open = TcpStream::connect(opened["address"].as_str().unwrap())
         .await
