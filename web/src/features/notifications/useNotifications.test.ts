@@ -116,7 +116,8 @@ test('a comment mentioning @user from an agent adds an unread mention; my own do
   const f = await setup([ticket({ number: 4, title: 'Drag a card' })], { mentions: [notice(10, false)], seen_through: 10, unread: 0 })
   expect(f.n.unread.value).toBe(0)
   f.hn.omo.emit('comment.created', { comment: comment(11) }, 4)
-  f.hn.omo.emit('comment.created', { comment: comment(12, { author: { role: 'user' } }) }, 4)
+  // On another ticket: a comment of the user on this one would answer the mentions above it.
+  f.hn.omo.emit('comment.created', { comment: comment(12, { ticket: 5, author: { role: 'user' } }) }, 5)
   f.hn.omo.emit('comment.created', { comment: comment(13, { mentions: [{ role: 'developer' }] }) }, 4)
   f.hn.omo.emit('comment.created', { comment: comment(14, { author: { role: 'system' } }) }, 4)
   // A replay of the same comment is one mention.
