@@ -99,7 +99,11 @@ to the current host registration; cancellation and timeout remove them and
 send cancellation to a still-connected host. The relay never acknowledges or
 consumes notifications.
 
-The binary build writes `bin/RELAY_THIRD_PARTY_NOTICES`. The image includes
+The binary build writes `bin/RELAY_THIRD_PARTY_NOTICES` with the licences of
+every module `./cmd/omo-relay` links (derived by `tools/notices -pkg`, so a new
+dependency cannot be left out). The scratch image carries the CA bundle at
+`/etc/ssl/certs/ca-certificates.crt`, which Go's default verified HTTPS (OIDC
+discovery, tokens, keys) reads; verification is never relaxed. The image includes
 `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES` under `/usr/share/doc/omo-relay/`.
 Nightly and release cycles publish this image at
 `ghcr.io/scolastico-dev/one-man-office-relay` for Linux amd64 and arm64. Use

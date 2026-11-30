@@ -5,6 +5,10 @@
 // web/third-party-notices.txt. A module or package without a licence file
 // is an error, so the file is complete or not written.
 //
+// With -pkg and -program it writes the notices of another program of the
+// repository instead (the standalone relay: -pkg ./cmd/omo-relay -program
+// omo-relay -web ”), derived from what that program links.
+//
 // Run from the repository root: go run ./tools/notices -o THIRD_PARTY_NOTICES
 package main
 
@@ -29,21 +33,33 @@ var licenceFile = regexp.MustCompile(`(?i)^(licen[cs]e|copying|notice|patents)([
 
 type module struct{ path, version, dir string }
 
+// options say which program's notices to write.
+type options struct {
+	out     string // file to write
+	web     string // npm notices of the web build; empty leaves the web app out
+	target  string // package whose linked modules are listed
+	program string // name used in the header
+	dir     string // repository root go list runs in; empty is the current folder
+}
+
 func main() {
-	out := flag.String("o", "THIRD_PARTY_NOTICES", "file to write")
-	web := flag.String("web", "web/third-party-notices.txt", "the npm notices of the web build; empty to leave the web app out")
+	var o options
+	flag.StringVar(&o.out, "o", "THIRD_PARTY_NOTICES", "file to write")
+	flag.StringVar(&o.web, "web", "web/third-party-notices.txt", "the npm notices of the web build; empty to leave the web app out")
+	flag.StringVar(&o.target, "pkg", "./cmd/omo", "the main package whose linked modules are listed")
+	flag.StringVar(&o.program, "program", "omo", "the program the notices are for")
 	flag.Parse()
-	if err := run(*out, *web); err != nil {
+	if err := run(o); err != nil {
 		fmt.Fprintln(os.Stderr, "notices:", err)
 		os.Exit(1)
 	}
 }
 
-func run(out, web string) error {
+func run(o options) error {
 	var b bytes.Buffer
-	b.WriteString("omo includes the third-party software listed below. Each entry\n" +
-		"gives its name, version and licence text. omo itself is licensed under\n" +
-		"AGPL-3.0-or-later; see LICENSE and NOTICE.\n\n")
+	fmt.Fprintf(&b, "%s includes the third-party software listed below. Each entry\n"+
+		"gives its name, version and licence text. %s itself is licensed under\n"+
+		"AGPL-3.0-or-later; see LICENSE and NOTICE.\n\n", o.program, o.program)
 
 	goroot, err := goEnv("GOROOT")
 	if err != nil {
@@ -56,7 +72,7 @@ func run(out, web string) error {
 	if err := section(&b, "Go standard library", goVersion, "Go", goroot, []string{"LICENSE", "PATENTS"}); err != nil {
 		return err
 	}
-	mods, err := modules()
+	mods, err := modules(o.dir, o.target)
 	if err != nil {
 		return err
 	}
@@ -72,14 +88,14 @@ func run(out, web string) error {
 			return err
 		}
 	}
-	if web != "" {
-		raw, err := os.ReadFile(web)
+	if o.web != "" {
+		raw, err := os.ReadFile(o.web)
 		if err != nil {
 			return fmt.Errorf("%w (build the web app first: make web)", err)
 		}
 		b.Write(raw)
 	}
-	return os.WriteFile(out, b.Bytes(), 0o644)
+	return os.WriteFile(o.out, b.Bytes(), 0o644)
 }
 
 func goEnv(name string) (string, error) {
@@ -90,13 +106,14 @@ func goEnv(name string) (string, error) {
 	return strings.TrimSpace(string(raw)), nil
 }
 
-// modules lists the modules linked into ./cmd/omo on every platform.
-func modules() ([]module, error) {
+// modules lists the modules linked into the package target on every platform.
+func modules(dir, target string) ([]module, error) {
 	seen := map[string]module{}
 	for _, goos := range platforms {
 		cmd := exec.Command("go", "list", "-deps", "-f",
 			`{{with .Module}}{{if not .Main}}{{with .Replace}}{{.Path}}	{{.Version}}	{{.Dir}}{{else}}{{.Path}}	{{.Version}}	{{.Dir}}{{end}}{{end}}{{end}}`,
-			"./cmd/omo")
+			target)
+		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "GOOS="+goos, "CGO_ENABLED=0")
 		cmd.Stderr = os.Stderr
 		raw, err := cmd.Output()
