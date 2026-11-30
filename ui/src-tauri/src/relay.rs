@@ -92,6 +92,12 @@ pub(crate) fn stop(app: &AppHandle) -> Result<()> {
             .session
             .lock()
             .map_err(|_| "Connection state is unavailable.")?;
+        if let Some(active) = session.active.as_mut() {
+            #[cfg(not(target_os = "android"))]
+            crate::forwards::close_connection(app, active)?;
+            #[cfg(target_os = "android")]
+            crate::android_browser::close(app, active)?;
+        }
         session.active = None;
         session.relay_view = Some(old.view());
     }
@@ -301,6 +307,13 @@ fn open_board(app: &AppHandle, config: &Config, owner: &RelayConnection) -> Resu
         }
         #[cfg(target_os = "android")]
         let _ = active;
+    }
+    // Recovery may reopen a missing board while its browser resources still exist.
+    if let Some(active) = session.active.as_mut() {
+        #[cfg(not(target_os = "android"))]
+        crate::forwards::close_connection(app, active)?;
+        #[cfg(target_os = "android")]
+        crate::android_browser::close(app, active)?;
     }
     let board = windows::open_board(app, &effective, &endpoint.password, polling, None)?;
     #[cfg(target_os = "android")]
