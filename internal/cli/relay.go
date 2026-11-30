@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"time"
 
@@ -97,10 +98,12 @@ func addRelayCommand(root *cobra.Command) {
 			return errors.New("run omo relay connect again with --provider")
 		}
 		if status.State == "sign_in_pending" {
+			signInContext, stopSignIn := signal.NotifyContext(cmd.Context(), os.Interrupt)
+			defer stopSignIn()
 			fmt.Fprintln(cmd.OutOrStdout(), "Open this sign-in URL in your browser:")
 			fmt.Fprintln(cmd.OutOrStdout(), status.SignInURL)
 			fmt.Fprintln(cmd.OutOrStdout(), "Waiting for sign-in; press Ctrl+C to cancel.")
-			if status, e = watchRelaySignIn(cmd.Context(), c, status); e != nil {
+			if status, e = watchRelaySignIn(signInContext, c, status); e != nil {
 				return e
 			}
 		}
