@@ -27,6 +27,7 @@ Durations are written like `45s`, `15m`, `1h30m`.
 - [Limits](#limits)
 - [Review](#review)
 - [Plugins](#plugins)
+- [Memory](#memory)
 - [General](#general)
 - [Backup](#backup)
 - [settings.yaml](#settingsyaml)
@@ -104,7 +105,23 @@ Per role (CEO, Product manager, Developer, Reviewer, Export):
   server checks it when you save.
 
 **Messages**: the short texts omo types into running agents: Start, Restart,
-Handoff, Wait timeout, Wait investigate, Stalled, Question reminder.
+Handoff, Wait timeout, Wait investigate, Stalled, Question reminder, and the
+two memory prompts. Which of the memory prompts an agent gets depends on the
+[memory mode](#memory): in mode `omo`, **Memory rules (omo)** tells it not to
+use its provider's memory features or write memory files, to save memories
+with `omo ai memory save` (`--global` or `--project`), to remove one that is
+no longer needed when a save is refused at the limit, and lists the id, title
+and scope of the memories that match it (the global ones and those of its
+ticket's projects; a task without a project gets the global ones; the CEO gets
+the global ones and those of every project) with `omo ai memory show ID` to
+read one; in mode `off`, **Memory rules (off)** tells it to store no memories
+with provider features and to edit only an existing `AGENTS.md` or
+`CLAUDE.md` (or one a ticket asks for). Either text is added to the role's
+instructions, after your own instructions and the skill sets, at every start
+of every agent (CEO, product manager, developer, reviewer and export jobs),
+also when you changed the role's prompt; the list is read at the start and not
+updated in a running session. In mode `provider` nothing is added. The
+templates use `MemoryMode` and `.Memories` (each with `ID`, `Title`, `Scope`).
 
 Agents run as you and can read these files: nothing written here is a secret
 from them.
@@ -416,6 +433,44 @@ ticket's own value overrides these.
 *Plugins that react to the board.* Files: `plugins/<name>.yaml` and
 `plugins/<name>/`, `settings.yaml` `plugin_lists`. See [Plugins](plugins.md).
 
+## Memory
+
+*How agents keep memories.* Setting group `memory` in `settings.yaml`, edited
+through the settings API (`GET`, `PUT`, `PATCH /api/settings`); a refusal names
+the field (`memory.mode`, `memory.max_global`, `memory.max_per_project`).
+
+The **Memories** page (`/settings/memories`) sets the mode (three choices, each
+with a line on what it means) and the two limits, with the Save bar, the
+leave guard and the "Changed on disk" notice of the other pages. While the
+saved mode is `omo` it also lists the stored memories: title, scope (global or
+the project names), who saved it and when; a click on an entry opens its body.
+Above the list a project filter (all projects, global memories or one project)
+and a search over title and body narrow it, and the counts show the global
+memories against `max_global`, or the filtered project's against
+`max_per_project`. The list follows `memory.added` and `memory.removed` and is
+read again after a reconnect. Texts of agents are shown as text.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `mode` | `provider` | `provider`: agents use the memory features of their own program, omo does nothing special (nothing changes for existing homes). `omo`: memories live in omo's memory store and are saved with `omo ai memory save`. `off`: no memories. |
+| `max_global` | 20 | How many global memories omo keeps (1 to 1000). |
+| `max_per_project` | 20 | How many memories one project may have (1 to 1000); a memory of several projects counts for each of them. |
+
+What agents are told about memories at every start depends on the mode (the
+prompts **Memory rules (omo)** and **Memory rules (off)**, see
+[Prompts](#prompts); nothing in mode `provider`).
+
+In mode `omo`, agents save, show, list and remove memories (see
+[Memories](cli.md#memories)). A save is refused while the limit of the
+global memories, or of any project it names, is reached; the refusal says that
+a memory that is no longer needed must be removed first. Lowering a limit
+deletes nothing: it only refuses new memories until the count is below it. A
+project id must name a project omo knows. Memories are stored in `omo.db`
+(tables `memories` and `memory_projects`, schema version 16) and every save and
+removal is an event (`memory.added`, `memory.removed`, with id, title and scope
+but not the text) that the browser can follow. The memory routes
+(`/api/memories`) answer 409 while the mode is not `omo`.
+
 ## General
 
 *The CEO, merge defaults, this server and the theme.*
@@ -473,3 +528,4 @@ stay in use.
 | `plugin_lists` | `[]` |
 | `mcp` | `enabled: true`, `inject: {claude: true, codex: true}` |
 | `lsp` | `servers: []`, `debounce: 500ms` |
+| `memory` | `mode: provider`, `max_global: 20`, `max_per_project: 20` |

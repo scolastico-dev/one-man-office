@@ -1,5 +1,6 @@
 import type { ApiClient, ApiResult, Query } from './client'
 import type {
+  MemoryList,
   AgentEnvCheck,
   ProxyForwardList,
   CreateProxyForward,
@@ -711,4 +712,9 @@ export function removeProxyForward(c: ApiClient, id: string): R<unknown> {
 /** The server owns the destination and proxy sign-in; the board token stays in API headers. */
 export function openProxyForward(c: ApiClient, id: string): R<{ url: string; hide_browser_controls?: boolean; tunnel_url?: string; focus_existing_window?: boolean }> {
   return c.send('POST', `/api/proxy/forwards/${seg(id)}/open`, {})
+}
+
+/** Omo's memories, newest first (the memory module must be in mode `omo`, else 409). */
+export function listMemories(c: ApiClient): R<MemoryList> {
+  return c.get('/api/memories')
 }

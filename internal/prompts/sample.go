@@ -109,6 +109,13 @@ func SampleData(name string) Data {
 		return Data{Name: "Dana", Role: "developer", Ticket: task, Silent: "15m"}
 	case "question-reminder":
 		return Data{Ticket: task, Question: 41}
+	case "memory-omo":
+		return Data{MemoryMode: api.MemoryModeOmo, Memories: []Memory{
+			{ID: "3f9a0c1d2e4b", Title: "Tests need Postgres", Scope: "global"},
+			{ID: "7b21e0c4a9d3", Title: "Start the database with make db", Scope: "projects web, api"},
+		}}
+	case "memory-off":
+		return Data{MemoryMode: api.MemoryModeOff}
 	}
 	return Data{}
 }
@@ -175,7 +182,7 @@ func Preview(name, text, roleText string) (string, error) {
 
 // RenderBounded is Render with bounds: the text is at most 256 KiB; it must
 // not define or call templates of its own; range may only walk .Projects
-// or .Repositories,
+// .Repositories or .Memories,
 // nested at most twice; printf needs a literal format without "*" and with
 // widths and precisions of at most 1000; the output is at most 512 KiB and
 // the render must finish within 2 s. Its error message is one line of at
@@ -247,7 +254,7 @@ func execBounded(t *template.Template, d Data) error {
 
 // checkTree refuses templates whose render could run long or grow large
 // without writing much: own templates (define, block, template), range over
-// anything but .Projects or .Repositories, deeply nested ranges and printf with a computed
+// anything but .Projects, .Repositories or .Memories, deeply nested ranges and printf with a computed
 // format or a huge width.
 func checkTree(t *template.Template) error {
 	if len(t.Templates()) > 1 {
@@ -278,7 +285,7 @@ func checkNode(n parse.Node, depth int) error {
 		return checkBranch(&n.BranchNode, depth, depth)
 	case *parse.RangeNode:
 		if !walksProjects(n.Pipe) {
-			return errors.New("range may only walk .Projects or .Repositories")
+			return errors.New("range may only walk .Projects, .Repositories or .Memories")
 		}
 		if depth+1 > maxRangeDepth {
 			return fmt.Errorf("range may be nested at most %d deep", maxRangeDepth)
@@ -334,12 +341,12 @@ func checkPipe(p *parse.PipeNode) error {
 }
 
 // walksProjects reports whether a range pipeline is .Projects or
-// .Repositories (or the same on $), with no further command.
+// .Repositories or .Memories (or the same on $), with no further command.
 func walksProjects(p *parse.PipeNode) bool {
 	if p == nil || len(p.Cmds) != 1 || len(p.Cmds[0].Args) != 1 {
 		return false
 	}
-	lists := func(name string) bool { return name == "Projects" || name == "Repositories" }
+	lists := func(name string) bool { return name == "Projects" || name == "Repositories" || name == "Memories" }
 	switch a := p.Cmds[0].Args[0].(type) {
 	case *parse.FieldNode:
 		return len(a.Ident) == 1 && lists(a.Ident[0])

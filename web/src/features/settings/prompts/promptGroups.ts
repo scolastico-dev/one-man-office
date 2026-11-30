@@ -40,6 +40,8 @@ const MESSAGES: Record<string, { title: string; description: string }> = {
   'wait-investigate': { title: 'Wait investigate', description: 'Added to that answer when several waits in a row ran out.' },
   stalled: { title: 'Stalled', description: 'Typed into an agent that has shown no output for the silent time.' },
   'question-reminder': { title: 'Question reminder', description: 'Typed into an agent that has not answered a question yet.' },
+  'memory-omo': { title: 'Memory rules (omo)', description: "Added to every role's instructions at start while the memory mode is omo; lists the memories that match the agent." },
+  'memory-off': { title: 'Memory rules (off)', description: "Added to every role's instructions at start while the memory mode is off." },
 }
 
 const SUFFIX = '-instructions'

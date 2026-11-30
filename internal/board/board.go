@@ -30,6 +30,9 @@ type Policy struct {
 	ReviewStoryTask            api.Review
 	WhenApprovedStory          api.WhenApproved
 	WhenApprovedTask           api.WhenApproved
+	// Memory is the general settings group memory: the mode and the limits
+	// of omo's memory store.
+	Memory api.MemorySettings
 }
 
 // ProjectInfo is what the board needs to know about a registered project.

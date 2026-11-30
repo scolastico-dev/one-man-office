@@ -367,4 +367,22 @@ ALTER TABLE tickets ADD COLUMN reexport_pending INTEGER NOT NULL DEFAULT 0 CHECK
 	`ALTER TABLE proxy_forwards ADD COLUMN hide_browser_controls INTEGER NOT NULL DEFAULT 0 CHECK (hide_browser_controls IN (0,1));`,
 	// Version 15: a forward may ask the native ui to reuse the window already showing it.
 	`ALTER TABLE proxy_forwards ADD COLUMN focus_existing_window INTEGER NOT NULL DEFAULT 0 CHECK (focus_existing_window IN (0,1));`,
+	// Version 16: omo's memory store. A memory with no row in memory_projects
+	// is global; one with rows belongs to each of those projects.
+	`CREATE TABLE IF NOT EXISTS memories (
+  id            TEXT PRIMARY KEY,
+  title         TEXT NOT NULL,
+  body          TEXT NOT NULL,
+  author_role   TEXT NOT NULL,
+  author_name   TEXT NOT NULL DEFAULT '',
+  author_ticket INTEGER NOT NULL DEFAULT 0,
+  created_at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS memory_projects (
+  memory_id  TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL,
+  PRIMARY KEY (memory_id, project_id)
+);
+CREATE INDEX IF NOT EXISTS memory_projects_project ON memory_projects(project_id);
+`,
 }

@@ -26,6 +26,7 @@ func (s *Server) routes() *http.ServeMux {
 	s.registerThread(mux)
 	s.registerImages(mux)
 	s.registerProxyForwards(mux)
+	s.registerMemory(mux)
 	s.registerLSP(mux)
 	s.registerTerminals(mux)
 	s.registerUsage(mux)

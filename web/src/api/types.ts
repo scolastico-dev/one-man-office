@@ -655,6 +655,8 @@ export interface General {
   /** Switches of omo's MCP endpoint. */
   mcp: MCPSettings
   lsp: LSPSettings
+  /** How agents keep memories: with their provider's features, in omo's memory store, or not at all. */
+  memory: MemorySettings
 }
 
 /** Registered stdio language servers in managed worktrees. */
@@ -1238,6 +1240,8 @@ export interface EventDataByKind {
   'image.added': ImageEventData
   'image.deleted': ImageEventData
   'image.expired': ImageEventData
+  'memory.added': MemoryEventData
+  'memory.removed': MemoryEventData
   'proxy.forward_added': ProxyForward
   'proxy.forward_updated': ProxyForward
   'proxy.forward_removed': ProxyForward
@@ -1640,6 +1644,57 @@ export interface ImageEventData {
   id: string
   name: string
   size: number
+}
+
+/** `provider`: the agent program's own memory features (nothing changes); `omo`: omo's memory store; `off`: no memories. */
+export type MemoryMode = 'provider' | 'omo' | 'off'
+
+/** Settings group `memory`. Lowering a limit deletes no memory; it only refuses new ones. */
+export interface MemorySettings {
+  mode: MemoryMode
+  /** How many global memories omo keeps (1 to 1000). */
+  max_global: number
+  /** How many memories one project may have (1 to 1000); a memory of several projects counts for each. */
+  max_per_project: number
+}
+
+/** Who saved a memory. `name` is empty for the user, `ticket` 0 without one. */
+export interface MemoryAuthor {
+  role: Role
+  name: string
+  ticket: number
+}
+
+/** A note in omo's memory store. A global memory has no projects. */
+export interface Memory {
+  id: string
+  title: string
+  body: string
+  global: boolean
+  projects: string[]
+  saved_by: MemoryAuthor
+  created_at: string
+}
+
+/** Body of POST /api/memories: either `global` or at least one project. */
+export interface CreateMemory {
+  title: string
+  body: string
+  global?: boolean
+  projects?: string[]
+}
+
+/** Answer of GET /api/memories (`?project=<id>|global&q=<text>`), newest first. */
+export interface MemoryList {
+  memories: Memory[]
+}
+
+/** Data of memory.added and memory.removed: the memory without its text. */
+export interface MemoryEventData {
+  id: string
+  title: string
+  global: boolean
+  projects: string[]
 }
 
 /** A registered web UI. Null ticket means global; base_path is the app's required path-mode base. */

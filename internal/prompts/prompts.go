@@ -25,6 +25,7 @@ var Names = []string{
 	"ceo", "pm", "developer", "reviewer", "export",
 	"ceo-instructions", "pm-instructions", "developer-instructions", "reviewer-instructions", "export-instructions",
 	"start", "restart", "handoff", "wait-timeout", "wait-investigate", "stalled", "question-reminder",
+	"memory-omo", "memory-off",
 }
 
 // Defaults returns a fresh map from every name in Names to its embedded
@@ -51,6 +52,14 @@ type Project struct {
 	// Parent is the branch Branch was cut from; for a reviewer or an export
 	// job, the branch it is compared with or targets.
 	Parent string
+}
+
+// Memory is one entry of the memory list in the prompt of mode omo: the id
+// and title of a memory, and its scope in words ("global", "projects a, b").
+type Memory struct {
+	ID    string
+	Title string
+	Scope string
 }
 
 // Data is what a prompt template can use.
@@ -91,6 +100,11 @@ type Data struct {
 	CEOTicketsNeedApproval bool
 	// AgentReview is true when an agent reviews the story.
 	AgentReview bool
+	// MemoryMode is the memory module's mode (omo or off) and Memories the
+	// memories that match the agent's scope, newest first; both for the
+	// memory prompts only.
+	MemoryMode string
+	Memories   []Memory
 	// Export is what an export job needs; empty for every other prompt.
 	Export ExportData
 	// StopReason is why the handoff prompt is sent: StopUsage when the

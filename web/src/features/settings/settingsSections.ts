@@ -85,6 +85,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     description: 'Plugins that react to the board',
     component: () => import('./plugins/PluginsPage.vue').then(page),
   },
+  {
+    id: 'memories',
+    label: 'Memories',
+    description: 'How agents keep memories, how many omo keeps and the memories it stores',
+    component: () => import('./memories/MemoriesPage.vue').then(page),
+  },
   { id: 'general', label: 'General', description: 'The CEO, merge defaults, this server and the theme', component: () => import('./general/GeneralPage.vue').then(page) },
   {
     id: 'backup',

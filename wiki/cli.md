@@ -59,6 +59,21 @@ defaults to global. List with `omo ai proxy list`, remove with
 `omo ai proxy remove FORWARD_ID`. Start the app separately after configuring
 its base. See [Web UI forwards](proxy.md) for options, examples and sign-in.
 
+## Memories
+
+While the memory module is set to **omo** (the general setting `memory.mode`,
+see [Memory](settings.md#memory)), agents keep what later agents
+should know in omo's memory store: `omo ai memory save --global --title "..."
+--body-file -` (or `--project ID`, repeated for several projects), `omo ai
+memory list [--project ID | --global]`, `omo ai memory show ID` and `omo ai
+memory remove ID`. They are MCP tools too (`memory_save`, `memory_show`,
+`memory_list`, `memory_remove`). A save is refused while `memory.max_global`
+global memories, or `memory.max_per_project` memories of any named project,
+exist: remove one that is no longer needed first. In the modes `provider` and
+`off` every memory command is refused with a message that says the memory
+module is not set to omo. The user lists memories through `GET /api/memories`
+(`project=<id>` or `project=global`, `q=<text>` searches title and body).
+
 ## Reference
 
 The help text of every command, exactly as this version prints it
@@ -134,6 +149,7 @@ Available Commands:
   export-text Export jobs: have omo check title.txt and body.md for the pull request
   image       Images on tickets: add one, then write its reference into a comment or description
   link        Make ticket N depend on ticket M (or remove that dependency)
+  memory      omo's memory store: save, show, list and remove memories
   model       List the models you may choose for tickets
   project     List and search the registered projects
   proxy       Register, list and remove web UI forwards
@@ -385,6 +401,122 @@ Examples:
 
 Flags:
   -h, --help   help for ignore
+
+Global Flags:
+      --json   print the server's JSON answer instead of text
+```
+
+### `omo ai memory`
+
+```text
+omo's memory store: save, show, list and remove memories
+
+Usage:
+  omo ai memory [flags]
+  omo ai memory [command]
+
+Examples:
+  omo ai memory list
+
+Available Commands:
+  list        List memories: ids, titles and scopes
+  remove      Remove a memory that is no longer needed
+  save        Save a memory in omo's memory store, globally or for projects
+  show        Print the title, scope and text of a memory
+
+Flags:
+  -h, --help   help for memory
+
+Global Flags:
+      --json   print the server's JSON answer instead of text
+
+Use "omo ai memory [command] --help" for more information about a command.
+```
+
+### `omo ai memory list`
+
+```text
+List the memories, newest first, with id, title and scope. --global lists only
+the global ones, --project ID only those of that project (global ones are not
+included). Print one with omo ai memory show ID.
+
+Usage:
+  omo ai memory list [--project ID | --global] [flags]
+
+Examples:
+  omo ai memory list --project github.com/acme/api
+
+Flags:
+      --global           only the global memories
+  -h, --help             help for list
+      --project string   only the memories of this project id
+
+Global Flags:
+      --json   print the server's JSON answer instead of text
+```
+
+### `omo ai memory remove`
+
+```text
+Remove a memory, for example one that is out of date or that you must clear to
+make room before saving a new one.
+
+Usage:
+  omo ai memory remove ID [flags]
+
+Examples:
+  omo ai memory remove 3f9a0c1d2e4b
+
+Flags:
+  -h, --help   help for remove
+
+Global Flags:
+      --json   print the server's JSON answer instead of text
+```
+
+### `omo ai memory save`
+
+```text
+Save something a later agent should know: a convention, a trap, a decision.
+It is either --global or for one or more projects (--project ID, repeated);
+a memory of several projects counts for each of them. The text is the words
+after the options, or a file, or standard input with a lone - or --body-file -.
+The title is one line. omo keeps only a limited number of global memories and
+of memories per project: when the limit is reached the save is refused until
+you removed a memory that is no longer needed (omo ai memory list, then
+omo ai memory remove ID). Only works while the memory module is set to omo.
+
+Usage:
+  omo ai memory save (--global | --project ID...) --title TITLE [--body-file FILE|-] [TEXT...|-] [flags]
+
+Examples:
+  omo ai memory save --project github.com/acme/api --title "Tests need Postgres" "Start it with make db before go test."
+
+Flags:
+      --body-file string      read the memory from FILE, or from standard input with -
+      --global                the memory is for every project
+  -h, --help                  help for save
+      --project stringArray   project id the memory is for; repeat for several projects
+      --title string          one line that says what the memory is about
+
+Global Flags:
+      --json   print the server's JSON answer instead of text
+```
+
+### `omo ai memory show`
+
+```text
+Print a memory: its title, where it belongs, who saved it and when, and its
+text, indented by four spaces.
+
+Usage:
+  omo ai memory show ID [flags]
+
+Examples:
+  omo ai memory show 3f9a0c1d2e4b
+
+Flags:
+  -h, --help   help for show
 
 Global Flags:
       --json   print the server's JSON answer instead of text

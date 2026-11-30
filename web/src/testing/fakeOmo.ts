@@ -14,6 +14,8 @@ import type {
   MCPTakeoverApply,
   MCPTestResult,
   MCPToken,
+  MemoryList,
+  Memory,
   Project,
   ProxyForward,
   ServerInfo,
@@ -33,6 +35,7 @@ export const general: General = {
   plugin_lists: [],
   mcp: { enabled: true, inject: { claude: true, codex: true } },
   lsp: { servers: [], debounce: '500ms' },
+  memory: { mode: 'provider', max_global: 20, max_per_project: 20 },
   review_defaults: { story: 'human', task: 'agent', story_task: 'agent' },
   when_approved_defaults: { story: 'merge', task: 'merge', story_task: 'merge' },
   merge_defaults: { story: 'merge', task: 'merge', story_task: 'merge' },
@@ -283,6 +286,8 @@ export class FakeOmo {
   forwards: ProxyForward[] = []
   tickets: TicketSummary[] = []
   projects: Project[] = []
+  /** What GET /api/memories answers (filters are the server's work, not the fake's). */
+  memories: Memory[] = []
   paused = false
   /** Fields of `GET /api/server` a test overrides. */
   server: Partial<ServerInfo> = {}
@@ -394,6 +399,8 @@ export class FakeOmo {
         return { forwards: this.forwards.filter((f) => query?.ticket === undefined || f.ticket === Number(query.ticket)) }
       case '/api/projects':
         return this.projects
+      case '/api/memories':
+        return { memories: this.memories } satisfies MemoryList
       case '/api/server':
         return { version: 'test', paused: this.paused, started_at: '2026-11-15T08:00:00Z', address: '', address_configured: false, listen: '', version_url: '', version_commit: '', ...this.server } satisfies ServerInfo
       case '/api/usage':
