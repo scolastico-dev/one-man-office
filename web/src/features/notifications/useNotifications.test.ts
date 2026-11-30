@@ -332,3 +332,18 @@ test('an answer that arrives before the response that lists its mention still an
   expect(unreadIds(f.n)).toEqual([])
   expect(f.n.unread.value).toBe(0)
 })
+
+test('an answer that arrives while a response with unread mentions beyond the list is in flight is reconciled', async () => {
+  const f = await setup([], empty)
+  let release!: () => void
+  f.server.hold = new Promise<void>((r) => (release = r))
+  const page = Array.from({ length: 50 }, (_, i) => notice(100 - i, true, { ticket: 4 }))
+  f.server.value = { mentions: page, seen_through: 0, unread: 51 }
+  const pending = f.n.refresh()
+  f.hn.omo.emit('comment.created', { comment: comment(101, { ticket: 4, author: { role: 'user' }, mentions: [] }) }, 4)
+  f.server.value = { mentions: page.map((m) => ({ ...m, unread: false })), seen_through: 0, unread: 0 }
+  release()
+  await pending
+  expect(unreadIds(f.n)).toEqual([])
+  expect(f.n.unread.value).toBe(0)
+})

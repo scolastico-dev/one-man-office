@@ -345,8 +345,9 @@ function build(deps: NotificationsDeps): NotificationsState {
   /** The user wrote c: every mention before it on its ticket is dealt with. */
   function answer(c: Comment): void {
     if ((answeredThrough.value.get(c.ticket) ?? 0) < c.id) answeredThrough.value = new Map(answeredThrough.value).set(c.ticket, c.id)
-    // Unread mentions older than the list cannot be told apart here: the server counts them.
-    if (beyond.value > 0 && loaded) void refresh()
+    // Unread mentions older than the list cannot be told apart here: the server counts them. A response
+    // still on its way may be older than this comment, so it is read again after it.
+    if (inFlight !== null || (beyond.value > 0 && loaded)) void refresh()
   }
 
   function onComment(ev: ApiEvent): void {
