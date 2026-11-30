@@ -33,6 +33,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	flags.SetOutput(out)
 	listen := flags.String("listen", ":8091", "HTTP listen address (put HTTPS/WSS in front for remote use)")
 	password := flags.String("password-file", "", "optional admission password file or Docker secret")
+	mode := flags.String("pairing-mode", relayserver.ModeClientID, "pairing mode: client-id or oidc")
+	oidcFile := flags.String("oidc-config", "", "OIDC operator configuration JSON file (requires oidc mode)")
 	showVersion := flags.Bool("version", false, "print version and exit")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -47,16 +49,28 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		_, err := fmt.Fprintln(out, "omo-relay", version)
 		return err
 	}
-	return serve(ctx, *listen, *password, func(addr string) { fmt.Fprintln(out, "omo-relay listening on", addr) })
+	cfg := relayserver.Config{ListenAddr: *listen, PasswordFile: *password, PairingMode: *mode}
+	if *oidcFile != "" {
+		var err error
+		cfg.OIDC, err = relayserver.LoadOIDCConfig(*oidcFile)
+		if err != nil {
+			return err
+		}
+	}
+	return serveConfig(ctx, cfg, func(addr string) { fmt.Fprintln(out, "omo-relay listening on", addr) })
 }
 
 func serve(ctx context.Context, listen, passwordFile string, ready func(string)) error {
-	relay, err := relayserver.New(relayserver.Config{ListenAddr: listen, PasswordFile: passwordFile})
+	return serveConfig(ctx, relayserver.Config{ListenAddr: listen, PasswordFile: passwordFile}, ready)
+}
+
+func serveConfig(ctx context.Context, cfg relayserver.Config, ready func(string)) error {
+	relay, err := relayserver.NewWithContext(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer relay.Close()
-	ln, err := net.Listen("tcp", listen)
+	ln, err := net.Listen("tcp", cfg.ListenAddr)
 	if err != nil {
 		return err
 	}

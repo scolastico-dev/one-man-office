@@ -194,6 +194,7 @@ async fn the_host_reaches_exactly_what_the_setting_allows_and_asks_for_the_rest(
         origin: endpoint.origin.clone(),
         host_id: String::new(),
         relay_allow_loopback_http: false,
+        relay_provider: String::new(),
         auth: Auth::Basic,
         username: endpoint.username.clone(),
         notifications: false,

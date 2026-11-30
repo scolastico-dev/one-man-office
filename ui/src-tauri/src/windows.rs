@@ -472,6 +472,7 @@ pub fn open_preview(
         mode: omo_ui_core::Mode::Direct,
         origin: target.origin().ascii_serialization(),
         host_id: String::new(),
+        relay_provider: String::new(),
         relay_allow_loopback_http: false,
         auth: omo_ui_core::Auth::None,
         username: String::new(),

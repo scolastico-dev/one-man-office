@@ -21,6 +21,7 @@ zeroize = "1.8"
 base64 = "0.22.1"
 flate2 = "1.1"
 humantime = "2"
+time = { version = "0.3", features = ["parsing"] }
 sha2 = "0.10"
 tar = "0.4"
 serde_yaml = "0.9"
@@ -61,4 +62,8 @@ required-features = ["relay-integration"]
 
 [[test]]
 name = "device_live"
+required-features = ["relay-integration"]
+
+[[test]]
+name = "relay_oidc"
 required-features = ["relay-integration"]

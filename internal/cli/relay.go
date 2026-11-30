@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"time"
 
@@ -63,10 +64,10 @@ func watchAdmission(ctx context.Context, c *apiclient.Client, status api.RelaySt
 
 func addRelayCommand(root *cobra.Command) {
 	relay := &cobra.Command{Use: "relay", Short: "Connect to a relay and manage paired devices from the local host"}
-	var clientID string
+	var clientID, provider string
 	var newID, passwordStdin bool
 	connect := &cobra.Command{Use: "connect ORIGIN", Short: "Save and enable the outbound relay connection", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		req := api.RelayConnectRequest{Origin: args[0], ClientID: clientID, NewID: newID}
+		req := api.RelayConnectRequest{Origin: args[0], ClientID: clientID, NewID: newID, Provider: provider}
 		if passwordStdin {
 			raw, e := io.ReadAll(io.LimitReader(cmd.InOrStdin(), 4098))
 			if e != nil {
@@ -89,7 +90,24 @@ func addRelayCommand(root *cobra.Command) {
 		if e != nil {
 			return e
 		}
-		if req.Password == nil && inputIsTerminal(cmd.InOrStdin()) {
+		if status.State == "provider_required" {
+			fmt.Fprintln(cmd.ErrOrStderr(), "Choose one configured provider:")
+			for _, p := range status.Providers {
+				fmt.Fprintf(cmd.ErrOrStderr(), "  --provider %q (%q)\n", p.ID, p.Name)
+			}
+			return errors.New("run omo relay connect again with --provider")
+		}
+		if status.State == "sign_in_pending" {
+			signInContext, stopSignIn := signal.NotifyContext(cmd.Context(), os.Interrupt)
+			defer stopSignIn()
+			fmt.Fprintln(cmd.OutOrStdout(), "Open this sign-in URL in your browser:")
+			fmt.Fprintln(cmd.OutOrStdout(), status.SignInURL)
+			fmt.Fprintln(cmd.OutOrStdout(), "Waiting for sign-in; press Ctrl+C to cancel.")
+			if status, e = watchRelaySignIn(signInContext, c, status); e != nil {
+				return e
+			}
+		}
+		if status.Mode != "oidc" && req.Password == nil && inputIsTerminal(cmd.InOrStdin()) {
 			if status, e = watchAdmission(cmd.Context(), c, status); e != nil {
 				return e
 			}
@@ -111,10 +129,12 @@ func addRelayCommand(root *cobra.Command) {
 		printRelayStatus(cmd, status)
 		return nil
 	}}
+	connect.Flags().StringVar(&provider, "provider", "", "Configured OIDC provider id (automatic when only one exists)")
 	connect.Flags().StringVar(&clientID, "client-id", "", "Persistent routing name (otherwise reuse or generate)")
 	connect.Flags().BoolVar(&newID, "new-id", false, "Explicitly generate a new routing name, keeping the host key")
 	connect.Flags().BoolVar(&passwordStdin, "password-stdin", false, "Read relay admission password from standard input")
-	connect.MarkFlagsMutuallyExclusive("client-id", "new-id")
+	connect.MarkFlagsMutuallyExclusive("client-id", "new-id", "provider")
+	connect.MarkFlagsMutuallyExclusive("provider", "password-stdin")
 	status := &cobra.Command{Use: "status", Short: "Show connection, route and host fingerprint", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		c, e := newRelayClient()
 		if e != nil {
@@ -238,7 +258,14 @@ func addRelayCommand(root *cobra.Command) {
 	root.AddCommand(relay)
 }
 func printRelayStatus(cmd *cobra.Command, s api.RelayStatus) {
-	fmt.Fprintf(cmd.OutOrStdout(), "%s (enabled: %t)\nrelay: %s\nclient_id: %s\nhost_fp: %s\n", s.State, s.Enabled, s.Origin, s.HostID, s.HostFP)
+	label := "client_id"
+	if s.Mode == "oidc" {
+		label = "host_id"
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "%s (enabled: %t)\nrelay: %s\n%s: %s\nhost_fp: %s\n", s.State, s.Enabled, s.Origin, label, s.HostID, s.HostFP)
+	if s.State == "authentication_required" {
+		fmt.Fprintln(cmd.OutOrStdout(), "Relay sign-in expired or is no longer valid. Run: omo relay connect "+s.Origin)
+	}
 	if s.State == "admission_denied" {
 		fmt.Fprintln(cmd.OutOrStdout(), "The relay requires a password, and the one omo has is missing or wrong. Run: omo relay connect "+s.Origin)
 	}
@@ -257,4 +284,42 @@ func sixDigits(s string) bool {
 		}
 	}
 	return true
+}
+
+func watchRelaySignIn(ctx context.Context, c *apiclient.Client, status api.RelayStatus) (out api.RelayStatus, err error) {
+	id := status.LoginID
+	// Cancellation can arrive during either the delay or the socket request.
+	// Both paths spend the pending local handoff and report the same result.
+	defer func() {
+		if ctx.Err() == nil || out.State != "sign_in_pending" {
+			return
+		}
+		cancelCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_, _ = c.RelayLogin(cancelCtx, api.RelayLoginRequest{LoginID: id, Cancel: true})
+		cancel()
+		err = errors.New("relay sign-in cancelled")
+	}()
+	for status.State == "sign_in_pending" {
+		timer := time.NewTimer(relayWatchEvery)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return status, ctx.Err()
+		case <-timer.C:
+		}
+		next, e := c.RelayLogin(ctx, api.RelayLoginRequest{LoginID: id})
+		if e != nil {
+			return status, e
+		}
+		status = next
+	}
+	switch status.State {
+	case "sign_in_cancelled":
+		return status, errors.New("relay sign-in cancelled")
+	case "sign_in_expired":
+		return status, errors.New("relay sign-in expired; run omo relay connect again")
+	case "sign_in_failed":
+		return status, errors.New("relay sign-in failed; run omo relay connect again")
+	}
+	return status, nil
 }

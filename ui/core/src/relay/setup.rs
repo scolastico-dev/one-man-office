@@ -16,6 +16,7 @@ pub enum RelayPhase {
     Reconnecting,
     Unavailable,
     Failed,
+    SignInRequired,
     Cancelled,
 }
 #[derive(Clone, Debug, Serialize)]
@@ -86,6 +87,9 @@ impl RelayConnection {
                         TransportStatus::Ready => RelayPhase::Ready,
                         TransportStatus::Reconnecting => RelayPhase::Reconnecting,
                         TransportStatus::Unavailable => RelayPhase::Unavailable,
+                        TransportStatus::SignInRequired => {
+                            return Err(super::auth::SIGN_IN_REQUIRED.into());
+                        }
                         TransportStatus::Stopped => return Err("Relay transport stopped.".into()),
                     };
                     view.send_replace(RelayView {
@@ -109,7 +113,12 @@ impl RelayConnection {
             }
             *address.lock().unwrap() = None;
             view.send_replace(RelayView {
-                phase: if result.is_err() {
+                phase: if result
+                    .as_ref()
+                    .is_err_and(|e| e == super::auth::SIGN_IN_REQUIRED)
+                {
+                    RelayPhase::SignInRequired
+                } else if result.is_err() {
                     RelayPhase::Failed
                 } else {
                     RelayPhase::Cancelled
