@@ -785,6 +785,25 @@ WebKit child IPC response delivery was not established; see wiki/ui.md.
 Windows cross-compilation
 and Android checks do not establish runtime behavior; macOS needs a native runner.
 
+Native **Connection… → Proxy browser** opens arbitrary HTTP/HTTPS addresses
+through the core, with the same preview toolbar and lifecycle. Capability
+`ui.browser.tunnel.v1` enables `open_proxy_browser({address})` only in bundled
+setup; the web board has no entry point. Android uses `android_browser.rs` and
+`ProxyBrowserActivity` in a non-exported separate process/data directory so its
+all-address proxy never changes the board WebView proxy. `ProxyBrowserOwnerService`
+is bound from the browser process, preserving owner priority; browser Binder death
+retires the Rust listener, and owner death closes the browser. Navigation waits for
+proxy setup, removes implicit loopback bypass, and carries no board credentials. `ForwardListener::browser`
+uses SOCKS CONNECT for domain/IPv4/IPv6 destinations; `ForwardConnector::connect_browser`
+opens `/api/ui/browser/tunnel?target=<host:port>`. This user-only native endpoint
+rejects Origin headers, resolves DNS and dials TCP on core, then streams bounded
+binary messages without inserting auth into target traffic. HTTPS stays end-to-end.
+`preview_navigation_allowed` admits arbitrary web origins only for this mode;
+normal previews retain origin scope. Windows supplies explicit SOCKS arguments
+and `<-loopback>` to prevent local bypass. Relay connections use their authenticated
+private board transport. Focused coverage: `TestUIBrowserTunnel`, core chrome/forward
+tests, setup Node tests and compiled native ACL tests. See [proxy browser](wiki/ui.md#proxy-browser).
+
 Native app and external-page windows show a separate bundled browser toolbar with
 Address, Back, Forward, Reload and Go. `browser.rs` owns sibling toolbar WebViews
 and the window registry; lifecycle code uses `windows::get`/`all` because Tauri's
@@ -806,7 +825,7 @@ Links in the ui: `ui/core/src/links.rs` (`LinkPolicy`, `normalize_hosts`, `outsi
 `internal/api/ui.go` defines additive UI wire types and flags. `POST /api/ui/capabilities`
 exchanges each side's `features` list; unknown/absent client flags are harmless and
 no list is persisted. Server flags: `ui.capabilities.v1`, `ui.notifications.poll.v1`,
-`ui.forwards.tunnel.v1`.
+`ui.forwards.tunnel.v1`, `ui.browser.tunnel.v1`.
 `GET /api/ui/notifications?cursor=<decimal-event-id>&limit=<0..200>` scans committed
 events in a board read transaction (`board/ui.go`), returning
 `{notifications:[{id,kind,title,body,destination}],next_cursor,has_more}`. These routes

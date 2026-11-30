@@ -14,6 +14,7 @@
     "allow-local-connect",
     "allow-get-forwards",
     "allow-preview-forward",
+    "allow-open-proxy-browser",
     "allow-expose-forward",
     "allow-stop-forward",
     "allow-set-link-hosts",

@@ -25,6 +25,7 @@ class PollingPlugin(private val activity:Activity):Plugin(activity) {
     private var chrome:TrustedChrome?=null
     private var board:RemoteBoard?=null
     private var activation:Channel?=null
+    private var browserClosed:Channel?=null
     private var pending:Intent?=null
     override fun load(webView:WebView) {
         this.webView=webView
@@ -72,7 +73,7 @@ class PollingPlugin(private val activity:Activity):Plugin(activity) {
         chrome?.closeBoard()
         async(invoke) {it.configure(null);it.status()}
     }
-    @Command fun status(invoke:Invoke) = async(invoke) {it.status()}
+    @Command fun status(invoke:Invoke) = async(invoke) {it.status().put("proxy_browser_supported",ProxyBrowserActivity.supported(activity))}
     @Command fun recover(invoke:Invoke) {
         val replay=invoke.getArgs().getBoolean("replay")
         async(invoke) {it.recover(replay);it.status()}
@@ -102,6 +103,36 @@ class PollingPlugin(private val activity:Activity):Plugin(activity) {
         } catch(e:Exception) {
             invoke.reject("Cannot open the board. Update Android System WebView.")
         }
+    }
+    @Command fun registerProxyBrowser(invoke:Invoke) {
+        browserClosed=invoke.parseArgs(ActivationArgs::class.java).handler
+        invoke.resolve()
+    }
+    @Command fun openProxyBrowser(invoke:Invoke) {
+        val args=invoke.getArgs()
+        val id=args.getString("id")
+        val port=args.optInt("port",0)
+        val url=args.getString("url")
+        if(!ProxyBrowserActivity.supported(activity) || port !in 1..65535 || LinkPolicy.outsideTarget(url)==null || browserClosed==null) {
+            invoke.reject("Update Android System WebView for isolated proxy browser support.");return
+        }
+        ProxyBrowserOwners.watch(id) {browserClosed?.send(JSObject().put("id",id))}
+        val receiver=object:android.os.ResultReceiver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onReceiveResult(code:Int,data:android.os.Bundle?) {
+                if(data?.getString("id")==id) ProxyBrowserOwners.retire(id)
+            }
+        }
+        try {
+            activity.startActivity(Intent(activity,ProxyBrowserActivity::class.java)
+                .putExtra("id",id).putExtra("port",port).putExtra("url",url).putExtra("closed",receiver))
+            invoke.resolve()
+        } catch(_:Exception) {ProxyBrowserOwners.cancel(id);invoke.reject("Cannot open proxy browser.")}
+    }
+    @Command fun closeProxyBrowser(invoke:Invoke) {
+        ProxyBrowserOwners.cancel(invoke.getArgs().getString("id"))
+        activity.sendBroadcast(Intent(ProxyBrowserActivity.CLOSE).setPackage(activity.packageName)
+            .putExtra("id",invoke.getArgs().getString("id")))
+        invoke.resolve()
     }
     @Command fun setForwardProxy(invoke:Invoke) {
         val port=invoke.getArgs().optInt("port",0)

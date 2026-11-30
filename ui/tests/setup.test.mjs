@@ -326,3 +326,17 @@ test('the connect-automatically choice is on for a fresh form and a config saved
   assert.equal(relay.calls.at(-1)[0],'relay_connect');
   assert.equal(relay.calls.at(-1)[1].settings.auto_connect,false);
 });
+
+test('proxy browser is offered on every connected native platform with browser tunnel support', async () => {
+  for (const [android,connected,browser_tunnel,visible] of [[true,true,true,true],[true,true,false,false],[false,false,true,false],[false,true,false,false],[false,true,true,true]]) {
+    const ui=await setup({...base,android,connected,browser_tunnel,forward_tunnel:true});
+    assert.equal(ui.element('proxy-browser').hidden,!visible);
+  }
+});
+
+test('proxy browser opens an arbitrary address through the native command', async () => {
+  const ui=await setup({...base,connected:true,forward_tunnel:true,browser_tunnel:true},{open_proxy_browser:[]});
+  ui.element('browser-address').value='http://localhost:3000';
+  await ui.click('open-proxy-browser');
+  assert.deepEqual(plain(ui.calls.at(-1)),['open_proxy_browser',{address:'http://localhost:3000'}]);
+});

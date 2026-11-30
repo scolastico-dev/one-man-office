@@ -4,6 +4,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <application>
+        <!-- Android proxy overrides affect an entire process; keep the board separate. -->
+        <activity android:name=".ProxyBrowserActivity" android:exported="false"
+            android:process=":proxy_browser" android:launchMode="singleTask"
+            android:configChanges="orientation|keyboard|keyboardHidden|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale" />
+        <service android:name=".ProxyBrowserOwnerService" android:exported="false" />
         <service android:name=".PollingService" android:exported="false" android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

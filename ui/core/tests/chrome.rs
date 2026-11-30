@@ -145,3 +145,44 @@ fn focus_registry_finds_a_live_window_for_a_key_and_forgets_closed_ones() {
     windows.forget("w2");
     assert_eq!(windows.existing("k", |_| true), None);
 }
+
+#[test]
+fn proxy_browser_normalizes_addresses_and_allows_cross_origin_navigation_only_in_its_own_windows() {
+    use omo_ui_core::links::{browser_address, preview_navigation_allowed};
+    for (input, expected) in [
+        ("google.com", "https://google.com/"),
+        (" localhost:3000 ", "http://localhost:3000/"),
+        (
+            "http://localhost:3000/a?q=%2F#x",
+            "http://localhost:3000/a?q=%2F#x",
+        ),
+        ("https://other.example/", "https://other.example/"),
+    ] {
+        let target = browser_address(input).unwrap();
+        assert_eq!(target.as_str(), expected);
+        assert!(preview_navigation_allowed(&target, "http://app.omo", true));
+        assert!(!preview_navigation_allowed(
+            &target,
+            "http://app.omo",
+            false
+        ));
+    }
+    for invalid in [
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "data:text/html,hello",
+        "https://user:pass@example.com/",
+    ] {
+        assert!(browser_address(invalid).is_err(), "{invalid}");
+        assert!(!preview_navigation_allowed(
+            &invalid.parse().unwrap(),
+            "http://app.omo",
+            true
+        ));
+    }
+    assert!(preview_navigation_allowed(
+        &"http://app.omo/start".parse().unwrap(),
+        "http://app.omo",
+        false
+    ));
+}

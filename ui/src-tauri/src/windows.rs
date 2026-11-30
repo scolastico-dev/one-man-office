@@ -365,6 +365,7 @@ pub fn open_preview(
     mut prepare_profile: Option<&mut dyn FnMut(&WebviewWindow) -> Result<()>>,
     features: Option<NewWindowFeatures>,
     hide_browser_controls: bool,
+    proxy_browser: bool,
 ) -> Result<WebviewWindow> {
     let target: tauri::Url = address.parse().map_err(|_| "Invalid preview address.")?;
     let origin = target.origin().ascii_serialization();
@@ -382,9 +383,7 @@ pub fn open_preview(
         label,
         WebviewUrl::External("about:blank".parse().expect("blank")),
     )
-    .title(omo_ui_core::host_window_title(&format!(
-        "{origin} · omo preview"
-    )))
+    .title(preview_window_title(&origin, None, proxy_browser))
     .inner_size(1280., 840.)
     .min_inner_size(360., 480.)
     .incognito(true)
@@ -395,8 +394,6 @@ pub fn open_preview(
     .proxy_url(format!("socks5://{proxy}").parse().expect("loopback proxy"))
     .initialization_script(concat!(
         include_str!("preview.js"),
-        "\n",
-        include_str!("outside-links.js"),
         "\n",
         include_str!("browser-location.js"),
         "\n",
@@ -409,22 +406,34 @@ pub fn open_preview(
             }
             return false;
         }
-        url.as_str() == "about:blank" || url.origin().ascii_serialization() == navigation_origin
+        url.as_str() == "about:blank"
+            || omo_ui_core::links::preview_navigation_allowed(
+                url,
+                &navigation_origin,
+                proxy_browser,
+            )
     })
     .on_new_window(move |url, features| {
-        if url.as_str() != "about:blank" && url.origin().ascii_serialization() != child_origin {
+        if url.as_str() != "about:blank"
+            && !omo_ui_core::links::preview_navigation_allowed(&url, &child_origin, proxy_browser)
+        {
             crate::links::open_outside(&url);
             return NewWindowResponse::Deny;
         }
         match open_preview(
             &child_app,
             &child_group,
-            &child_address,
+            if url.as_str() == "about:blank" {
+                &child_address
+            } else {
+                url.as_str()
+            },
             proxy,
             child_profile.clone(),
             None,
             Some(features),
             hide_browser_controls,
+            proxy_browser,
         ) {
             Ok(window) => NewWindowResponse::Create { window },
             Err(_) => NewWindowResponse::Deny,
@@ -432,14 +441,22 @@ pub fn open_preview(
     })
     .on_page_load(|window, _| crate::browser::refresh(&window))
     .on_document_title_changed(move |window, title| {
-        let _ = window.set_title(&omo_ui_core::host_window_title(&format!(
-            "{origin} · {title}"
-        )));
+        let _ = window.set_title(&preview_window_title(&origin, Some(&title), proxy_browser));
     });
+    if !proxy_browser {
+        builder = builder.initialization_script(include_str!("outside-links.js"));
+    }
     // WebView2 environments sharing a data folder must share proxy arguments.
     // Keep each preview family separate from the board and other previews.
     #[cfg(windows)]
     {
+        if proxy_browser {
+            // WebView2 otherwise bypasses SOCKS for localhost and loopback IPs.
+            // Explicit arguments replace Wry's defaults, including its proxy flag.
+            builder = builder.additional_browser_args(&format!(
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --proxy-server=socks5://{proxy} --proxy-bypass-list=<-loopback> --disable-quic"
+            ));
+        }
         if let Some(profile) = profile {
             builder = builder.data_directory(profile);
         }
@@ -486,7 +503,9 @@ pub fn open_preview(
             &window,
             None,
             Arc::new(AtomicBool::new(hide_browser_controls)),
-            move |url| url.origin().ascii_serialization() == gate_origin,
+            move |url| {
+                omo_ui_core::links::preview_navigation_allowed(url, &gate_origin, proxy_browser)
+            },
         )?;
         crate::platform::configure(&window, &config, "")?;
         if !child {
@@ -508,6 +527,53 @@ pub fn close_preview(app: &AppHandle, group: &str) {
         if label.starts_with(&format!("preview-{group}-")) {
             let _ = window.destroy();
         }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn preview_window_title(origin: &str, title: Option<&str>, proxy_browser: bool) -> String {
+    let title = if proxy_browser {
+        // This window can change origins; never present its initial origin as current.
+        title.map_or_else(
+            || "Proxy browser".into(),
+            |title| format!("Proxy browser · {title}"),
+        )
+    } else {
+        format!("{origin} · {}", title.unwrap_or("omo preview"))
+    };
+    omo_ui_core::host_window_title(&title)
+}
+
+#[cfg(all(test, not(target_os = "android")))]
+mod tests {
+    use super::preview_window_title;
+
+    #[test]
+    fn proxy_browser_titles_stay_neutral_after_navigation_and_in_popups() {
+        for origin in ["http://localhost:3000", "https://other.example"] {
+            assert_eq!(
+                preview_window_title(origin, None, true),
+                "omo ui · Host content · Proxy browser"
+            );
+            for title in ["First page", "Another origin", "Popup"] {
+                assert_eq!(
+                    preview_window_title(origin, Some(title), true),
+                    format!("omo ui · Host content · Proxy browser · {title}")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn normal_preview_titles_keep_their_scoped_origin() {
+        assert_eq!(
+            preview_window_title("http://app.omo", None, false),
+            "omo ui · Host content · http://app.omo · omo preview"
+        );
+        assert_eq!(
+            preview_window_title("http://app.omo", Some("App"), false),
+            "omo ui · Host content · http://app.omo · App"
+        );
     }
 }
 
