@@ -541,6 +541,10 @@ export interface FileError {
   message: string
 }
 
+export interface SettingsReload {
+  errors: FileError[]
+}
+
 /** A Go duration as text, for example "15m". */
 export type Duration = string
 
