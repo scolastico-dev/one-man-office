@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -61,11 +62,25 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.serveAuth(w, r) {
 		return
 	}
-	// Identity-aware routing is deliberately unavailable until its separate
-	// integration can preserve host key ownership and accepted-device trust.
+	var admission *Admission
 	if s.mode == ModeOIDC {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		return
+		headers := r.Header.Values("Authorization")
+		if len(headers) != 1 || !strings.HasPrefix(headers[0], "Bearer ") {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		v, err := s.Authenticate(strings.TrimPrefix(headers[0], "Bearer "))
+		if err != nil {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		admission = &v
+		// HTTP requests and their queued host work share the credential lifetime.
+		ctx, cancel := context.WithTimeout(r.Context(), v.ExpiresAt.Sub(s.auth.now()))
+		defer cancel()
+		r = r.WithContext(ctx)
 	}
 	if s.protected {
 		username, password, ok := r.BasicAuth()
@@ -88,15 +103,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.URL.Path == "/v1/ws":
-		s.serveSocket(w, r)
+		s.serveSocket(w, r, admission)
 	case len(r.URL.Path) >= len("/notifications/") && r.URL.Path[:len("/notifications/")] == "/notifications/":
-		s.serveNotification(w, r)
+		s.serveNotification(w, r, admission)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
 }
 
-func (s *Server) serveSocket(w http.ResponseWriter, r *http.Request) {
+func (s *Server) serveSocket(w http.ResponseWriter, r *http.Request, admission *Admission) {
 	// Native clients supply admission headers. Browser cross-origin upgrades are
 	// still refused by websocket.Accept's default Origin check.
 	c, err := websocket.Accept(w, r, nil)
@@ -105,6 +120,7 @@ func (s *Server) serveSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	c.SetReadLimit(relayproto.MaxControlSize)
 	p := newPeer(c)
+	p.admission = admission
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -117,6 +133,10 @@ func (s *Server) serveSocket(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	defer s.wg.Done()
 	defer s.disconnect(p)
+	expiryDone := make(chan struct{})
+	go func() { defer close(expiryDone); s.expireAdmission(p) }()
+	defer func() { p.cancel(); <-expiryDone }()
+
 	ctx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
 	typ, b, err := c.Read(ctx)
 	cancel()
@@ -168,4 +188,40 @@ func (s *Server) Close() error {
 	}
 	s.wg.Wait()
 	return nil
+}
+
+// expireAdmission closes both the socket and all dependent work at the original
+// credential expiry, even when the peer sends no more application traffic.
+func (s *Server) expireAdmission(p *peer) {
+	if p.admission == nil {
+		<-p.ctx.Done()
+		return
+	}
+	now := time.Now()
+	if s.auth != nil {
+		now = s.auth.now()
+	}
+	timer := time.NewTimer(p.admission.ExpiresAt.Sub(now))
+	defer timer.Stop()
+	select {
+	case <-p.ctx.Done():
+	case <-timer.C:
+		s.disconnect(p)
+	}
+}
+
+// Check deadlines synchronously as well as in the expiry worker: scheduling
+// that worker late must never extend admission at a routing boundary.
+func (s *Server) admissionAlive(admission *Admission) bool {
+	if s.mode != ModeOIDC {
+		return true
+	}
+	if admission == nil {
+		return false
+	}
+	now := time.Now()
+	if s.auth != nil {
+		now = s.auth.now()
+	}
+	return now.Before(admission.ExpiresAt)
 }

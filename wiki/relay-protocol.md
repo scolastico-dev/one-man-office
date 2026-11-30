@@ -34,11 +34,35 @@ Endpoints support exactly `v=1`, suite `MLKEM768-HKDF384-AES256GCM`. Reject anot
 
 Cryptographic serialization never hashes JSON. Define `E(x1,...,xn)` as concatenated `u32be(byte-length(xi)) || xi`. Text is exact UTF-8; numeric fields in E are fixed-width unsigned big-endian (v:16 bits; counters:64 bits; PIN expansion index:32 bits). Fields have the order shown in each formula; labels are literal ASCII with prefix `omo-relay-v1/`. `H` is SHA-384 (48 bytes), `MAC` is full HMAC-SHA-384, `KDF(ikm,salt,label,n)` is HKDF-SHA-384 Extract then Expand with info `E("omo-relay-v1/"+label)`. Compare commitments/MACs/tags in constant time.
 
-`host_id` is a routing name, `[A-Za-z0-9_-]{1,64}`. Generate 16 random bytes as base64url when no id was selected; persist it before first registration, so a normal restart uses the same id. `host_fp=hex(H(E("omo-relay-v1/host-key",pkH)))`; `ui_id=hex(H(E("omo-relay-v1/ui-key",pkU)))`, lowercase 96 hex characters. They identify keys; neither is a bearer credential. The relay address R is the canonical configured `https://lowercase-host[:nondefault-port]`, with no credentials/path/query/fragment; WebSocket uses the corresponding `wss://` origin. Both endpoints bind R and host_id to their cryptographic contexts. A different relay/name requires explicit local configuration on each endpoint and fresh authentication, never silent key replacement.
+`host_id` is a routing name, `[A-Za-z0-9_-]{1,64}`. In client-id mode, generate 16 random bytes as base64url when no id was selected; persist it before first registration, so a normal restart uses the same id. `host_fp=hex(H(E("omo-relay-v1/host-key",pkH)))`; `ui_id=hex(H(E("omo-relay-v1/ui-key",pkU)))`, lowercase 96 hex characters. They identify keys; neither is a bearer credential. The relay address R is the canonical configured `https://lowercase-host[:nondefault-port]`, with no credentials/path/query/fragment; WebSocket uses the corresponding `wss://` origin. Both endpoints bind R and host_id to their cryptographic contexts. A different relay/name requires explicit local configuration on each endpoint and fresh authentication, never silent key replacement.
 
 ### Relay admission and control plane
 
-Relay exposes `GET /v1/ws` and `GET /notifications/<host_id>/<ui_id>`. Optional admission password is HTTP Basic username `relay` and the configured password, checked before WebSocket upgrade or notification forwarding. All clients need it when enabled. It is separate from host/device authentication; it grants no omo access. No password in URLs, echoed errors, content logs or forwarded headers. Native desktop/Android clients can set handshake headers. Use WSS/HTTPS with ordinary certificate verification; explicitly allowed loopback WS/HTTP is only for local development. TLS may terminate in a reverse proxy at the relay; the host opens no new TCP port and needs no inbound certificate.
+The operator selects `client-id` or `oidc`; public
+`GET /v1/auth/providers` reports the mode and configured provider ids/names.
+The [provider sign-in contract](relay.md#native-authentication-wire-contract)
+uses browser code/PKCE and a private native handoff. Successful result and
+credential-validation responses include `host_id`, `principal` and `expires_at`.
+In OIDC mode the stable route is
+`base64url(SHA256(E("omo-relay-v1/oidc-route", issuer, subject)))`, unpadded;
+`E` prefixes each UTF-8 field with its unsigned 32-bit big-endian byte length.
+Only exact verified issuer/subject determine routing; aliases and email do not.
+Clients retain this route in the existing endpoint cryptographic contexts.
+
+OIDC routing requires one `Authorization: Bearer <credential>` on WebSocket
+upgrade and notification GET. Invalid/expired/missing credentials or Basic
+admission return HTTP 401 with a Bearer challenge. Socket host_id must match
+the authenticated route, otherwise `protocol_error` closes that socket;
+another notification route gets HTTP 403. A second live host for the same
+identity gets `id_in_use`, preserving the first registration. Expiry closes
+sockets and dependent work; polls end at expiry or the ordinary timeout,
+whichever comes first. There is no refresh or password fallback. Relay restart
+requires fresh sign-in; it never replaces endpoint keys, epochs or trust.
+Admission alone grants neither pairing nor content access: all key proofs,
+PIN acceptance, device revocation and notification authentication below remain
+mandatory.
+
+Relay exposes `GET /v1/ws` and `GET /notifications/<host_id>/<ui_id>`. In client-id mode, optional admission password is HTTP Basic username `relay` and the configured password, checked before WebSocket upgrade or notification forwarding. All clients need it when enabled. It is separate from host/device authentication; it grants no omo access. No password in URLs, echoed errors, content logs or forwarded headers. Native desktop/Android clients can set handshake headers. Use WSS/HTTPS with ordinary certificate verification; explicitly allowed loopback WS/HTTP is only for local development. TLS may terminate in a reverse proxy at the relay; the host opens no new TCP port and needs no inbound certificate.
 
 Control objects have `v,type` plus the listed fields. Registration, connection, qid, aid, window and epoch values decode to their stated fixed byte sizes; callers cannot choose relay-generated routing handles. Names below are literal message types:
 
@@ -180,7 +204,7 @@ UI sends `GET /notifications/<host_id>/<ui_id>` with optional relay admission Au
 * `Omo-Notification-Request`: base64url of strict JSON `{v,pair_epoch,request,ack}`. request is fresh random 32 bytes per outstanding poll. ack is null, or `{batch,through,token}` from a previously decrypted and durably stored batch; batch is 16 random bytes, through is a decimal comment id, token is 32 random bytes.
 * `Omo-Notification-MAC`: base64url `MAC(NK,E("omo-relay-v1/notify-get",v,R,host_id,host_fp,ui_id,pair_epoch,request,batch-or-empty,through-u64-or-empty,token-or-empty))`.
 
-Relay checks admission and header/size syntax only. It allocates random qid (16 bytes), maps `(registration,qid)` to this pending HTTP response, and sends host `notification.get {qid,host_id,ui_id,request_header,request_mac}`. The inner header/MAC bytes are forwarded unchanged; relay Basic credentials are not. Host verifies active epoch and MAC before querying/acknowledging. Host replies `notification.reply {qid,body}` where body is the opaque encrypted response envelope below, or `notification.empty {qid}` for an unknown/revoked/invalid device. Relay accepts exactly one reply only from that registration and qid, removes the pending map entry, and writes it to that request. Late/foreign/duplicate replies are discarded. HTTP client cancellation sends `notification.cancel {qid}`; host cancels work. Request deadline (30 seconds), host departure and relay shutdown remove outstanding entries; no offline queue.
+Relay checks admission and header/size syntax only. It allocates random qid (16 bytes), maps `(registration,qid)` to this pending HTTP response, and sends host `notification.get {qid,host_id,ui_id,request_header,request_mac}`. The inner header/MAC bytes are forwarded unchanged; relay admission credentials are not. Host verifies active epoch and MAC before querying/acknowledging. Host replies `notification.reply {qid,body}` where body is the opaque encrypted response envelope below, or `notification.empty {qid}` for an unknown/revoked/invalid device. Relay accepts exactly one reply only from that registration and qid, removes the pending map entry, and writes it to that request. Late/foreign/duplicate replies are discarded. HTTP client cancellation sends `notification.cancel {qid}`; host cancels work. Request deadline (30 seconds), host departure and relay shutdown remove outstanding entries; no offline queue.
 
 Live valid request returns HTTP 200, `application/vnd.omo.relay-notifications+json`, with strict JSON `{v,host_fp,ui_id,pair_epoch,request,reply,ciphertext}`. reply is independently random 32 bytes for **every** response, including repeated request ids. Define header bytes `A=E("omo-relay-v1/notify-response",v,R,host_id,host_fp,ui_id,pair_epoch,request,reply)`, `K=KDF(N,H(A),"notify-response",32)`. Seal one plaintext with AES-256-GCM using nonce twelve zero bytes, AAD=A. Each response gets a fresh key from reply randomness, including after host restart; no key/counter reuse from the live record layer. This persistent root authenticates the host response: unauthenticated encryption solely to a public UI KEM key would let anyone forge notification content. request is checked against an outstanding UI poll, preventing a captured old response from being accepted as a new check.
 
@@ -203,7 +227,7 @@ UI maintains one durable polling/receipt chain per identity and one logical outs
 
 The receipt for device A cannot acknowledge B. Root possession alone cannot guess a future receipt; arbitrary callers/relay cannot generate request MACs, decrypt a receipt token or acknowledge notifications that the device has not received. Replaying an already valid ack acknowledges only a batch already received by that device. No exactly-once network promise: at-least-once until durable acknowledgment, UI deduplication by comment id.
 
-HTTP 204 with a zero-byte body covers host offline, unavailable/unknown device or invalid device authentication. Host timeout also returns 204. No notifications are consumed. Admission failure is 401 (with Basic challenge) and malformed path/header is 400; outer overload may be 503. These empty/error statuses are untrusted availability hints, **never authenticated evidence that the host has no notifications**. Only a successfully decrypted 200 with an empty list proves an online empty answer. All answers have `Cache-Control: no-store`; relay does not cache/log bodies. A malicious relay may suppress replies or cause repeated polls but cannot consume notifications without genuine device acknowledgment.
+HTTP 204 with a zero-byte body covers host offline, unavailable/unknown device or invalid device authentication. Host timeout also returns 204. No notifications are consumed. Admission failure is 401 (with Basic or Bearer challenge according to mode) and malformed path/header is 400; outer overload may be 503. These empty/error statuses are untrusted availability hints, **never authenticated evidence that the host has no notifications**. Only a successfully decrypted 200 with an empty list proves an online empty answer. All answers have `Cache-Control: no-store`; relay does not cache/log bodies. A malicious relay may suppress replies or cause repeated polls but cannot consume notifications without genuine device acknowledgment.
 
 Normal host/relay/UI restart preserves cursors and unacknowledged receipts. Database/home backup rollback is not a normal restart: delivery state must be reset explicitly if restoring an older independent database, because comment ids may have been reused. This feature does not introduce a backup migration system.
 
@@ -214,6 +238,7 @@ Consumer contract for human Cobra commands (not implemented by relayproto), all 
 ```text
 omo relay connect https://relay.example --client-id office [--password-stdin]
 omo relay connect https://relay.example --new-id [--password-stdin]
+omo relay connect https://relay.example [--provider company]  # OIDC
 omo relay status
 omo relay disconnect
 omo relay pair begin
@@ -225,10 +250,19 @@ omo relay devices
 omo relay unregister <ui-id>
 ```
 
-`connect` without either id option reuses saved id, or generates one if absent. Persist desired enabled/disabled state; restart reconnects only when enabled. `disconnect` stops outbound connections and burns a pending attempt, retaining device registrations for later. `status` distinguishes connected, retrying, admission denied and collision, prints route and host fingerprint, never secrets. `pending` shows at most one aid and key fingerprint/state, not a candidate list to search by PIN. `devices` prints exact ui_id, local name, host acceptance time, active and live connection count. `unregister` works offline too, persists revocation and prevents reconnect, notifications and live access; re-pair requires new local acceptance/epoch. Control routes `/api/relay/*` require **local socket human context**, not just user role; agent sessions, browser TCP and paired remote devices cannot self-register devices or cancel revocation.
+`connect` discovers the selected mode. In OIDC mode it chooses the sole provider
+or lists choices for `--provider`, displays a headless sign-in URL and polls the
+private handoff through the local-human socket. Cancelled/expired sign-ins stay
+disabled. Completed sign-in saves its credential and route before enabling.
+Invalid/expired saved admission reports `authentication_required` and waits for
+explicit sign-in without replacing endpoint identity or device trust.
+In client-id mode, `connect` without either id option reuses saved id, or generates one if absent. Persist desired enabled/disabled state; restart reconnects only when enabled. `disconnect` stops outbound connections and burns a pending attempt, retaining device registrations for later. `status` distinguishes connected, retrying, admission denied and collision, prints route and host fingerprint, never secrets. `pending` shows at most one aid and key fingerprint/state, not a candidate list to search by PIN. `devices` prints exact ui_id, local name, host acceptance time, active and live connection count. `unregister` works offline too, persists revocation and prevents reconnect, notifications and live access; re-pair requires new local acceptance/epoch. Control routes `/api/relay/*` require **local socket human context**, not just user role; agent sessions, browser TCP and paired remote devices cannot self-register devices or cancel revocation.
 
 Add strict `server.yaml` keys `relay_url` (empty disables configuration) and `relay_enabled` (false default), including all config setter/validator paths. Password, selected/generated id and trust material live at `<home>/relay/state.json`; do not put an admission password into exported server.yaml. `connect` updates private state before enabling and signals the running manager; disabled config does not delete state. The private state also stores its bound origin R. A config/state origin mismatch pauses access and requires explicit connect to reconcile; it cannot combine an old password/trust context with a new server silently. A changed relay origin is explicit and pauses access until clients are reconfigured for it.
 
+State version 1 accepts an optional `oidc` object (private credential, verified
+principal, expiry); it cannot coexist with a Basic admission secret. Old state
+without this object remains readable with all original required fields intact.
 State version 1 stores host seed/public fingerprint, route origin R and id, relay admission secret, pair slot consumption marker, active devices (pkU, epoch, N, label), original pairing aid, notification cursors, last_ack (null or exact batch/through/token tuple) and pending receipt metadata. Cursor and last_ack commit together; normal restart preserves cursor, last_ack and pending. Single server-owned store with a mutex serializes read-modify-atomic-write; CLI never edits it concurrently with the server. Seed generation and trusted-device updates must commit before success is reported. `relay/` is a private plain directory, state file 0600/protected Windows ACL, safe reads via `homefile.Read` with explicit `MaxRelayState` (4 MiB), writes via `globalhome.WriteFileAtomic`, and no secret logging. Add `Layout.Relay`, classify `relay` in `homezip.NotExported` with identity/private admission/delivery-state reason, and add relayhost to homefile's reader guard. Check parent directory is a plain private directory too; homefile protects the last element only. Fail closed on corruption, invalid key/duplicate ui_id/unsupported state version or failed save, never silently generate replacement identity.
 
 Local state is not in normal settings/database exports; a whole-home secure backup can preserve it. Importing server.yaml without this private state does not enable an unknown identity automatically. Rolling back a whole-home backup may restore a revoked registration; backup rollback is an explicit administrative trust rollback, not a relay restart guarantee. UI stores its seed, trusted/tentative host pins, pairing epoch/root, received notification ids and outstanding receipt in the platform's private persistent storage; no UI implementation here.

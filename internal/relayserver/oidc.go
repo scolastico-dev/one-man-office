@@ -17,6 +17,7 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
+	"github.com/scolastico-dev/one-man-office/internal/relayproto"
 	"golang.org/x/oauth2"
 )
 
@@ -30,18 +31,17 @@ const (
 // Principal identifies a verified provider account. Only Issuer and Subject
 // determine account identity; Provider is the configured presentation alias.
 // Authentication alone grants no routing, endpoint trust or pairing authority.
-type Principal struct {
-	Provider string `json:"provider"`
-	Issuer   string `json:"issuer"`
-	Subject  string `json:"subject"`
-}
+type Principal = relayproto.Principal
 
-// Admission is returned only after an opaque credential has been validated by
-// its owning Server. Consumers must recheck at each admission/reconnect and
-// terminate work at ExpiresAt; no automatic refresh or expiry extension exists.
-type Admission struct {
-	Principal Principal `json:"principal"`
-	ExpiresAt time.Time `json:"expires_at"`
+// Admission binds verified relay admission to its single account route.
+// Consumers must end admitted work at ExpiresAt.
+type Admission = relayproto.Admission
+
+// identityRoute uses an unambiguous, domain-separated encoding. It is stable
+// across relay restarts and independent of provider aliases and mutable claims.
+func identityRoute(p Principal) string {
+	h := sha256.Sum256(relayproto.EncodeFields([]byte("omo-relay-v1/oidc-route"), []byte(p.Issuer), []byte(p.Subject)))
+	return base64.RawURLEncoding.EncodeToString(h[:])
 }
 
 var ErrCredential = errors.New("invalid or expired relay credential")

@@ -39,8 +39,10 @@ type ConnectOptions struct {
 	ClientID string
 	NewID    bool
 	Password *string
+	Provider string
 }
 type Status struct {
+	Mode         string `json:"mode,omitempty"`
 	State        string `json:"state"`
 	Enabled      bool   `json:"enabled"`
 	Origin       string `json:"origin"`
@@ -70,6 +72,8 @@ type Manager struct {
 	jobs        map[*deviceWork]bool
 	deviceLocks map[string]chan struct{}
 	callbacks   Callbacks
+	login       *pendingLogin // protected by admin
+	loginClient *http.Client
 }
 
 func NewManager(store *Store, o Options) (*Manager, error) {
@@ -81,7 +85,7 @@ func NewManager(store *Store, o Options) (*Manager, error) {
 		return nil, e
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{store: store, opts: o, ctx: ctx, cancel: cancel, state: "disabled", wake: make(chan struct{}, 1), runDone: make(chan struct{}), jobs: map[*deviceWork]bool{}, deviceLocks: map[string]chan struct{}{}, callbacks: o.Callbacks}
+	m := &Manager{store: store, opts: o, ctx: ctx, cancel: cancel, state: "disabled", wake: make(chan struct{}, 1), runDone: make(chan struct{}), jobs: map[*deviceWork]bool{}, deviceLocks: map[string]chan struct{}{}, callbacks: o.Callbacks, loginClient: newLoginClient()}
 	store.mu.Lock()
 	store.onFailure = cancel
 	store.mu.Unlock()
@@ -136,7 +140,15 @@ func (m *Manager) Status() Status {
 	if e != nil {
 		state = "state_error"
 	}
-	return Status{State: state, Enabled: m.enabled && m.ctx.Err() == nil, Origin: v.Origin, HostID: v.HostID, HostFP: v.HostFP, RetrySeconds: m.retry}
+	mode := "client-id"
+	if v.OIDC != nil {
+		mode = "oidc"
+	}
+	switch state {
+	case "sign_in_pending", "sign_in_expired", "sign_in_cancelled", "sign_in_failed":
+		mode = "oidc"
+	}
+	return Status{Mode: mode, State: state, Enabled: m.enabled && m.ctx.Err() == nil, Origin: v.Origin, HostID: v.HostID, HostFP: v.HostFP, RetrySeconds: m.retry}
 }
 
 // Connect commits identity/route/admission before enabling and local success.
@@ -144,6 +156,11 @@ func (m *Manager) Status() Status {
 func (m *Manager) Connect(o ConnectOptions) error {
 	m.admin.Lock()
 	defer m.admin.Unlock()
+	return m.connectLocked(o, nil)
+}
+
+func (m *Manager) connectLocked(o ConnectOptions, credential *relayproto.Credential) error {
+	m.login = nil
 	if o.NewID && o.ClientID != "" {
 		return errors.New("choose either client-id or new-id")
 	}
@@ -191,6 +208,11 @@ func (m *Manager) Connect(o ConnectOptions) error {
 		}
 		v.Origin = r.Origin
 		v.HostID = id
+		v.OIDC = nil
+		if credential != nil {
+			v.AdmissionSecret = ""
+			v.OIDC = &LoginCredential{Credential: credential.Credential, Principal: credential.Principal, ExpiresAt: credential.ExpiresAt}
+		}
 		if o.Password != nil {
 			v.AdmissionSecret = *o.Password
 		}
@@ -252,6 +274,7 @@ func (m *Manager) pause() error {
 func (m *Manager) Disconnect() error {
 	m.admin.Lock()
 	defer m.admin.Unlock()
+	m.login = nil
 	if e := m.pause(); e != nil {
 		return e
 	}
@@ -272,6 +295,8 @@ func (m *Manager) Disconnect() error {
 func (m *Manager) Close() error {
 	m.admin.Lock()
 	defer m.admin.Unlock()
+	m.login = nil
+	m.loginClient.CloseIdleConnections()
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()

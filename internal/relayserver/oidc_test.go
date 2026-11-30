@@ -155,9 +155,13 @@ func responseObject(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 	return v
 }
 
-func startSignIn(t *testing.T, s *Server) map[string]any {
+func startSignIn(t *testing.T, s *Server, providers ...string) map[string]any {
 	t.Helper()
-	w := authRequest(t, s, "POST", "/v1/auth/start", map[string]string{"provider": "company"})
+	provider := "company"
+	if len(providers) > 0 {
+		provider = providers[0]
+	}
+	w := authRequest(t, s, "POST", "/v1/auth/start", map[string]string{"provider": provider})
 	if w.Code != 201 {
 		t.Fatalf("start: %d %s", w.Code, w.Body.String())
 	}
@@ -292,8 +296,12 @@ func TestOIDCNativeSignIn(t *testing.T) {
 		r.Header.Set("Authorization", "Bearer "+credential)
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, r)
-		if w.Code != 503 {
-			t.Fatalf("OIDC routing opened before integration: %s %d", route, w.Code)
+		want := 426 // WebSocket upgrade headers are absent.
+		if strings.HasPrefix(route, "/notifications/") {
+			want = 403
+		} // Foreign identity route.
+		if w.Code != want {
+			t.Fatalf("OIDC route validation: %s %d want %d", route, w.Code, want)
 		}
 	}
 }
@@ -399,9 +407,9 @@ func TestAuthDiscoveryClientID(t *testing.T) {
 	}
 }
 
-func finishSignIn(t *testing.T, s *Server) map[string]any {
+func finishSignIn(t *testing.T, s *Server, providers ...string) map[string]any {
 	t.Helper()
-	start := startSignIn(t, s)
+	start := startSignIn(t, s, providers...)
 	r := browserCallback(t, s, start)
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, r)

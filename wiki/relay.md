@@ -3,7 +3,7 @@
 ## Relay deployment
 
 The standalone `omo-relay` executable connects outbound omo hosts and native UI
-clients using the [version 1 protocol](relay-protocol.md). Client-id mode serves
+clients using the [version 1 protocol](relay-protocol.md). Both modes serve
 `GET /v1/ws` and `GET /notifications/<host_id>/<ui_id>`. Both modes expose public
 admission discovery; OIDC adds the [native sign-in service](#oidc-provider-sign-in).
 The relay does not run omo,
@@ -244,14 +244,14 @@ private calls 403, and wrong content types 415.
    and stop at expires_at. HTTP 200 returns
    `{"credential":"<opaque-bearer>","principal":{"provider":"company",
    "issuer":"https://login.example/realms/company","subject":"<verified-sub>"},
-   "expires_at":"<timestamp>"}`. The initiating secret is required even after
+   "host_id":"<opaque-account-route>","expires_at":"<timestamp>"}`. The initiating secret is required even after
    successful provider login. Wrong/unknown/expired/failed/already-redeemed
    handoffs return 401. Bad secrets never consume a valid result. Successful
    redemption is atomic and one-use, including concurrent attempts; a lost 200
    response requires a fresh sign-in.
 5. **Validate admission:** native `GET /v1/auth/credential` with exactly one
    `Authorization: Bearer <opaque-bearer>` header, omitting Origin. HTTP 200
-   returns `{"principal":{...},"expires_at":"..."}` with the same identity and
+   returns `{"principal":{...},"host_id":"<opaque-account-route>","expires_at":"..."}` with the same identity and
    expiration; it never echoes the credential. Missing, unknown or expired
    credentials return 401. This validates relay admission only.
 
@@ -287,25 +287,67 @@ cancels and joins auth work as well as upgraded sockets.
 `Server.Authenticate(credential string) (relayserver.Admission, error)` validates
 an opaque credential issued by that exact server. Invalid, expired, closed and
 foreign-instance credentials return `ErrCredential` with an empty admission.
-`Admission` contains `Principal Principal` and `ExpiresAt time.Time`.
+`Admission` contains `Principal Principal`, `HostID string` and `ExpiresAt time.Time`.
+The wire types are shared through `relayproto.Admission`, `Principal`,
+`Discovery`, `SignIn` and `Credential`.
 `Principal` has `Provider`, `Issuer` and `Subject` string fields; only the exact
 Issuer/Subject pair is the account identity. Values constructed by a caller are
 not proof: integrations must call Authenticate on the private bearer for each
 admission/reconnect, and stop live work at ExpiresAt or server shutdown.
 
-Identity-aware host registration/selection and endpoint consumers are separate
-integrations. Until they are installed, OIDC mode returns HTTP 503 on routing
-routes, including `/v1/ws` and `/notifications/...`, even with a valid credential.
-OIDC login must never authorize a host/UI pair or replace endpoint key-possession
-proofs and host-local PIN/key acceptance. This service cannot change endpoint
-key trust. Client-id/password routing continues to use the version-1 contract.
+### Identity routing and admission
+
+The relay selects one stable route for the exact verified issuer and subject:
+
+```text
+host_id = base64url_no_padding(SHA256(E("omo-relay-v1/oidc-route", issuer, subject)))
+```
+
+`E` uses the protocol's unsigned 32-bit big-endian byte-length prefix for each
+UTF-8 field. This yields 43 ASCII characters, independent of provider alias,
+email, display name, credentials and relay process lifetime. Clients consume
+`host_id` from result/credential responses and persist it with their endpoint
+trust. It is a routing name, never a bearer secret. Multiple provider aliases
+for the same issuer/subject select the same host; another issuer or subject
+selects another route. There is one host per provider identity, without shared
+or team routing.
+
+In OIDC mode, `/v1/ws` and notification GETs require exactly one
+`Authorization: Bearer <credential>` header. Missing, expired, forged or
+foreign-instance credentials, including Basic/password credentials, return 401
+with `WWW-Authenticate: Bearer` before upgrade or forwarding. No credential
+belongs in a query. `host.register.host_id` and `ui.attach.host_id` must equal
+the authenticated admission's host_id; another id receives the protocol's
+`error {code:"protocol_error"}` and the socket closes. A notification path for
+another route returns HTTP 403 before dispatch. The same authenticated identity
+can attach to its live host; an absent host receives the existing `host_offline`
+control or notification 204. A second live host registration receives
+`id_in_use`; it never displaces the first registration.
+
+Credential expiry closes each admitted socket and its dependent routing work.
+A notification request ends at the earlier of its admission expiry or ordinary
+30-second timeout, cancelling that exact host poll. Routing boundaries also
+check expiry directly, so delayed timer scheduling cannot extend admission.
+
+Provider login never authorizes application access, notification content, a
+host/UI pair or replacement of pinned endpoint keys. Each new UI still needs
+mutual key-possession proof and the real host's local PIN/full-key acceptance.
+The ordinary accepted-device, encrypted transport, revocation and notification
+MAC/receipt rules apply unchanged. Client-id mode retains its optional Basic
+password and first-live-registration contract.
 
 Focused deterministic fixture checks:
 
 ```sh
-go test ./cmd/omo-relay ./internal/relayserver ./internal/relayproto -count=1
-CGO_ENABLED=1 go test -race ./cmd/omo-relay ./internal/relayserver -count=1
+go test ./cmd/omo-relay ./internal/relayserver ./internal/relayproto ./internal/relayhost -count=1
+CGO_ENABLED=1 go test -race ./internal/relayserver ./internal/relayhost -count=1
 ```
+
+The isolated provider fixture signs real ID tokens and enforces code/PKCE
+exchange. The real relay/host test covers native handoff, matching identity
+routing, no application/notification admission before PIN acceptance, and
+saved-key reconnect after host restart. No production provider or external
+network is needed.
 
 ## Outbound relay host
 
@@ -346,7 +388,34 @@ Keep options before `--`: attempt ids are random base64url and may start with
 `-`. The full public key remains the value of `--public-key`, before `--`, even
 when the key starts with `-`. Keep all six PIN digits, including leading zeroes.
 
-Without either name flag, connect reuses the saved client id, or generates and
+Connect discovers the relay's configured admission mode first. On an OIDC
+relay, run:
+
+```sh
+omo relay connect https://relay.example
+# With several configured providers, select the displayed provider id:
+omo relay connect https://relay.example --provider company
+```
+
+One provider is selected automatically. Several providers produce a list of
+ids/names and an instruction to retry with `--provider`. OIDC refuses
+`--client-id`, `--new-id` and password input. The command prints only the browser
+sign-in URL, then waits for completion; open that URL in any browser, including
+one on another machine for a headless host. Keep this command running while
+signing in. Ctrl+C cancels its local handoff. Pending, cancelled, expired and
+failed sign-in are reported without printing bearer or handoff secrets.
+
+Successful sign-in durably saves admission with the existing endpoint identity
+before enabling the connection. An ordinary reconnect or host restart reuses
+the same unexpired credential, route, host key and accepted devices. Expiry or
+HTTP 401 changes status to `authentication_required`, with no retry loop and no
+password fallback. Run `omo relay connect ORIGIN [--provider ID]` again. Relay
+restart discards its credentials, so both host and UI must sign in again while
+retaining their endpoint trust. A missing discovery route on an older relay
+can use the legacy client-id contract; an origin already saved with OIDC
+admission never downgrades after failed or missing discovery.
+
+In client-id mode, without either name flag, connect reuses the saved client id, or generates and
 saves 16 random bytes as unpadded base64url on first use. A changed relay origin
 or name is an explicit local operation; the UI must be configured for the same
 route. A password is reused on the same origin when omitted, cleared when the
@@ -415,7 +484,8 @@ Repair private state before restarting; deleting it loses host identity/trust.
 `<OMO_HOME>/relay/state.json` is a bounded 4 MiB private file, mode 0600 with a
 protected Windows ACL, in a plain private relay directory. It contains version
 1, the 64-byte ML-KEM seed and host fingerprint, bound origin/id, admission
-secret, global pairing slot, active devices and monotonic authorization
+secret (client-id mode), optional `oidc` object with its bearer credential,
+verified principal and expiry, global pairing slot, active devices and monotonic authorization
 counter. Each device holds UI public key/id, epoch, original aid, notification
 root, local label, acceptance time and generation. Notification state is an
 independent cursor, exact last_ack receipt and optional pending receipt plus
@@ -423,6 +493,9 @@ ordered ids; notification bodies are not copied into relay state.
 
 All updates use one server-owned transaction store with isolated copies and
 atomic private replacement. CLI commands never edit this file concurrently.
+Old version-1 client-id state without `oidc` remains readable. All original
+required fields, duplicate/unknown-field checks and private-file protections
+remain enforced. OIDC and a Basic admission secret cannot coexist.
 Normal UI/host/relay restart preserves trust and receipt state. Settings/database
 exports exclude the relay directory. An imported enabled server.yaml without
 this private identity cannot enable an unknown host. Secure whole-home backup
@@ -439,7 +512,14 @@ Store; do not construct parallel managers or write private state elsewhere.
 
 `NewManager(store, Options)` recovers unfinished pairing slots before remote
 traffic. Server lifecycle calls `Manager.Run(ctx)` once and `Close()` on
-shutdown. Local operations are Connect, Disconnect, Status, PairBegin,
+shutdown. Local client-id setup can use Connect. Human administration uses
+`BeginConnect(ctx, ConnectOptions) (ConnectResult, error)` to discover mode,
+select `ConnectOptions.Provider` or resume valid saved admission. Its result
+embeds Status plus Mode, Providers, SignInURL, LoginID and ExpiresAt.
+`FinishLogin(ctx, loginID, cancel) (ConnectResult, error)` polls or cancels the
+single pending handoff; raw handoff secrets remain manager-owned memory.
+Disconnect and shutdown discard pending handoffs. Local operations also include
+Disconnect, Status, PairBegin,
 PairPending, PairAccept, PairCancel, Devices and Unregister.
 `Server.RelayManager()` exposes that manager for the downstream integrations.
 Startup installs both `relayhost.Callbacks` before `Manager.Run`.
@@ -450,6 +530,19 @@ hooks when replacing it:
 ServeSession func(context.Context, relayhost.Capability, relayproto.RecordIO) error
 PollNotifications func(context.Context, relayhost.Device, relayproto.Poll) (relayproto.NotificationEnvelope, error)
 ```
+
+The local-human socket API adds optional `provider` to
+`POST /api/relay/connect {origin,provider?,client_id?,new_id?,password?}`.
+Responses extend RelayStatus with `mode`; `provider_required` also has
+`providers:[{id,name}]`, while `sign_in_pending` has `sign_in_url`, a local
+`login_id` and `expires_at`. `POST /api/relay/login {login_id,cancel:false}`
+returns pending or completes the durable connection. `cancel:true` returns
+`sign_in_cancelled`; reaching the handoff deadline returns `sign_in_expired`.
+Failed/denied/already-used handoffs return a credential-free 400 message asking
+the user to start again; private-store failure remains 503. Agent sessions,
+browser TCP and paired remote devices are refused by the same local-human
+provenance checks as other relay administration. Neither local endpoint returns
+bearer credentials, raw handoff ids/secrets, provider tokens or endpoint keys.
 
 The manager alone reads relay controls. It authenticates each active device and
 completes reconnect ready/ready.ack before calling ServeSession. RecordIO Send
@@ -562,8 +655,8 @@ deadlines, reset crossings/churn and bounded backpressure deterministically.
 A paired UI can poll `GET /notifications/<host_id>/<ui_id>` without opening a
 UI WebSocket. Send the protocol's `Omo-Notification-Request` and
 `Omo-Notification-MAC` headers, generated with the device's persisted pairing
-epoch and private notification root. Optional relay admission uses the separate
-Basic Authorization header. A public key or routing ID alone grants no access.
+epoch and private notification root. Relay admission uses the separate Authorization header: optional Basic in
+client-id mode, required Bearer in OIDC mode. A public key or routing ID alone grants no access.
 The host verifies authentication before reading mentions or applying a receipt.
 
 Online responses are HTTP 200 encrypted envelopes, including an empty list and

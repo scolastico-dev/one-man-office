@@ -229,3 +229,84 @@ func TestRelayStatusExplainsAdmissionDenied(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestRelayOIDCHeadlessConnect(t *testing.T) {
+	isolate(t)
+	oldClient, oldEvery, oldRead := newRelayClient, relayWatchEvery, readRelayPassword
+	t.Cleanup(func() { newRelayClient, relayWatchEvery, readRelayPassword = oldClient, oldEvery, oldRead })
+	relayWatchEvery = 0
+	readRelayPassword = func(*cobra.Command) (string, error) { t.Fatal("OIDC asked for password"); return "", nil }
+	polls := 0
+	newRelayClient = func() (*apiclient.Client, error) {
+		return apiclient.NewWithTransport(apiclient.HandlerTransport(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/relay/connect":
+				var req map[string]any
+				json.NewDecoder(r.Body).Decode(&req)
+				if req["provider"] != "company" {
+					t.Error("provider not sent")
+				}
+				io.WriteString(w, `{"state":"sign_in_pending","mode":"oidc","sign_in_url":"https://relay.example/v1/auth/browser/state","login_id":"local-login"}`)
+			case "/api/relay/login":
+				polls++
+				var req map[string]any
+				json.NewDecoder(r.Body).Decode(&req)
+				if req["login_id"] != "local-login" {
+					t.Error("wrong local login")
+				}
+				if polls == 1 {
+					io.WriteString(w, `{"state":"sign_in_pending","mode":"oidc","login_id":"local-login"}`)
+				} else {
+					io.WriteString(w, `{"state":"retrying","mode":"oidc","enabled":true,"host_id":"opaque-route"}`)
+				}
+			default:
+				t.Error("unexpected route", r.URL.Path)
+				w.WriteHeader(404)
+			}
+		})), ""), nil
+	}
+	cmd := Root("test")
+	cmd.SetArgs([]string{"relay", "connect", "https://relay.example", "--provider", "company"})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if polls != 2 || !strings.Contains(out.String(), "https://relay.example/v1/auth/browser/state") || !strings.Contains(out.String(), "opaque-route") || strings.Contains(out.String(), "local-login") || strings.Contains(out.String(), "password") {
+		t.Fatal(out.String(), polls)
+	}
+}
+
+func TestRelayOIDCSignInCancellationDuringPoll(t *testing.T) {
+	isolate(t)
+	oldClient, oldEvery := newRelayClient, relayWatchEvery
+	t.Cleanup(func() { newRelayClient, relayWatchEvery = oldClient, oldEvery })
+	relayWatchEvery = 0
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cancelled := false
+	newRelayClient = func() (*apiclient.Client, error) {
+		return apiclient.NewWithTransport(apiclient.HandlerTransport(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/relay/connect":
+				io.WriteString(w, `{"state":"sign_in_pending","mode":"oidc","login_id":"local-login","sign_in_url":"https://relay.example/v1/auth/browser/state"}`)
+			case "/api/relay/login":
+				var req map[string]any
+				json.NewDecoder(r.Body).Decode(&req)
+				if req["cancel"] == true {
+					cancelled = true
+					io.WriteString(w, `{"state":"sign_in_cancelled","mode":"oidc"}`)
+					return
+				}
+				cancel()
+			default:
+				t.Error("unexpected route", r.URL.Path)
+			}
+		})), ""), nil
+	}
+	_, err := execute(ctx, "relay", "connect", "https://relay.example")
+	if err == nil || !strings.Contains(err.Error(), "sign-in cancelled") || !cancelled {
+		t.Fatalf("cancellation not reported/cleaned up: err=%v cancelled=%t", err, cancelled)
+	}
+}
