@@ -3,7 +3,9 @@ package board
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -146,57 +148,78 @@ func (b *Board) copyCancelled(ctx context.Context, a Actor, t api.Ticket) (api.T
 			req.DependsOn = append(req.DependsOn, n)
 		}
 	}
-	copied := b.copyImageFiles(ctx, a, &req)
-	out, err := b.Create(ctx, a, req)
-	if err != nil {
-		for _, c := range copied {
-			_ = b.imageFiles.Remove(c.ID, c.ContentType)
+	x := createExtras{bases: map[string]string{}}
+	if req.Story == nil {
+		for _, p := range t.Projects {
+			x.bases[p.Project] = p.BaseBranch
 		}
+	}
+	if err := b.copyImageFiles(ctx, a, &req, &x); err != nil {
 		return api.Ticket{}, err
 	}
-	for _, c := range copied {
-		if _, err := b.AddImage(ctx, a, int64(out.Number), c); err != nil {
-			_ = b.imageFiles.Remove(c.ID, c.ContentType)
-		}
+	out, err := b.create(ctx, a, req, x)
+	if err != nil {
+		b.removeImageFiles(x.images)
+		return api.Ticket{}, err
 	}
 	return out, nil
 }
 
+// removeImageFiles removes the files of images that were copied for a copy
+// that was not made.
+func (b *Board) removeImageFiles(imgs []NewImage) {
+	for _, img := range imgs {
+		_ = b.imageFiles.Remove(img.ID, img.ContentType)
+	}
+}
+
 // copyImageFiles gives the copy images of its own: the images its
-// description shows are copied to new files and the references in req are
-// rewritten to them, because an image belongs to one ticket (its read scope
-// and its expiry follow that ticket). It returns the new images, to be
-// recorded on the copy. An image that is expired or whose file is gone is
-// left as written.
-func (b *Board) copyImageFiles(ctx context.Context, a Actor, req *api.CreateTicket) []NewImage {
+// description shows are copied to new files, the references in req are
+// rewritten to them and the new images are put in x, to be recorded with the
+// copy, because an image belongs to one ticket (its read scope and its
+// expiry follow that ticket). An image that is expired, or whose record or
+// file is gone, is left as written: it shows as such on the original too.
+// Any other failure refuses the copy, so no copy refers to an image it
+// cannot read.
+func (b *Board) copyImageFiles(ctx context.Context, a Actor, req *api.CreateTicket, x *createExtras) error {
 	if b.imageFiles == nil {
 		return nil
 	}
-	var out []NewImage
-	newID := map[string]string{}
+	seen := map[string]bool{}
 	text := req.Description
 	for _, ref := range images.Refs(req.Description) {
-		if _, done := newID[ref.ID]; done {
+		if seen[ref.ID] {
 			continue
 		}
+		seen[ref.ID] = true
 		old, err := b.Image(ctx, a, ref.ID)
-		if err != nil || old.State != api.ImageStored {
+		if err != nil {
+			if errCode(err) == api.CodeNotFound {
+				continue
+			}
+			b.removeImageFiles(x.images)
+			return err
+		}
+		if old.State != api.ImageStored {
 			continue
 		}
 		data, err := b.imageFiles.Read(old.ID, old.ContentType)
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		id := images.NewID()
-		if err := b.imageFiles.Write(id, old.ContentType, data); err != nil {
-			continue
+		if err == nil {
+			err = b.imageFiles.Write(id, old.ContentType, data)
 		}
-		newID[ref.ID] = id
-		out = append(out, NewImage{ID: id, Name: old.Name, ContentType: old.ContentType, Size: int64(len(data))})
+		if err != nil {
+			b.removeImageFiles(x.images)
+			return api.Errorf(api.CodeConflict, "cannot copy the image %q of this ticket: %v", old.Name, err)
+		}
+		x.images = append(x.images, NewImage{ID: id, Name: old.Name, ContentType: old.ContentType, Size: int64(len(data))})
 		text = strings.ReplaceAll(text, "omo-image:"+ref.ID, "omo-image:"+id)
 	}
 	req.Description = text
-	return out
+	return nil
 }
 
 // invalidMove explains why a drag from t's column to col is not possible.

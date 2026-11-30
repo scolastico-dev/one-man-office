@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -782,5 +783,68 @@ func TestMoveCancelledToPlanningCopiesTheImages(t *testing.T) {
 	kept, err := b.TicketImages(ctx, User, int64(orig.Number))
 	if err != nil || len(kept) != 1 || kept[0].ID != oldID || !store.Present(oldID, images.TypePNG) {
 		t.Fatalf("the original lost its image: %+v %v", kept, err)
+	}
+}
+
+func TestMoveCancelledToPlanningKeepsTheBaseBranch(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	orig := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "Rel", Projects: []string{"api"}})
+	if _, err := b.Update(ctx, User, int64(orig.Number), api.UpdateTicket{BaseBranches: api.Some(map[string]string{"api": "release"})}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Cancel(ctx, User, int64(orig.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := b.Move(ctx, User, int64(orig.Number), api.MoveRequest{Column: api.ColumnPlanning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Projects) != 1 || got.Projects[0].BaseBranch != "release" {
+		t.Errorf("projects %+v, want base branch release", got.Projects)
+	}
+}
+
+func TestMoveCancelledToPlanningFailsWhenTheImagesCannotBeCopied(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	store := images.NewStore(t.TempDir())
+	b.imageFiles = store
+	png := []byte("png bytes")
+	oldID := images.NewID()
+	if err := store.Write(oldID, images.TypePNG, png); err != nil {
+		t.Fatal(err)
+	}
+	orig := mustCreate(t, b, User, api.CreateTicket{
+		Type: api.TypeTask, Title: "Pic", Projects: []string{"api"}, Description: images.Markdown("a.png", oldID),
+	})
+	if _, err := b.AddImage(ctx, User, int64(orig.Number), NewImage{ID: oldID, Name: "a.png", ContentType: images.TypePNG, Size: int64(len(png))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Cancel(ctx, User, int64(orig.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	// The stored images already take all the room omo keeps.
+	if _, err := b.db.Exec(`INSERT INTO images (id, ticket_id, author_role, name, content_type, size, created_at) VALUES (?, ?, 'user', 'x', 'image/png', ?, ?)`,
+		images.NewID(), orig.Number, images.MaxTotalBytes-int64(len(png))+1, b.stamp()); err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		l, err := b.List(ctx, User, api.TicketFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(l.Tickets)
+	}
+	before := count()
+
+	_, err := b.Move(ctx, User, int64(orig.Number), api.MoveRequest{Column: api.ColumnPlanning})
+	wantCode(t, err, api.CodeConflict)
+	if n := count(); n != before {
+		t.Errorf("%d tickets after the refused copy, want %d", n, before)
+	}
+	files, err := os.ReadDir(store.Dir())
+	if err != nil || len(files) != 1 {
+		t.Errorf("image files after the refused copy: %v %v, want only the original's", files, err)
 	}
 }
