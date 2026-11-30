@@ -9,6 +9,11 @@ import (
 
 func (s *Server) registerUI(mux *http.ServeMux) {
 	s.registerRoutes(mux, []apiRoute{
+		{"GET /api/ui/device", s.deviceChannel, userOnly},
+		{"GET /api/ui/device/{device}/streams/{stream}", s.deviceStream, userOnly},
+		{"GET /api/devices", s.listDevices, agentRead},
+		{"POST /api/devices/ports/open", s.postDevicePortOpen, agentWrite},
+		{"POST /api/devices/ports/close", s.postDevicePortClose, agentWrite},
 		{"GET /api/ui/browser/tunnel", s.browserTunnel, userOnly},
 		{"GET /api/ui/forwards/{id}/tunnel", s.forwardTunnel, userOnly},
 		{"POST /api/ui/capabilities", s.exchangeUICapabilities, userOnly},
@@ -24,7 +29,7 @@ func (s *Server) exchangeUICapabilities(w http.ResponseWriter, r *http.Request) 
 	}
 	// Client flags describe that UI only, not global server state. Unknown or
 	// absent flags never prevent the client from using the features it knows.
-	writeJSON(w, http.StatusOK, api.UICapabilities{Features: []string{api.FeatureUICapabilities, api.FeatureUINotificationPolling, api.FeatureUIForwardTunnel, api.FeatureUIBrowserTunnel}})
+	writeJSON(w, http.StatusOK, api.UICapabilities{Features: []string{api.FeatureUICapabilities, api.FeatureUINotificationPolling, api.FeatureUIForwardTunnel, api.FeatureUIBrowserTunnel, api.FeatureUIDevice}})
 }
 
 func (s *Server) getUINotifications(w http.ResponseWriter, r *http.Request) {

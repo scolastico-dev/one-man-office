@@ -825,7 +825,7 @@ Links in the ui: `ui/core/src/links.rs` (`LinkPolicy`, `normalize_hosts`, `outsi
 `internal/api/ui.go` defines additive UI wire types and flags. `POST /api/ui/capabilities`
 exchanges each side's `features` list; unknown/absent client flags are harmless and
 no list is persisted. Server flags: `ui.capabilities.v1`, `ui.notifications.poll.v1`,
-`ui.forwards.tunnel.v1`, `ui.browser.tunnel.v1`.
+`ui.forwards.tunnel.v1`, `ui.browser.tunnel.v1`, `ui.device.v1`.
 `GET /api/ui/notifications?cursor=<decimal-event-id>&limit=<0..200>` scans committed
 events in a board read transaction (`board/ui.go`), returning
 `{notifications:[{id,kind,title,body,destination}],next_cursor,has_more}`. These routes
@@ -863,6 +863,23 @@ and forward support; Android excludes the connector and tunnel advertisement.
 Shared Go/Rust wire fixture: `internal/api/testdata/forward_tunnel_v1.json`.
 Focused checks: server `TestUIForwardTunnel`, existing UI/auth/proxy tests and
 `cargo test -p omo-ui-core` from `ui/`. Wire and lifecycle details: [Native UI API](wiki/ui-api.md).
+
+Reverse device transport: `ui.device.v1` is advertised by capability exchange.
+`GET /api/ui/device` (subprotocol `ui.device.v1`) and
+`GET /api/ui/device/{device}/streams/{stream}` (`ui.device.stream.v1`) are
+`userOnly`, reserved board sockets under the normal Host/Origin/auth gates.
+`server/device_ports.go` owns the ephemeral registry, settings reconciliation,
+approvals and loopback listeners; `server/ui_device.go` owns control/stream
+handlers and bounded pumps. `GET /api/devices` (`agentRead`) and
+`POST /api/devices/ports/open|close` (`agentWrite`) are shared by CLI/MCP commands
+in `aicmd/device.go`. Manual exposes exactly named targets; agents mode also
+permits dynamic loopback targets and approval-gated network targets. Off,
+removal and disconnect synchronously revoke listeners/connections. Agent opens
+probe a stream before returning an address; approvals expire after 60 seconds,
+connect requests after 20 seconds. Terminal on/off is reserved metadata only.
+Wire types live in `api/ui.go`; the web board does not read them. Contract:
+[Native UI API](wiki/ui-api.md#ui-device-channel-desktop). Focused tests:
+`go test ./internal/server -run TestUIDevice` and `go test ./internal/aicmd -run TestDevice`.
 
 ## Invariants
 
