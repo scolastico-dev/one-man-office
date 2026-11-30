@@ -240,6 +240,14 @@ func TestSettingsRouteTableAccess(t *testing.T) {
 						if rec.Code != want {
 							t.Errorf("%s as %s: status %d, want %d: %s", row.pattern, role, rec.Code, want, rec.Body)
 						}
+					case fam == "memories":
+						// The routes let every agent through to the board,
+						// which refuses them while memory.mode is not omo,
+						// as it is in this server's settings.
+						text := rec.Body.String()
+						if rec.Code != http.StatusConflict || !strings.Contains(text, `"code":"conflict"`) || !strings.Contains(text, "memory module is not set to omo") {
+							t.Errorf("%s as %s: status %d, want the 409 of the memory mode: %s", row.pattern, role, rec.Code, text)
+						}
 					case row.access == agentRead:
 						if rec.Code != http.StatusOK {
 							t.Errorf("%s as %s: status %d, want 200: %s", row.pattern, role, rec.Code, rec.Body)
@@ -345,6 +353,10 @@ func TestSettingsRoutesInTable(t *testing.T) {
 		"GET /api/proxy/forwards":              agentRead,
 		"POST /api/proxy/forwards":             agentWrite,
 		"DELETE /api/proxy/forwards/{id}":      agentWrite,
+		"GET /api/memories":                    agentRead,
+		"POST /api/memories":                   agentWrite,
+		"GET /api/memories/{id}":               agentRead,
+		"DELETE /api/memories/{id}":            agentWrite,
 	}
 	for pattern, access := range want {
 		if got[pattern] != access {
@@ -377,6 +389,10 @@ func TestSettingsRoutesInTable(t *testing.T) {
 		"GET /api/proxy/forwards":         agentRead,
 		"POST /api/proxy/forwards":        agentWrite,
 		"DELETE /api/proxy/forwards/{id}": agentWrite,
+		// Memories: every agent and the user, while memory.mode is omo
+		// (TestMemoryRoutes).
+		"GET /api/memories": agentRead, "POST /api/memories": agentWrite,
+		"GET /api/memories/{id}": agentRead, "DELETE /api/memories/{id}": agentWrite,
 		// Ignoring a language-server issue of the caller's own worktree.
 		"POST /api/lsp/ignore":  agentWrite,
 		"POST /api/lsp/confirm": agentWrite,

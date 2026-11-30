@@ -16,6 +16,7 @@ const general: General = {
   plugin_lists: [],
   mcp: { enabled: true, inject: { claude: true, codex: true } },
   lsp: { servers: [], debounce: '500ms' },
+  memory: { mode: 'provider', max_global: 20, max_per_project: 20 },
   review_defaults: { story: 'human', task: 'agent', story_task: 'agent' },
   when_approved_defaults: { story: 'merge', task: 'merge', story_task: 'merge' },
   merge_defaults: { story: 'merge', task: 'merge', story_task: 'merge' },

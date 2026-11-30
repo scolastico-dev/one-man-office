@@ -42,6 +42,8 @@ const (
 	KindImageAdded          = "image.added"           // data ImageEventData
 	KindImageDeleted        = "image.deleted"         // data ImageEventData
 	KindImageExpired        = "image.expired"         // data ImageEventData
+	KindMemoryAdded         = "memory.added"          // data MemoryEventData
+	KindMemoryRemoved       = "memory.removed"        // data MemoryEventData
 	KindProxyForwardAdded   = "proxy.forward_added"   // data ProxyForward (relative address)
 	KindProxyForwardUpdated = "proxy.forward_updated" // data ProxyForward (relative address)
 	KindProxyForwardRemoved = "proxy.forward_removed" // data ProxyForward (relative address)

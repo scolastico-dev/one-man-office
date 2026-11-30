@@ -51,7 +51,9 @@ func Defaults() General {
 			SilentAfter:             Duration(15 * time.Minute),
 			QuestionUnansweredAfter: Duration(30 * time.Minute),
 		},
-		Images:              api.ImageSettings{KeepDaysAfterDone: DefaultImageKeepDays},
+		Images: api.ImageSettings{KeepDaysAfterDone: DefaultImageKeepDays},
+		Memory: api.MemorySettings{Mode: api.MemoryModeProvider, MaxGlobal: DefaultMemoryMaxGlobal,
+			MaxPerProject: DefaultMemoryMaxPerProject},
 		Stop:                api.StopSettings{HandoffTimeout: Duration(2 * time.Minute)},
 		WorkspaceRoots:      []WorkspaceRoot{},
 		RescanInterval:      Duration(10 * time.Minute),
@@ -200,6 +202,9 @@ func (g General) Validate() error {
 		return err
 	}
 	if err := validateImages(g.Images); err != nil {
+		return err
+	}
+	if err := validateMemory(g.Memory); err != nil {
 		return err
 	}
 	if err := validateUsage(g.Usage); err != nil {

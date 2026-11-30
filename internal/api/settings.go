@@ -91,6 +91,8 @@ type General struct {
 	// MCP holds the switches of omo's MCP endpoint.
 	MCP MCPSettings `yaml:"mcp" json:"mcp"`
 	LSP LSPSettings `yaml:"lsp" json:"lsp"`
+	// Memory says how agents keep memories (see MemorySettings).
+	Memory MemorySettings `yaml:"memory" json:"memory"`
 }
 
 // BranchSettings holds how omo names the branches it creates for tickets.
