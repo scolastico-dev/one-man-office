@@ -30,6 +30,9 @@ func (b *Board) Create(ctx context.Context, a Actor, req api.CreateTicket) (api.
 type createExtras struct {
 	bases  map[string]string
 	images []NewImage
+	// before is the Planning ticket the new one is placed directly above;
+	// nil places it at the end.
+	before *int
 }
 
 func (b *Board) create(ctx context.Context, a Actor, req api.CreateTicket, x createExtras) (api.Ticket, error) {
@@ -65,8 +68,12 @@ func (b *Board) create(ctx context.Context, a Actor, req api.CreateTicket, x cre
 		}
 
 		now := b.stamp()
-		rank, err := endRank(tx, api.ColumnPlanning)
-		if err != nil {
+		var rank float64
+		if x.before != nil {
+			if rank, _, err = b.placeRank(tx, a, api.ColumnPlanning, x.before, 0); err != nil {
+				return err
+			}
+		} else if rank, err = endRank(tx, api.ColumnPlanning); err != nil {
 			return err
 		}
 		var storyID, maxParallel any

@@ -848,3 +848,43 @@ func TestMoveCancelledToPlanningFailsWhenTheImagesCannotBeCopied(t *testing.T) {
 		t.Errorf("image files after the refused copy: %v %v, want only the original's", files, err)
 	}
 }
+
+func TestMoveCancelledChildOfStoryInReviewCopiesWithoutStory(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	s := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeStory, Title: "S", Projects: []string{"api"}})
+	task := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "T", Projects: []string{"api"}, Story: intPtr(s.Number)})
+	if _, err := b.Cancel(ctx, User, int64(task.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	force(t, b, s.Number, api.ColumnReview, api.ReviewStageAgent)
+	got, err := b.Move(ctx, User, int64(task.Number), api.MoveRequest{Column: api.ColumnPlanning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Story != nil || got.Column != api.ColumnPlanning {
+		t.Errorf("story %v column %s", got.Story, got.Column)
+	}
+}
+
+func TestMoveCancelledToPlanningHonoursBefore(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	first := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "First", Projects: []string{"api"}})
+	second := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "Second", Projects: []string{"api"}})
+	orig := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "Orig", Projects: []string{"api"}})
+	if _, err := b.Cancel(ctx, User, int64(orig.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := b.Move(ctx, User, int64(orig.Number), api.MoveRequest{Column: api.ColumnPlanning, Before: intPtr(second.Number)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, s := get(t, b, first.Number), get(t, b, second.Number)
+	if !(f.Rank < got.Rank && got.Rank < s.Rank) {
+		t.Errorf("ranks first %v, copy %v, second %v: the copy belongs directly above the second", f.Rank, got.Rank, s.Rank)
+	}
+	if o := get(t, b, orig.Number); o.Column != api.ColumnDone || o.Resolution != api.ResolutionCancelled {
+		t.Errorf("original is %s %q", o.Column, o.Resolution)
+	}
+}

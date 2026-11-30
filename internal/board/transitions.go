@@ -57,7 +57,7 @@ func (b *Board) Move(ctx context.Context, a Actor, n int64, req api.MoveRequest)
 	}
 	if req.Column == api.ColumnPlanning {
 		if t, err := b.Get(ctx, a, n); err == nil && t.Column == api.ColumnDone && t.Resolution == api.ResolutionCancelled {
-			return b.copyCancelled(ctx, a, t)
+			return b.copyCancelled(ctx, a, t, req.Before)
 		}
 	}
 	var out api.Ticket
@@ -109,8 +109,8 @@ func (b *Board) Move(ctx context.Context, a Actor, n int64, req api.MoveRequest)
 // cancelled ticket stays cancelled and a copy of it is created in Planning,
 // by the same rules as any new ticket. The copy keeps the type, title,
 // description, projects, model, supervisor and review settings; it keeps the
-// story only while the story is open, and the dependencies that are not done.
-func (b *Board) copyCancelled(ctx context.Context, a Actor, t api.Ticket) (api.Ticket, error) {
+// story only while the story still takes tasks (Planning, Ready For Dev or In Progress), and the dependencies that are not done.
+func (b *Board) copyCancelled(ctx context.Context, a Actor, t api.Ticket, before *int) (api.Ticket, error) {
 	if a.Role != api.RoleUser {
 		return api.Ticket{}, api.Errorf(api.CodeForbidden, "only the user moves a cancelled ticket back to Planning")
 	}
@@ -136,7 +136,7 @@ func (b *Board) copyCancelled(ctx context.Context, a Actor, t api.Ticket) (api.T
 		req.TaskRelease = *t.TaskRelease
 	}
 	if t.Story != nil {
-		if s, err := b.Get(ctx, a, int64(*t.Story)); err == nil && s.Column != api.ColumnDone {
+		if s, err := b.Get(ctx, a, int64(*t.Story)); err == nil && slices.Contains([]api.Column{api.ColumnPlanning, api.ColumnReady, api.ColumnInProgress}, s.Column) {
 			req.Story = t.Story
 		}
 	}
@@ -148,7 +148,7 @@ func (b *Board) copyCancelled(ctx context.Context, a Actor, t api.Ticket) (api.T
 			req.DependsOn = append(req.DependsOn, n)
 		}
 	}
-	x := createExtras{bases: map[string]string{}}
+	x := createExtras{bases: map[string]string{}, before: before}
 	if req.Story == nil {
 		for _, p := range t.Projects {
 			x.bases[p.Project] = p.BaseBranch
