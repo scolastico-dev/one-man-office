@@ -169,7 +169,10 @@ Use "omo ai [command] --help" for more information about a command.
 
 ```text
 Post a question on ticket N to your supervisor (default), the pm, the ceo or
-the user. The text is the words after N, or a file, or standard input with a
+the user. When only the user can answer, ask them directly with --to user; do
+not ask the CEO to forward it. Ask the CEO for internal coordination, such as
+dependencies between tickets and contracts between them.
+The text is the words after N, or a file, or standard input with a
 lone - or --body-file -. The question stays open until the addressed role or
 the user replies to it; read the answer with "omo ai comments N".
 
