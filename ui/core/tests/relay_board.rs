@@ -729,6 +729,7 @@ async fn proxy_browser_reaches_core_localhost_through_the_encrypted_relay() {
             origin: endpoint.origin.clone(),
             host_id: String::new(),
             relay_allow_loopback_http: false,
+            relay_provider: String::new(),
             auth: Auth::Basic,
             username: endpoint.username.clone(),
             notifications: false,
