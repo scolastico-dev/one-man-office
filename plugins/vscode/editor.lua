@@ -270,7 +270,7 @@ if not port then drop(request_key);return message('No loopback port available: '
 local sequence=(omo.store_get('run-sequence') or 0)+1
 save('run-sequence',sequence)
 local label='VS Code · '..(project_id and project_id~='' and project_id or 'No project')
-local forward,forward_error=omo.forward_add{hide_browser_controls=true,name=label,host='127.0.0.1',port=port,ticket=binding,strip_prefix=editor=='code-server'}
+local forward,forward_error=omo.forward_add{hide_browser_controls=true,focus_existing_window=true,name=label,host='127.0.0.1',port=port,ticket=binding,strip_prefix=editor=='code-server'}
 if not forward then drop(request_key);return message('Editor forward could not be registered: '..tostring(forward_error)) end
 local base=forward.base_path
 -- The address is a routing hint only. The final UI obtains a fresh Open grant.

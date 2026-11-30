@@ -113,6 +113,21 @@ test.each([false, true])('native page opening passes hidden controls=%s without 
   } finally { Reflect.deleteProperty(window, '__OMO_NATIVE_UI__') }
 })
 
+test.each([
+  { focus: true, key: 'abc' },
+  { focus: false, key: null },
+  { focus: undefined, key: null },
+])('native forward opening names the forward as the window to focus only when it asks (%o)', async ({ focus, key }) => {
+  const { tab, send, client } = setup()
+  Object.defineProperty(window, '__OMO_NATIVE_UI__', { value: { browserControls: true }, configurable: true })
+  try {
+    send.mockResolvedValue({ data: { url: result().data.url, focus_existing_window: focus }, eventId: null })
+    await openForward(client, 'abc')
+    const request = new URL(tab.location.replace.mock.calls[0]![0])
+    expect(request.searchParams.get('focus_key')).toBe(key)
+  } finally { Reflect.deleteProperty(window, '__OMO_NATIVE_UI__') }
+})
+
 test('native page opening adds the forward tunnel address next to the browser address', async () => {
   const { tab, send, client } = setup()
   Object.defineProperty(window, '__OMO_NATIVE_UI__', { value: { browserControls: true }, configurable: true })

@@ -34,6 +34,12 @@ class BrowserControlsTest {
         assertNull(parseBrowserOpen("omo-ui:open?url=https%3A%2F%2Fdocs.example&hide_browser_controls=yes"))
     }
 
+    @Test fun native_open_accepts_the_focus_key_a_single_window_app_has_no_use_for() {
+        val request=parseBrowserOpen("omo-ui:open?url=https%3A%2F%2Fdocs.example%2F&focus_key=abc")!!
+        assertEquals("https://docs.example/",request.url)
+        assertNull(parseBrowserOpen("omo-ui:open?url=https%3A%2F%2Fdocs.example%2F&focus_key=a&focus_key=b"))
+    }
+
     @Test fun native_open_carries_the_forward_tunnel_address_only_when_it_is_one() {
         val tunnel="http://demo-0123456789abcdef0123456789abcdef.omo/start?q=a%20b"
         val enc=java.net.URLEncoder.encode(tunnel,"UTF-8")
