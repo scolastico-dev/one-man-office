@@ -17,6 +17,8 @@ mod platform;
 #[cfg(windows)]
 mod preview_profile;
 mod relay;
+#[cfg(not(target_os = "android"))]
+mod toast_identity;
 mod windows;
 #[cfg(windows)]
 mod windows_chrome;
@@ -873,6 +875,8 @@ pub fn run() {
                     ..Default::default()
                 }),
             });
+            #[cfg(windows)]
+            toast_identity::register(&app.config().identifier, "omo ui");
             windows::create_setup(app.handle())?;
             relay::restore(app.handle());
             auto_connect(app.handle());
