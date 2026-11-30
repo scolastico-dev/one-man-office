@@ -275,6 +275,23 @@ pairing epochs and notification receipts; reauthentication never resets them.
 Deploy one relay instance, or route all steps to that same instance. Neither
 handoffs nor credentials survive failover to another process.
 
+### Native UI provider sign-in
+
+In omo ui, choose **Through a relay**, enter the relay origin and continue to
+discovery. OIDC relays show the configured provider names. Choosing one opens the
+system browser; the private handoff and credential remain native. Sign in to the
+same issuer/subject as the host to select its route. Cancelled, denied or expired
+sign-ins do not select a host or start pairing. Client-id relays retain manual
+host id and optional password entry, including compatible saved profiles.
+
+Sign-in alone never enables board or notification access. On a new UI, run
+`omo relay pair begin` locally on the host, choose **Start pairing**, compare the
+proved PIN and accept it on the host. The full-key alternative remains under
+**Advanced**. Saved devices choose **Reconnect with saved trust**. Expired or
+lost relay credentials require provider sign-in again while retaining device
+keys, pinned host trust, pairing epochs and notification receipts. Changing
+identity or host route requires explicit new pairing. See [omo ui](ui.md#connect-through-a-relay).
+
 ### Relay Go integration contract
 
 `relayserver.Config` adds `PairingMode` (`ModeClientID` or `ModeOIDC`; empty

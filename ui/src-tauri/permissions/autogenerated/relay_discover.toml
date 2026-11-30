@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-relay-discover"
+description = "Enables the relay_discover command without any pre-configured scope."
+commands.allow = ["relay_discover"]
+
+[[permission]]
+identifier = "deny-relay-discover"
+description = "Denies the relay_discover command without any pre-configured scope."
+commands.deny = ["relay_discover"]

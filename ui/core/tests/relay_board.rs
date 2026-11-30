@@ -652,6 +652,7 @@ async fn registered_app_is_reached_through_the_relay_by_the_apps_listener() {
             mode: Mode::Direct,
             origin: endpoint.origin.clone(),
             host_id: String::new(),
+            relay_provider: String::new(),
             relay_allow_loopback_http: false,
             auth: Auth::Basic,
             username: endpoint.username.clone(),

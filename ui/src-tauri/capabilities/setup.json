@@ -18,6 +18,9 @@
     "allow-stop-forward",
     "allow-set-link-hosts",
     "allow-relay-connect",
+    "allow-relay-discover",
+    "allow-relay-sign-in",
+    "allow-relay-sign-in-cancel",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

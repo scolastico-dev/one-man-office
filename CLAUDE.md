@@ -713,6 +713,13 @@ change; HTTP bodies, assets, SSE and WebSocket frames remain opaque.
 Config's additive `host_id` and `relay_allow_loopback_http` preserve saved
 direct/local profiles. `src-tauri/relay.rs` uses OS `RelaySecrets`, restores the
 saved route on startup and opens the board after authenticated acceptance/Ready.
+Native `relay/auth.rs` consumes provider discovery and the private browser handoff;
+setup receives presentation/provider ids and a resolved route only. `relay_provider`
+is additive public metadata; private OIDC credentials/principal remain in
+`RelaySecrets` and the reduced encrypted notification capability. Sign-in opens
+the system browser and leaves PIN/full-key acceptance mandatory. Reauthentication
+restores the same identity and trust; expiry/401 reports `sign_in_required`.
+Focused OIDC/real-board/JNI coverage: `node ui/scripts/relay-probe.mjs --oidc --notifications`.
 Setup displays the proved PIN/exact accept command; full raw key stays under
 Advanced. New ceremonies are explicit and receive fresh identities/randomness.
 Desktop host titles have an immutable Host content prefix; setup-only ACL plus

@@ -5,7 +5,6 @@ use super::{
     wire::{self, Route},
 };
 use crate::Result;
-use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -86,6 +85,7 @@ impl Transport {
     async fn open(
         route: &Route,
         admission: Option<&str>,
+        oidc: Option<&super::auth::OidcAdmission>,
         gate: OwnedMutexGuard<()>,
         completed: Option<oneshot::Sender<()>>,
     ) -> Result<Self> {
@@ -99,8 +99,7 @@ impl Transport {
         let mut request = address
             .into_client_request()
             .map_err(|_| "Invalid relay address.")?;
-        if let Some(password) = admission {
-            let value = format!("Basic {}", STANDARD.encode(format!("relay:{password}")));
+        if let Some(value) = super::auth::authorization(admission, oidc)? {
             request.headers_mut().insert(
                 "Authorization",
                 value
@@ -117,7 +116,14 @@ impl Transport {
         )
         .await
         .map_err(|_| "Relay connection timed out.")?
-        .map_err(|_| "Relay connection or admission failed.")?;
+        .map_err(|error| match error {
+            tokio_tungstenite::tungstenite::Error::Http(response)
+                if oidc.is_some() && response.status().as_u16() == 401 =>
+            {
+                super::auth::SIGN_IN_REQUIRED
+            }
+            _ => "Relay connection or admission failed.",
+        })?;
         let raw = wire::encode_control(&json!({"v":1,"type":"ui.attach","host_id":route.host_id}))?;
         tokio::time::timeout(
             NETWORK_TIMEOUT,
@@ -384,9 +390,16 @@ impl RelayClient {
             .clone()
             .try_lock_owned()
             .map_err(|_| "Relay connection is busy.")?;
-        let commit = self.inner.prepare_commit_named(name)?;
         let s = self.inner.snapshot()?;
-        let mut t = Transport::open(&s.route, s.admission.as_deref(), gate, completed).await?;
+        let mut t = Transport::open(
+            &s.route,
+            s.admission.as_deref(),
+            s.oidc.as_ref(),
+            gate,
+            completed,
+        )
+        .await?;
+        let commit = self.inner.prepare_commit_named(name)?;
         transition(&t.status, SessionStatus::Pairing)?;
         t.send(commit).await?;
         let host = t.handshake_receive().await?;
@@ -454,7 +467,14 @@ impl RelayClient {
             pair_epoch: wire::unb64(&h.epoch)?,
             pair_hash: vec![],
         };
-        let mut t = Transport::open(&s.route, s.admission.as_deref(), gate, completed).await?;
+        let mut t = Transport::open(
+            &s.route,
+            s.admission.as_deref(),
+            s.oidc.as_ref(),
+            gate,
+            completed,
+        )
+        .await?;
         transition(&t.status, SessionStatus::Authenticating)?;
         let (hs, init) = UIHandshake::new(context, &id)?;
         t.send(init).await?;
@@ -622,7 +642,7 @@ mod tests {
             ));
         });
         let gate = Arc::new(AsyncMutex::new(()));
-        let t = Transport::open(&route, None, gate.clone().lock_owned().await, None)
+        let t = Transport::open(&route, None, None, gate.clone().lock_owned().await, None)
             .await
             .unwrap();
         t.install_crypto(crypto::test_support::session()).unwrap();

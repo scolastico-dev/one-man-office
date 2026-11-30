@@ -5,6 +5,7 @@ fn config() -> Config {
         mode: Mode::Direct,
         origin: "https://board.example".into(),
         host_id: String::new(),
+        relay_provider: String::new(),
         relay_allow_loopback_http: false,
         auth: Auth::Token,
         username: String::new(),
@@ -571,5 +572,27 @@ fn saved_connections_without_the_choice_connect_automatically() {
             .unwrap()
             .unwrap()
             .auto_connect
+    );
+}
+
+#[test]
+fn public_relay_profile_keeps_provider_metadata_when_private_credentials_are_lost() {
+    let mut c = config();
+    c.mode = Mode::Relay;
+    c.origin = "https://relay.example".into();
+    c.host_id = "account".into();
+    c.auth = Auth::None;
+    c.remember = true;
+    let mut value = serde_json::to_value(&c).unwrap();
+    // Old profiles still read; OIDC saves only presentation metadata here.
+    value.as_object_mut().unwrap().remove("relay_provider");
+    let old: Config = serde_json::from_value(value.clone()).unwrap();
+    old.clone().validate(false).unwrap();
+    value["relay_provider"] = serde_json::json!("company");
+    let saved: Config = serde_json::from_value(value).unwrap();
+    saved.clone().validate(false).unwrap();
+    assert_eq!(
+        serde_json::to_value(saved).unwrap()["relay_provider"],
+        "company"
     );
 }
