@@ -10,7 +10,10 @@ use std::{
     },
     process::{Child, Command, Stdio},
     ptr,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 pub struct Tree {
@@ -97,6 +100,58 @@ impl Process {
         self.child.wait().ok().and_then(|status| status.code())
     }
 }
+fn wait_for(file: &File, events: i16, stop: &AtomicBool) -> io::Result<bool> {
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return Ok(false);
+        }
+        let mut poll = libc::pollfd {
+            fd: file.as_raw_fd(),
+            events,
+            revents: 0,
+        };
+        match unsafe { libc::poll(&mut poll, 1, 100) } {
+            0 => continue,
+            -1 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => continue,
+            -1 => return Err(io::Error::last_os_error()),
+            _ => return Ok(true),
+        }
+    }
+}
+/// A read that gives up once `stop` is set: the PTY can stay open for a process outside the tree.
+/// The master is non-blocking, so a read that was announced and lost to another reader waits again.
+pub fn read(reader: &File, buffer: &mut [u8], stop: &AtomicBool) -> io::Result<usize> {
+    use std::io::Read;
+    loop {
+        if !wait_for(reader, libc::POLLIN, stop)? {
+            return Ok(0);
+        }
+        match (&*reader).read(buffer) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+            result => return result,
+        }
+    }
+}
+/// A write that gives up once `stop` is set: a process that never reads the PTY leaves it full.
+pub fn write_all(writer: &File, mut bytes: &[u8], stop: &AtomicBool) -> io::Result<()> {
+    use std::io::Write;
+    while !bytes.is_empty() {
+        match (&*writer).write(bytes) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(n) => bytes = &bytes[n..],
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                if !wait_for(writer, libc::POLLOUT, stop)? {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+/// Nothing to cancel: every wait above looks at the stop flag.
+pub fn cancel_io(_reader: &File, _writer: &File) {}
 // The account's login shell wins over a GUI application's inherited SHELL.
 fn shell() -> (std::ffi::OsString, std::path::PathBuf) {
     let mut record = unsafe { std::mem::zeroed::<libc::passwd>() };
@@ -177,7 +232,14 @@ pub fn spawn(request: Request) -> Result<Pty> {
         f.try_clone()
             .map_err(|_| "Cannot duplicate terminal descriptor.".to_string())
     };
-    let reader = clone(&master)?;
+    // One description for the master and its copies: reads and writes never block, they poll.
+    let flags = unsafe { libc::fcntl(master.as_raw_fd(), libc::F_GETFL) };
+    if flags == -1
+        || unsafe { libc::fcntl(master.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } == -1
+    {
+        return Err("Cannot configure the terminal descriptor.".into());
+    }
+    let reader = Arc::new(clone(&master)?);
     command
         .stdin(Stdio::from(clone(&slave)?))
         .stdout(Stdio::from(clone(&slave)?))
@@ -211,7 +273,7 @@ pub fn spawn(request: Request) -> Result<Pty> {
     });
     Ok(Pty {
         reader,
-        writer: master,
+        writer: Arc::new(master),
         process: Process {
             child,
             tree: tree.clone(),

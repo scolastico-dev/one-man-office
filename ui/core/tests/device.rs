@@ -789,3 +789,224 @@ async fn terminal_output_is_chunked_without_losing_the_tail_before_exit() {
     assert_eq!(end["exit_code"], 3);
     channel.close().await;
 }
+
+// The helper leaves the shell's process tree: its parent exits at once, so the holder is
+// re-parented, in a group of its own, and keeps the PTY slave open as its standard streams.
+// It ends when the test closes its socket.
+#[cfg(unix)]
+#[test]
+fn terminal_holder_helper() {
+    use std::os::unix::process::CommandExt;
+    let Ok(address) = std::env::var("TERMINAL_HOLDER_ADDRESS") else {
+        return;
+    };
+    if std::env::var_os("TERMINAL_HOLDER_DETACHED").is_some() {
+        let mut tcp = std::net::TcpStream::connect(address).unwrap();
+        let mut byte = [0];
+        let _ = std::io::Read::read(&mut tcp, &mut byte);
+    } else {
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "terminal_holder_helper", "--nocapture"])
+            .env("TERMINAL_HOLDER_DETACHED", "1")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_holding_the_pty_outside_the_tree_never_blocks_the_end_of_a_session() {
+    for action in ["off", "close", "exit"] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let binary = std::env::current_exe().unwrap();
+        let binary = binary.to_str().unwrap().replace('\'', "'\\''");
+        let command = format!(
+            "TERMINAL_HOLDER_ADDRESS={address} '{binary}' --exact terminal_holder_helper --nocapture"
+        );
+        let mut host = host().await;
+        let (channel, mut control, _) =
+            start(&mut host, ports(PortMode::Manual, vec![]), approver(false)).await;
+        channel.set_terminal(true).await;
+        assert_eq!(text(&mut control).await["type"], "announce");
+        say(
+            &mut control,
+            json!({"type":"terminal_open","id":"held","command":command}),
+        )
+        .await;
+        assert_eq!(text(&mut control).await["type"], "terminal_opened");
+        // The holder is running and holds the PTY once it has connected.
+        let (holder, _) = listener.accept().await.unwrap();
+        match action {
+            "off" => {
+                channel.set_terminal(false).await;
+                channel.close().await;
+            }
+            "close" => channel.close().await,
+            _ => {
+                // The shell ends by itself; the host is told although the holder lives on.
+                loop {
+                    let message = text(&mut control).await;
+                    if message["type"] == "terminal_exit" {
+                        assert_eq!(message["id"], "held");
+                        break;
+                    }
+                }
+                channel.set_terminal(false).await;
+                channel.close().await;
+            }
+        }
+        // Closing our end of its socket ends the holder.
+        drop(holder);
+    }
+}
+
+// An approver that never answers: its questions stay open until the channel withdraws them.
+struct Silent(Mutex<Vec<ApprovalRequest>>);
+impl Approver for Silent {
+    fn ask(
+        &self,
+        request: ApprovalRequest,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>> {
+        self.0.lock().unwrap().push(request);
+        Box::pin(std::future::pending())
+    }
+    fn withdraw(&self, _id: &str) {}
+}
+
+#[tokio::test]
+async fn only_a_bounded_number_of_approvals_wait_at_once_and_the_rest_are_refused() {
+    let mut host = host().await;
+    let silent = Arc::new(Silent(Mutex::new(Vec::new())));
+    let channel = DeviceChannel::start_with(
+        connector(host.address),
+        "work laptop".into(),
+        ports(PortMode::Agents, vec![]),
+        silent.clone(),
+        RETRY,
+    );
+    let mut control = host.controls.recv().await.unwrap();
+    assert_eq!(text(&mut control).await["type"], "announce");
+    say(
+        &mut control,
+        json!({"type":"announced","device":{"id":"d"}}),
+    )
+    .await;
+    // Requests are handled in order, so the refusal is the first answer there is.
+    for n in 0..64 {
+        say(
+            &mut control,
+            json!({"type":"approve","id":format!("a{n}"),"owner":"agent","target":{"host":"10.255.255.1","port":1000 + n}}),
+        )
+        .await;
+        let answered = n >= 8;
+        if answered {
+            let answer = text(&mut control).await;
+            assert_eq!(answer["id"], format!("a{n}"));
+            assert_eq!(answer["approved"], false);
+            assert_eq!(
+                answer["reason"],
+                "too many questions are waiting for the user"
+            );
+            break;
+        }
+    }
+    assert_eq!(silent.0.lock().unwrap().len(), 8);
+    channel.close().await;
+}
+
+#[tokio::test]
+async fn the_requester_shown_in_a_question_has_no_direction_or_format_characters() {
+    let mut host = host().await;
+    let asks = approver(true);
+    let (channel, mut control, _) =
+        start(&mut host, ports(PortMode::Agents, vec![]), asks.clone()).await;
+    say(
+        &mut control,
+        json!({"type":"approve","id":"a1","owner":"dev\u{202e}eloper\u{2066}-\u{200b}luna\u{feff}\u{e0041}\u{7}","target":{"host":"10.255.255.1","port":9}}),
+    )
+    .await;
+    assert_eq!(text(&mut control).await["approved"], true);
+    assert_eq!(*asks.2.lock().unwrap(), vec!["developer-luna".to_string()]);
+    channel.close().await;
+}
+
+#[tokio::test]
+async fn a_repeated_request_id_never_adds_a_second_waiting_question() {
+    let mut host = host().await;
+    let silent = Arc::new(Silent(Mutex::new(Vec::new())));
+    let channel = DeviceChannel::start_with(
+        connector(host.address),
+        "work laptop".into(),
+        ports(PortMode::Agents, vec![]),
+        silent.clone(),
+        RETRY,
+    );
+    let mut control = host.controls.recv().await.unwrap();
+    assert_eq!(text(&mut control).await["type"], "announce");
+    say(
+        &mut control,
+        json!({"type":"announced","device":{"id":"d"}}),
+    )
+    .await;
+    for port in [1000, 1001] {
+        say(
+            &mut control,
+            json!({"type":"approve","id":"same","owner":"agent","target":{"host":"10.255.255.1","port":port}}),
+        )
+        .await;
+    }
+    // The second request is the first answer there is: the first one waits for the user.
+    let answer = text(&mut control).await;
+    assert_eq!(answer["id"], "same");
+    assert_eq!(answer["approved"], false);
+    assert_eq!(
+        answer["reason"],
+        "a question with that id is already waiting"
+    );
+    assert_eq!(silent.0.lock().unwrap().len(), 1);
+    channel.close().await;
+}
+
+// The shell turns the terminal raw and leaves; the holder keeps the PTY open and never reads it,
+// so a write of the whole chunk cannot finish. Revocation, close and the end of the runtime
+// (which waits for every blocking worker) must still complete, whenever the writer got to it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn input_blocked_in_the_pty_never_blocks_the_end_of_a_session() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    for action in ["off", "close"] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let binary = std::env::current_exe().unwrap();
+        let binary = binary.to_str().unwrap().replace('\'', "'\\''");
+        let command = format!(
+            "stty raw -echo; TERMINAL_HOLDER_ADDRESS={address} '{binary}' --exact terminal_holder_helper --nocapture"
+        );
+        let mut host = host().await;
+        let (channel, mut control, _) =
+            start(&mut host, ports(PortMode::Manual, vec![]), approver(false)).await;
+        channel.set_terminal(true).await;
+        assert_eq!(text(&mut control).await["type"], "announce");
+        say(
+            &mut control,
+            json!({"type":"terminal_open","id":"raw","command":command}),
+        )
+        .await;
+        assert_eq!(text(&mut control).await["type"], "terminal_opened");
+        let (holder, _) = listener.accept().await.unwrap();
+        say(
+            &mut control,
+            json!({"type":"terminal_input","id":"raw","data":STANDARD.encode(vec![b'x'; 32768])}),
+        )
+        .await;
+        if action == "off" {
+            channel.set_terminal(false).await;
+            channel.close().await;
+        } else {
+            channel.close().await;
+        }
+        drop(holder);
+    }
+}

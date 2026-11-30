@@ -32,6 +32,8 @@ const DIAL_TIMEOUT: Duration = Duration::from_secs(12);
 const RETRY: Duration = Duration::from_secs(2);
 const RETRY_CAP: Duration = Duration::from_secs(30);
 const MAX_NAME: usize = 80;
+/// How many approval questions may wait for the user at once on one control connection.
+const MAX_PENDING_APPROVALS: usize = 8;
 const MAX_ID: usize = 128;
 
 /// What the user is asked: the host asks for a target that nothing allows yet.
@@ -426,11 +428,24 @@ async fn send(socket: &mut DeviceSocket, value: Value) -> Result<()> {
     .map_err(|_| "The device channel write stalled.".to_string())?
     .map_err(|_| "The device channel was closed.".into())
 }
-/// One line of at most 200 characters, without control characters.
+/// The characters omo never shows as they are (`internal/textsafe`): controls, bidirectional and
+/// invisible characters. The joiners U+200C and U+200D stay: emoji and several scripts need them.
+fn is_hidden(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}'
+        | '\u{2028}' | '\u{2029}'
+        | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{2064}'
+        | '\u{2066}'..='\u{206f}'
+        | '\u{fff9}'..='\u{fffb}'
+        | '\u{e0000}'..='\u{e007f}')
+        || c.is_control()
+}
+/// One line of at most 200 characters, without hidden characters.
 fn clean_reason(reason: &str) -> String {
     reason
         .chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| !is_hidden(*c))
         .take(200)
         .collect()
 }
@@ -485,6 +500,18 @@ fn approval(
         pending.clone(),
     );
     let task_id = id.clone();
+    // The count and the insert are one step, so a burst cannot get past the bound.
+    let mut waiting = pending.0.lock().unwrap_or_else(|e| e.into_inner());
+    if waiting.contains_key(&id) {
+        drop(waiting);
+        let _ = out.send(answer(false, "a question with that id is already waiting"));
+        return;
+    }
+    if waiting.len() >= MAX_PENDING_APPROVALS {
+        drop(waiting);
+        let _ = out.send(answer(false, "too many questions are waiting for the user"));
+        return;
+    }
     let task = tokio::spawn(async move {
         let _withdraw = Withdraw(approver.clone(), task_id.clone(), tracked);
         let asked = approver.ask(ApprovalRequest {
@@ -507,11 +534,7 @@ fn approval(
         }
         let _ = out_tx.send(approval_message(&task_id, approved, reason));
     });
-    pending
-        .0
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(id, task.abort_handle());
+    waiting.insert(id, task.abort_handle());
 }
 
 fn approval_message(id: &str, approved: bool, reason: &str) -> Value {

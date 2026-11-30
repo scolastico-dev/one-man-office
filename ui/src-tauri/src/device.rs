@@ -23,6 +23,9 @@ pub struct Prompt {
     pub target: String,
     /// Who asks on that host: an agent's display name, or `user`.
     pub owner: String,
+    /// The host's own id of the request, which a withdrawal names.
+    #[serde(skip)]
+    request: String,
 }
 #[derive(Default)]
 pub struct Prompts {
@@ -53,6 +56,7 @@ impl Prompts {
             host: host.to_string(),
             target: request.target.display(),
             owner: request.owner.clone(),
+            request: request.id.clone(),
         });
         (id, receive)
     }
@@ -61,13 +65,13 @@ impl Prompts {
         inner.list.retain(|p| p.id != id);
         inner.answers.remove(id)
     }
-    /// The prompt of a host request that ended before the user answered.
-    fn withdraw_request(&self, request_id: &str) -> bool {
-        let suffix = format!(":{request_id}");
+    /// The prompt of a host request that ended before the user answered: the exact request of
+    /// that host, never another host's or another request's whose id ends the same way.
+    fn withdraw_request(&self, host: &str, request_id: &str) -> bool {
         let ids: Vec<String> = self
             .list()
             .into_iter()
-            .filter(|p| p.id.ends_with(&suffix))
+            .filter(|p| p.host == host && p.request == request_id)
             .map(|p| p.id)
             .collect();
         for id in &ids {
@@ -101,7 +105,7 @@ impl Approver for Ask {
         })
     }
     fn withdraw(&self, id: &str) {
-        if self.prompts.withdraw_request(id) {
+        if self.prompts.withdraw_request(&self.host, id) {
             announce(&self.app, &self.prompts);
         }
     }
@@ -323,5 +327,34 @@ mod connection_grants {
         let mut local = config.clone();
         local.mode = Mode::Local;
         assert!(require_connection(&local, "connection-b").is_err());
+    }
+}
+
+#[cfg(test)]
+mod withdrawal {
+    use super::*;
+    fn request(id: &str) -> ApprovalRequest {
+        ApprovalRequest {
+            id: id.into(),
+            target: PortTarget::new("10.0.0.1", 80).unwrap(),
+            owner: "agent".into(),
+        }
+    }
+    #[test]
+    fn a_withdrawal_takes_back_only_the_exact_request_of_that_host() {
+        let prompts = Prompts::default();
+        let (_a, _wa) = prompts.add("host-a", &request("1"));
+        let (_b, _wb) = prompts.add("host-a", &request("x:1"));
+        let (_c, _wc) = prompts.add("host-b", &request("1"));
+        assert!(prompts.withdraw_request("host-a", "1"));
+        let left: Vec<_> = prompts.list().into_iter().map(|p| (p.host, p.id)).collect();
+        assert_eq!(
+            left,
+            vec![
+                ("host-a".to_string(), "2:x:1".to_string()),
+                ("host-b".to_string(), "3:1".to_string())
+            ]
+        );
+        assert!(!prompts.withdraw_request("host-a", "1"));
     }
 }

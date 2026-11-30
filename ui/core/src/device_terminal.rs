@@ -4,8 +4,11 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{
     fs::File,
-    io::{Read, Write},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
@@ -16,6 +19,10 @@ mod platform;
 #[cfg(windows)]
 #[path = "device_terminal/windows.rs"]
 mod platform;
+
+/// How long output still in the PTY is collected after the shell ended by itself. A process that
+/// left the shell's tree can hold the PTY open for ever, so the end never waits for end of file.
+const DRAIN_GRACE: Duration = Duration::from_secs(2);
 
 pub(crate) struct Request {
     pub cwd: String,
@@ -76,8 +83,8 @@ impl Entry {
     }
 }
 pub(crate) struct Pty {
-    reader: File,
-    writer: File,
+    reader: Arc<File>,
+    writer: Arc<File>,
     process: platform::Process,
     tree: Arc<platform::Tree>,
 }
@@ -117,8 +124,8 @@ async fn session(
     failed: CancellationToken,
 ) {
     let Pty {
-        mut reader,
-        mut writer,
+        reader,
+        writer,
         mut process,
         tree,
     } = pty;
@@ -130,10 +137,16 @@ async fn session(
         result = out.send(opened) => result.is_err(),
     };
     let (output, mut received) = mpsc::channel::<Vec<u8>>(8);
-    let read = tokio::task::spawn_blocking(move || {
+    // The reader and the writer are never awaited: a process outside the tree can keep the PTY
+    // open, so they are told to stop and left to end on their own.
+    let stop = Arc::new(AtomicBool::new(false));
+    let read_stop = stop.clone();
+    // Kept to cancel I/O that is blocked in the PTY when the session ends.
+    let (read_reader, write_writer) = (reader.clone(), writer.clone());
+    tokio::task::spawn_blocking(move || {
         let mut buffer = [0u8; 32768];
         loop {
-            match reader.read(&mut buffer) {
+            match platform::read(&read_reader, &mut buffer, &read_stop) {
                 Ok(0) => break,
                 Ok(n) => {
                     if output.blocking_send(buffer[..n].to_vec()).is_err() {
@@ -146,12 +159,13 @@ async fn session(
         }
     });
     let write_cancel = cancel.clone();
-    let write = tokio::task::spawn_blocking(move || {
+    let write_stop = stop.clone();
+    tokio::task::spawn_blocking(move || {
         while let Some(bytes) = input.blocking_recv() {
             if write_cancel.is_cancelled() {
                 break;
             }
-            if writer.write_all(&bytes).is_err() {
+            if platform::write_all(&write_writer, &bytes, &write_stop).is_err() {
                 failed.cancel();
                 break;
             }
@@ -160,13 +174,14 @@ async fn session(
     let mut wait = tokio::task::spawn_blocking(move || process.wait());
     let mut ended = false;
     let mut drained = false;
+    let mut grace: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
     let mut exit_code = None;
     if revoked {
         let tree = tree.0.clone();
         let _ = tokio::task::spawn_blocking(move || tree.kill()).await;
         shared.close_terminal_input(id);
     }
-    while !ended || !drained {
+    while !ended || !(drained || revoked) {
         tokio::select! {
             _ = cancel.cancelled(), if !revoked => {
                 revoked = true;
@@ -177,7 +192,11 @@ async fn session(
             result = &mut wait, if !ended => {
                 exit_code = result.ok().flatten();
                 ended = true;
+                grace = Some(Box::pin(tokio::time::sleep(DRAIN_GRACE)));
                 shared.close_terminal_input(id); // Releases the input sender, waking its writer.
+            }
+            _ = async { grace.as_mut().unwrap().await }, if ended && !drained && grace.is_some() => {
+                drained = true;
             }
             bytes = received.recv(), if !drained => match bytes {
                 None => drained = true,
@@ -192,8 +211,8 @@ async fn session(
             }
         }
     }
-    let _ = read.await;
-    let _ = write.await;
+    stop.store(true, Ordering::Relaxed);
+    platform::cancel_io(&reader, &writer);
     if !revoked {
         let mut message = json!({"type":"terminal_exit","id":id});
         if let Some(code) = exit_code {
@@ -220,6 +239,21 @@ mod platform {
     pub struct Tree;
     impl Tree {
         pub fn kill(&self) {}
+    }
+    pub fn write_all(
+        _writer: &std::fs::File,
+        _bytes: &[u8],
+        _stop: &std::sync::atomic::AtomicBool,
+    ) -> std::io::Result<()> {
+        Ok(())
+    }
+    pub fn cancel_io(_reader: &std::fs::File, _writer: &std::fs::File) {}
+    pub fn read(
+        _reader: &std::fs::File,
+        _buffer: &mut [u8],
+        _stop: &std::sync::atomic::AtomicBool,
+    ) -> std::io::Result<usize> {
+        Ok(0)
     }
     pub struct Process;
     impl Process {
