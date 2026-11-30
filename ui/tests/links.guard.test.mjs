@@ -65,6 +65,14 @@ test('windows that show host content carry the click handler that turns a foreig
   assert.equal(count(windows, 'include_str!("outside-links.js")'), 2, 'board and preview windows');
   assert.doesNotMatch(read('../src-tauri/src/mobile-navigation.js'), /outside-links/);
 });
+test('proxy browser windows leave ordinary cross-origin links in the current window', () => {
+  const preview = functions(read('../src-tauri/src/windows.rs')).find((body) => body.startsWith('pub fn open_preview('));
+  assert.ok(preview, 'the preview window builder must be found');
+  const sharedScript = preview.match(/\.initialization_script\(concat!\(([\s\S]*?)\)\)/)?.[1];
+  assert.ok(sharedScript, 'the shared preview scripts must be found');
+  assert.doesNotMatch(sharedScript, /outside-links\.js/, 'the cross-origin click handler must not run in proxy browsers');
+  assert.match(preview, /if !proxy_browser \{\s*builder = builder\.initialization_script\(include_str!\("outside-links\.js"\)\);\s*\}/, 'normal previews must retain the click handler');
+});
 test('the browser opener hands over only what outside_target allows', () => {
   const links = read('../src-tauri/src/links.rs');
   assert.match(links, /outside_target\(url\)/);
