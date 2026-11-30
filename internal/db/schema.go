@@ -365,7 +365,9 @@ ALTER TABLE tickets ADD COLUMN reexport_pending INTEGER NOT NULL DEFAULT 0 CHECK
 `,
 	// Version 14: native browser controls default to visible for existing forwards.
 	`ALTER TABLE proxy_forwards ADD COLUMN hide_browser_controls INTEGER NOT NULL DEFAULT 0 CHECK (hide_browser_controls IN (0,1));`,
-	// Version 15: omo's memory store. A memory with no row in memory_projects
+	// Version 15: a forward may ask the native ui to reuse the window already showing it.
+	`ALTER TABLE proxy_forwards ADD COLUMN focus_existing_window INTEGER NOT NULL DEFAULT 0 CHECK (focus_existing_window IN (0,1));`,
+	// Version 16: omo's memory store. A memory with no row in memory_projects
 	// is global; one with rows belongs to each of those projects.
 	`CREATE TABLE IF NOT EXISTS memories (
   id            TEXT PRIMARY KEY,

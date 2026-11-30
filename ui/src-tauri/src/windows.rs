@@ -109,12 +109,18 @@ pub fn open_board(
         }
         if url.scheme() == "omo-ui" && url.path() == "open" {
             if child {
-                if let Some((target, hidden)) = omo_ui_core::browser_open_request(url) {
-                    if crate::links::navigation_allowed(&app_nav, &nav_origin, &target) {
+                if let Some(open) = omo_ui_core::browser_open_request(url) {
+                    if crate::links::navigation_allowed(&app_nav, &nav_origin, &open.target) {
                         if let Some(window) = crate::windows::get(&app_nav, &nav_label) {
                             if window.url().is_ok_and(|u| u.as_str() == "about:blank") {
-                                nav_hidden.store(hidden, Ordering::Relaxed);
-                                let _ = window.navigate(target);
+                                if let Some(key) = &open.focus_key {
+                                    if focus_open_window(&app_nav, key, &nav_label) {
+                                        let _ = window.destroy();
+                                        return false;
+                                    }
+                                }
+                                nav_hidden.store(open.hidden, Ordering::Relaxed);
+                                let _ = window.navigate(open.target);
                             }
                         }
                     }
@@ -172,6 +178,14 @@ pub fn open_board(
         let _ = window.destroy();
         return Err(error);
     }
+    if child {
+        let closed_label = window.label().to_string();
+        window.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                forget_open_window(&closed_label);
+            }
+        });
+    }
     if !child {
         let handle = app.clone();
         let main_label = window.label().to_string();
@@ -192,6 +206,43 @@ pub fn open_board(
     }
     Ok(window)
 }
+#[cfg(not(target_os = "android"))]
+static FOCUS: std::sync::Mutex<Option<omo_ui_core::FocusWindows>> = std::sync::Mutex::new(None);
+
+/// Brings the window already showing `key` to the foreground and reports whether there was one;
+/// otherwise `label` becomes the window for `key`.
+#[cfg(not(target_os = "android"))]
+fn focus_open_window(app: &AppHandle, key: &str, label: &str) -> bool {
+    let Ok(mut guard) = FOCUS.lock() else {
+        return false;
+    };
+    let windows = guard.get_or_insert_with(Default::default);
+    let existing = windows
+        .existing(key, |l| l != label && crate::windows::get(app, l).is_some())
+        .and_then(|l| crate::windows::get(app, &l));
+    match existing {
+        Some(window) => {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+            true
+        }
+        None => {
+            windows.register(key, label);
+            false
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn forget_open_window(label: &str) {
+    if let Ok(mut guard) = FOCUS.lock() {
+        if let Some(windows) = guard.as_mut() {
+            windows.forget(label);
+        }
+    }
+}
+
 #[cfg(not(target_os = "android"))]
 fn open_child(
     app: &AppHandle,

@@ -25,6 +25,8 @@ func TestActionAnswers(t *testing.T) {
 		{"lua forward", map[string]any{"forward_id": "0123456789abcdef0123456789abcdef"}, `{"message":"","forward_id":"0123456789abcdef0123456789abcdef"}`},
 		{"command forward", []byte(`{"message":"ready","forward_id":"0123456789abcdef0123456789abcdef"}`), `{"message":"ready","forward_id":"0123456789abcdef0123456789abcdef"}`},
 		{"hidden controls", []byte(`{"url":"https://example.test/","hide_browser_controls":true}`), `{"message":"","url":"https://example.test/","hide_browser_controls":true}`},
+		{"focus existing window", map[string]any{"forward_id": "0123456789abcdef0123456789abcdef", "focus_existing_window": true}, `{"message":"","forward_id":"0123456789abcdef0123456789abcdef","focus_existing_window":true}`},
+		{"focus off is omitted", []byte(`{"url":"https://example.test/","focus_existing_window":false}`), `{"message":"","url":"https://example.test/"}`},
 		{"invalid utf8", []byte{'x', 0xff}, `{"message":"x�"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -49,6 +51,7 @@ func TestActionRejectsUnsafeAnswers(t *testing.T) {
 		{"url": "https://host/" + strings.Repeat("x", 8192)},
 		{"url": 45}, {"url": nil}, {"url": ""}, {"forward_id": "../x"}, {"forward_id": "ABCDEF0123456789abcdef0123456789ab"}, {"forward_id": false}, {"forward_id": ""},
 		{"url": "https://host/", "forward_id": "0123456789abcdef0123456789abcdef"}, {"url": "https://host/", "typo": true},
+		{"url": "https://host/", "focus_existing_window": "yes"}, {"url": "https://host/", "focus_existing_window": nil},
 	}
 	for _, input := range bad {
 		for _, v := range []any{input, mustJSON(t, input)} {

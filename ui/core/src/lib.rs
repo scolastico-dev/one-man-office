@@ -18,8 +18,8 @@ pub use local::*;
 mod chrome;
 pub mod relay;
 pub use chrome::{
-    browser_controls_visible, browser_open_request, host_window_title, is_close_request,
-    trusted_setup_document,
+    BrowserOpen, FocusWindows, browser_controls_visible, browser_open_request, host_window_title,
+    is_close_request, trusted_setup_document,
 };
 pub mod tunnel;
 pub use tunnel::*;

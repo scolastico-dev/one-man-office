@@ -20,6 +20,7 @@ export async function navigatePluginResult(client: ApiClient, action: () => Prom
     if (result.forward_id && result.url) throw new Error('The plugin returned two destinations.')
     let url = result.url
     let hidden = result.hide_browser_controls === true
+    let focusKey = result.focus_existing_window === true ? (result.forward_id ?? result.url ?? '') : ''
     let tunnel = ''
     if (url && !safeAddress(url)) throw new Error('The plugin returned an unsafe address.')
     if (result.forward_id) {
@@ -29,9 +30,10 @@ export async function navigatePluginResult(client: ApiClient, action: () => Prom
       url = opened.url
       tunnel = opened.tunnel_url ?? ''
       hidden ||= opened.hide_browser_controls === true
+      if (opened.focus_existing_window === true) focusKey = result.forward_id
     }
     if (!active()) throw new Error('The plugin is no longer active.')
-    if (url) navigateReservedTab(tab, url, hidden, tunnel)
+    if (url) navigateReservedTab(tab, url, hidden, tunnel, focusKey)
     else closeUnusedTab(tab)
     return result
   } catch (e) {

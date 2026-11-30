@@ -1878,8 +1878,9 @@
       },
       "targets": {
         "planning": {
-          "ok": false,
-          "code": "invalid_transition"
+          "ok": true,
+          "action": "copy",
+          "column": "done"
         },
         "ready": {
           "ok": false,
@@ -1989,8 +1990,9 @@
       },
       "targets": {
         "planning": {
-          "ok": false,
-          "code": "invalid_transition"
+          "ok": true,
+          "action": "copy",
+          "column": "done"
         },
         "ready": {
           "ok": false,
@@ -2063,8 +2065,9 @@
       },
       "targets": {
         "planning": {
-          "ok": false,
-          "code": "invalid_transition"
+          "ok": true,
+          "action": "copy",
+          "column": "done"
         },
         "ready": {
           "ok": false,

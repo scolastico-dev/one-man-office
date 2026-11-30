@@ -76,6 +76,13 @@ describe('the move menu', () => {
     expect(doneItems.every((i) => i.disabled && i.hint === 'Done tickets stay where they are.')).toBe(true)
   })
 
+  test('a cancelled Done card offers a copy in Planning and refuses the other columns', async () => {
+    const cancelled = ticket({ number: 8, column: 'done', resolution: 'cancelled', closed_at: '2026-11-15T10:00:00Z' })
+    const items = await open(menu(cancelled))
+    expect(items.find((i) => i.label === 'Planning')).toEqual({ label: 'Planning', disabled: false, hint: 'Makes a copy in Planning. This ticket stays cancelled.' })
+    expect(items.filter((i) => i.label !== 'Planning').every((i) => i.disabled && i.hint === 'Done tickets stay where they are.')).toBe(true)
+  })
+
   test('each item emits the move with the place a drop would take', async () => {
     const story = ticket({ number: 1, type: 'story', rank: 10, projects: [on('api')] })
     const all = [story, ticket({ number: 2, type: 'story', rank: 20 }), ticket({ number: 3, rank: 30 }), ticket({ number: 4, column: 'ready', type: 'story', rank: 1 }), ticket({ number: 5, column: 'ready', rank: 2 })]

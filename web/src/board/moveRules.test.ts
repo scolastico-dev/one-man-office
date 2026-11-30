@@ -134,10 +134,18 @@ describe('dragTargets', () => {
     expect(dragTargets(ticket({ column: 'review', review_stage: 'merging', failed_step: 'merge', busy: true }), noContext).in_progress.allowed).toBe(false)
   })
 
-  test('a Done ticket refuses every column, its own included', () => {
-    for (const resolution of ['completed', 'cancelled', 'exported'] as const) {
+  test('a completed or exported Done ticket refuses every column, its own included', () => {
+    for (const resolution of ['completed', 'exported'] as const) {
       const targets = dragTargets(ticket({ column: 'done', resolution }), noContext)
       for (const col of COLUMNS) expect(targets[col]).toMatchObject({ allowed: false, reason: 'Done tickets stay where they are.' })
+    }
+  })
+
+  test('a cancelled ticket dragged to Planning makes a copy and stays in Done; every other column is refused', () => {
+    const targets = dragTargets(ticket({ column: 'done', resolution: 'cancelled' }), noContext)
+    expect(targets.planning).toMatchObject({ allowed: true, action: 'copy', resultColumn: 'done' })
+    for (const col of COLUMNS.filter((c) => c !== 'planning')) {
+      expect(targets[col]).toMatchObject({ allowed: false, reason: 'Done tickets stay where they are.' })
     }
   })
 

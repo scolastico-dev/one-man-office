@@ -32,8 +32,8 @@ func userVersion(t *testing.T, d *sql.DB) int {
 
 func TestOpenCreatesCurrentSchema(t *testing.T) {
 	d := open(t)
-	if v := userVersion(t, d); v != 15 || SchemaVersion != 15 {
-		t.Fatalf("user_version = %d, SchemaVersion = %d, want 15", v, SchemaVersion)
+	if v := userVersion(t, d); v != 16 || SchemaVersion != 16 {
+		t.Fatalf("user_version = %d, SchemaVersion = %d, want 16", v, SchemaVersion)
 	}
 	for _, table := range []string{
 		"tickets", "ticket_projects", "dependencies", "description_versions", "comments",

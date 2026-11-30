@@ -342,4 +342,7 @@ type PluginRunResult struct {
 	URL                 string `json:"url,omitempty"`
 	ForwardID           string `json:"forward_id,omitempty"`
 	HideBrowserControls bool   `json:"hide_browser_controls,omitempty"`
+	// FocusExistingWindow asks the omo ui to bring a window that already shows this
+	// destination to the foreground instead of opening another one.
+	FocusExistingWindow bool `json:"focus_existing_window,omitempty"`
 }
