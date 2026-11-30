@@ -310,6 +310,10 @@ func (s dragSetup) dropOn(t *testing.T, to api.Column) dragOutcome {
 		}
 		t.Fatal(err)
 	}
+	if got.Number != n {
+		// A cancelled ticket stays where it is; the drop made a copy.
+		return dragOutcome{OK: true, Action: "copy", Column: string(get(t, b, n).Column)}
+	}
 	out := dragOutcome{OK: true, Action: "reorder", Column: string(got.Column), Stage: string(got.ReviewStage)}
 	for _, m := range movedEvents(t, eventsAfter(t, b, last)) {
 		if m.Ticket.Number == n {

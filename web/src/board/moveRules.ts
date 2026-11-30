@@ -2,7 +2,7 @@ import type { Column, Project, ReviewStage, TicketSummary } from '../api/types'
 import { COLUMNS } from '../api/types'
 import { gateTarget, holdSummary } from './gates'
 
-export type MoveAction = 'reorder' | 'approve' | 'withdraw' | 'stop' | 'reject' | 'move'
+export type MoveAction = 'reorder' | 'approve' | 'withdraw' | 'stop' | 'reject' | 'move' | 'copy'
 
 /** What dropping a card on one column means. */
 export interface Target {
@@ -174,7 +174,11 @@ export function dragTargets(t: TicketSummary, ctx: RuleContext): Record<Column, 
           : refuse(to, to === t.column ? 'This ticket cannot be moved right now.' : REVIEW_BACK)
         break
       case 'done':
-        target = refuse(to, FROM_DONE)
+        // Moving a cancelled ticket back to Planning makes a copy; the cancelled card stays in Done.
+        target =
+          to === 'planning' && t.resolution === 'cancelled'
+            ? { column: to, allowed: true, action: 'copy', resultColumn: 'done' }
+            : refuse(to, FROM_DONE)
         break
       default:
         target = refuse(to, 'This ticket cannot be moved right now.')

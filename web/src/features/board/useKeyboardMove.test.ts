@@ -161,6 +161,24 @@ describe('keyboard moving', () => {
     expect(document.activeElement).toBe(link(3))
   })
 
+  test('a cancelled ticket moved to Planning chooses its place and stays in Done', async () => {
+    await board([
+      ticket({ number: 1, rank: 10 }),
+      ticket({ number: 2, rank: 20 }),
+      ticket({ number: 3, column: 'done', resolution: 'cancelled', closed_at: '2026-11-15T10:00:00Z' }),
+    ])
+    h.respond.write = () => ok({})
+    await focus(3)
+    await press(' ')
+    await press('ArrowLeft')
+    expect(polite()).toBe('Planning: makes a copy in Planning. Position 3 of 3.')
+    await press('ArrowUp')
+    expect(polite()).toBe('Position 2 of 3.')
+    await press(' ')
+    expect(moves()).toEqual([{ method: 'POST', path: '/api/tickets/3/move', body: { column: 'planning', before: 2 } }])
+    expect(columnOf(3)).toBe('done')
+  })
+
   test('Escape cancels and focus stays on the card', async () => {
     await board([ticket({ number: 1, projects: [on('api')] })])
     await focus(1)

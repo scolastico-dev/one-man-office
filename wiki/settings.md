@@ -466,7 +466,7 @@ global memories, or of any project it names, is reached; the refusal says that
 a memory that is no longer needed must be removed first. Lowering a limit
 deletes nothing: it only refuses new memories until the count is below it. A
 project id must name a project omo knows. Memories are stored in `omo.db`
-(tables `memories` and `memory_projects`, schema version 15) and every save and
+(tables `memories` and `memory_projects`, schema version 16) and every save and
 removal is an event (`memory.added`, `memory.removed`, with id, title and scope
 but not the text) that the browser can follow. The memory routes
 (`/api/memories`) answer 409 while the mode is not `omo`.

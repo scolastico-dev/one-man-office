@@ -1137,7 +1137,8 @@ cannot be removed`, `cannot attach forward to this running task`, and
 
 `forward_add` strictly accepts `{name: string, port: integer, ticket?: integer|null,
 host?: string, scheme?: "http"|"https", start_path?: string,
-strip_prefix?: boolean, verify_tls?: boolean, hide_browser_controls?: boolean, task_id?: string}`. Name and port
+strip_prefix?: boolean, verify_tls?: boolean, hide_browser_controls?: boolean,
+focus_existing_window?: boolean, task_id?: string}`. Name and port
 are required. Omitted/null ticket is global (it does **not** inherit the hook's
 ticket); pass `event.data.ticket.number` explicitly when binding. Defaults and
 normal host/port/name/path validation are the [forward registry's](proxy.md).
@@ -1145,7 +1146,7 @@ Credentials, known hook secrets and authentication query keys are refused in
 destinations. Registration never starts or probes a target.
 
 Each record contains `{id, ticket, host, port, scheme, name, start_path,
-strip_prefix, verify_tls, hide_browser_controls, base_path, address, plugin, task_id?, activity}`.
+strip_prefix, verify_tls, hide_browser_controls, focus_existing_window, base_path, address, plugin, task_id?, activity}`.
 `id` is the existing opaque forward ID. `base_path` stays `/proxy/ID/`; `address`
 includes `start_path` and prefers a configured subdomain. It contains no omo
 token or grant and is an address hint, not a sign-in link. Return
@@ -1277,7 +1278,7 @@ action already handed to the server. Inspect state before retrying after a
 lost response.
 
 Lua may return a string, nil, or a table containing `message`, `url`
-and/or `forward_id` string fields, plus optional `hide_browser_controls: boolean`. Objects with navigation fields are strict:
+and/or `forward_id` string fields, plus optional `hide_browser_controls: boolean` and `focus_existing_window: boolean`. Objects with navigation fields are strict:
 unknown fields or invalid navigation fail the action. A command's standard
 output may be plain text, a JSON string, or the same JSON object. Legacy
 message objects still ignore extra metadata; other command JSON without
@@ -1346,3 +1347,20 @@ page may return `{url="https://docs.example/page", hide_browser_controls=true}`;
 command actions use the same boolean in their JSON answer. The preference is
 presentation metadata and never changes the destination URL or its validation.
 The VS Code plugin registers both supported editors with controls hidden.
+
+### Reusing an open native window
+
+By default every Open in the omo ui opens a new window. An action that returns
+`url` or `forward_id` may add `focus_existing_window = true` (a boolean, default
+false; command actions use the same JSON key): when the omo ui on the desktop
+already has a window it opened for that destination (the forward, or the exact
+`url`), it brings that window to the foreground and no new window stays open.
+Otherwise the page opens as before. The browser, Android and a plugin that does
+not set the flag are unchanged. The VS Code plugin sets it, so Open in its tab
+returns to a window that is already showing the editor.
+
+A forward can ask for the same thing once, for every way of opening it:
+`omo.forward_add{..., focus_existing_window=true}` (default false) is returned by
+the forward's Open answer, so the Open button of a plugin's tab and a plugin
+answer that returns `forward_id` both focus the window already showing that
+forward. The VS Code plugin registers its editors this way.

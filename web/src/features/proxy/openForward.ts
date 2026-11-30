@@ -27,7 +27,8 @@ export function closeUnusedTab(tab: Window | null): void {
   } catch { /* A cross-origin page now belongs to the user. */ }
 }
 
-export function navigateReservedTab(tab: Window | null, url: string, hideBrowserControls = false, tunnelUrl = ''): void {
+/** `focusKey` names the destination; the omo ui then brings a window already showing it to the foreground and closes the reserved one. */
+export function navigateReservedTab(tab: Window | null, url: string, hideBrowserControls = false, tunnelUrl = '', focusKey = ''): void {
   if (!tab) throw new Error('Allow new tabs for omo in your browser. The action already ran; do not repeat it just to open its answer.')
   if (tab.closed) throw new Error('The new tab was closed. Try Open again.')
   // Never replace a page the user chose while initialization was pending.
@@ -39,6 +40,7 @@ export function navigateReservedTab(tab: Window | null, url: string, hideBrowser
     request.searchParams.set('hide_browser_controls', String(hideBrowserControls))
     // Where the native app reaches the forward through its tunnel, when it has one.
     if (tunnelUrl) request.searchParams.set('tunnel', tunnelUrl)
+    if (focusKey) request.searchParams.set('focus_key', focusKey)
     tab.location.replace(request.href)
   } else tab.location.replace(url)
 }
@@ -52,7 +54,7 @@ export async function openForward(client: ApiClient, id: string): Promise<void> 
     tab = reserveOpenTab()
     if (!tab) throw new Error('Allow new tabs for omo in your browser, then try Open again.')
     const { data } = await openProxyForward(client, id)
-    navigateReservedTab(tab, data.url, data.hide_browser_controls, data.tunnel_url)
+    navigateReservedTab(tab, data.url, data.hide_browser_controls, data.tunnel_url, data.focus_existing_window ? id : '')
   } catch (e) {
     closeUnusedTab(tab)
     throw e

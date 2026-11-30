@@ -75,6 +75,14 @@ func answer(result any) (api.PluginRunResult, error) {
 				out.HideBrowserControls = hidden
 				continue
 			}
+			if k == "focus_existing_window" {
+				focus, ok := value.(bool)
+				if !ok {
+					return api.PluginRunResult{}, errAnswer
+				}
+				out.FocusExistingWindow = focus
+				continue
+			}
 			s, ok := value.(string)
 			if !ok {
 				return api.PluginRunResult{}, errAnswer

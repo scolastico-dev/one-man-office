@@ -490,7 +490,9 @@ export function createBoardStore(deps: BoardStoreDeps): BoardStore {
     // Approving a human review keeps the card in Review while omo merges or exports;
     // confirming an exported merge and approving a task without a project go to Done at once.
     const approval = reject === undefined && cur.column === 'review' && cur.review_stage === 'human' && to === 'done' && !(cur.type === 'task' && cur.projects.length === 0)
-    const column: Column = reject !== undefined ? 'in_progress' : to
+    // Moving a cancelled ticket back to Planning makes a copy: the cancelled card stays in Done.
+    const copies = reject === undefined && cur.column === 'done' && cur.resolution === 'cancelled' && to === 'planning'
+    const column: Column = reject !== undefined ? 'in_progress' : copies ? 'done' : to
     const move: PendingMove = approval
       ? { column: 'review', rank: cur.rank, stage: cur.effective_when_approved === 'export' ? 'exporting' : 'merging', requestId, waitFor: null }
       : { column, rank: displayRank(columns.value[column].all, before, n), requestId, waitFor: null }

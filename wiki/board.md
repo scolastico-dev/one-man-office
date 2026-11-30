@@ -59,6 +59,7 @@ columns:
 | In Progress → Planning or Ready For Dev | Stop its agents; you confirm first. Branch and worktree stay. |
 | Review → In Progress | Reject; you write what needs to change. Available for a review that waits for you, an export waiting for its merge, or a failed merge. |
 | Review → Done | Approve a human review; the card stays in Review while merging or exporting. After export it waits there for the remote merge. Moving an export already waiting for the merge to Done confirms completion manually. |
+| Done (cancelled) → Planning | Makes a copy of the cancelled ticket in Planning, at the place you drop it. The copy keeps the title, description, projects with their base branches, model and review settings. It keeps its story only while the story still takes tasks (Planning, Ready For Dev or In Progress), and its dependencies that are not done. Images in the description are copied, so the copy owns them. The copy is refused when an image or a base branch cannot be carried over. The cancelled ticket stays cancelled. Only you can do this. |
 | Within a column | Change the priority. **Move to top** and **Move to bottom** do the same. |
 
 Everything else is refused with the reason in the menu or under the dragged

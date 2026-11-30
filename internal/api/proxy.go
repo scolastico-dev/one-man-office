@@ -6,6 +6,7 @@ package api
 // returns a relative Address; the HTTP API adds omo's advertised origin.
 type ProxyForward struct {
 	HideBrowserControls bool   `json:"hide_browser_controls"`
+	FocusExistingWindow bool   `json:"focus_existing_window"`
 	ID                  string `json:"id"`
 	Plugin              string `json:"plugin,omitempty"`
 	TaskID              string `json:"task_id,omitempty"`
@@ -27,6 +28,7 @@ type ProxyForward struct {
 // false. Registering a forward never starts or probes its target.
 type CreateProxyForward struct {
 	HideBrowserControls bool   `json:"hide_browser_controls"`
+	FocusExistingWindow bool   `json:"focus_existing_window"`
 	Ticket              *int   `json:"ticket"`
 	Host                string `json:"host"`
 	Port                int    `json:"port"`
