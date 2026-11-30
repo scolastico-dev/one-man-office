@@ -97,17 +97,22 @@ func (s *Server) endDeviceTerminalsLocked(d *uiDevice, reason string, tell bool)
 	for _, t := range s.devices.terms {
 		if t.deviceID == d.id && t.state != "ended" {
 			if tell {
-				s.sendDeviceBestEffort(d, api.UIDeviceMessage{Type: "terminal_close", ID: t.id})
+				s.sendDeviceTerminate(d, t.id)
 			}
 			t.endLocked(reason, nil)
 		}
 	}
 }
 
-func (s *Server) sendDeviceBestEffort(d *uiDevice, m api.UIDeviceMessage) {
+// sendDeviceTerminate queues a terminal_close without blocking. When the control
+// queue is full the message cannot be delivered, so the channel is ended: the UI
+// must end all its sessions when the channel closes, and a live remote shell is
+// never forgotten silently. The registry lock may be held.
+func (s *Server) sendDeviceTerminate(d *uiDevice, id string) {
 	select {
-	case d.out <- m:
+	case d.out <- api.UIDeviceMessage{Type: "terminal_close", ID: id}:
 	default:
+		d.cancel()
 	}
 }
 
@@ -180,12 +185,26 @@ func (s *Server) startDeviceTerminal(ctx context.Context, actor board.Actor, dev
 	}
 	t := &deviceTerm{id: uuid.NewString(), owner: owner, deviceID: d.id, deviceName: d.settings.Name, cwd: cwd, exec: exec,
 		state: "opening", opened: make(chan struct{}), changed: make(chan struct{})}
+	// Admission and the request to the UI happen under one lock hold, so every
+	// revocation (setting off, closed channel, ended agent session) either
+	// comes before the check above or finds this session and queues its
+	// terminal_close behind the terminal_open.
+	m := api.UIDeviceMessage{Type: "terminal_open", ID: t.id, Cwd: cwd, Cols: cols, Rows: rows, Command: command}
+	select {
+	case d.out <- m:
+	default:
+		s.devices.mu.Unlock()
+		return nil, api.Errorf(api.CodeUnavailable, "device is busy; try again")
+	}
 	s.devices.terms[t.id] = t
 	s.devices.mu.Unlock()
+	// The agent session may have ended while this request was on its way; the
+	// reaper closes the session in that case.
+	s.wakeDeviceTerminals()
 	fail := func(err error) (*deviceTerm, error) {
 		s.devices.mu.Lock()
 		if t.state != "ended" {
-			s.sendDeviceBestEffort(d, api.UIDeviceMessage{Type: "terminal_close", ID: t.id})
+			s.sendDeviceTerminate(d, t.id)
 			t.endLocked("open failed", nil)
 		}
 		delete(s.devices.terms, t.id)
@@ -194,14 +213,6 @@ func (s *Server) startDeviceTerminal(ctx context.Context, actor board.Actor, dev
 	}
 	wait, cancel := context.WithTimeout(ctx, deviceConnectTimeout)
 	defer cancel()
-	m := api.UIDeviceMessage{Type: "terminal_open", ID: t.id, Cwd: cwd, Cols: cols, Rows: rows, Command: command}
-	select {
-	case d.out <- m:
-	case <-wait.Done():
-		return fail(api.Errorf(api.CodeUnavailable, "device did not take the terminal request"))
-	case <-d.ctx.Done():
-		return fail(api.Errorf(api.CodeUnavailable, "device disconnected"))
-	}
 	select {
 	case <-t.opened:
 	case <-wait.Done():
@@ -237,7 +248,7 @@ func (s *Server) postDeviceTerminalOpen(w http.ResponseWriter, r *http.Request) 
 }
 
 func (t *deviceTerm) wire() api.UIDeviceTerminal {
-	return api.UIDeviceTerminal{ID: t.id, Device: t.deviceName, Cwd: t.cwd, State: t.state, ExitCode: t.exitCode, EndNote: t.endReason, Unread: len(t.buf)}
+	return api.UIDeviceTerminal{ID: t.id, Device: t.deviceName, Cwd: t.cwd, State: t.state, ExitCode: t.exitCode, EndNote: t.endReason, Unread: t.readableLocked()}
 }
 
 func (s *Server) listDeviceTerminals(w http.ResponseWriter, r *http.Request) {
@@ -348,7 +359,7 @@ func (s *Server) postDeviceTerminalRead(w http.ResponseWriter, r *http.Request) 
 			writeError(w, r, err)
 			return
 		}
-		if len(t.buf) > 0 || t.state == "ended" || waitCtx.Err() != nil {
+		if t.readableLocked() > 0 || t.state == "ended" || waitCtx.Err() != nil {
 			out := t.takeLocked()
 			s.devices.mu.Unlock()
 			writeJSON(w, http.StatusOK, out)
@@ -363,17 +374,54 @@ func (s *Server) postDeviceTerminalRead(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+// completeUTF8 returns the length of the longest prefix of b that does not end
+// in the start of a multi-byte character whose rest has not arrived yet.
+func completeUTF8(b []byte) int {
+	for i := 1; i <= 3 && i <= len(b); i++ {
+		c := b[len(b)-i]
+		if utf8.RuneStart(c) {
+			need := 1
+			switch {
+			case c >= 0xF0 && c <= 0xF4:
+				need = 4
+			case c >= 0xE0 && c < 0xF0:
+				need = 3
+			case c >= 0xC2 && c < 0xE0:
+				need = 2
+			}
+			if need > i {
+				return len(b) - i
+			}
+			return len(b)
+		}
+	}
+	return len(b)
+}
+
+// readableLocked is how much of the buffer a read may take: a character split
+// across two device messages waits for its rest until the session ended.
+func (t *deviceTerm) readableLocked() int {
+	if t.state == "ended" {
+		return len(t.buf)
+	}
+	return completeUTF8(t.buf)
+}
+
 // takeLocked removes the next chunk of unread output.
 func (t *deviceTerm) takeLocked() api.UIDeviceTerminalOutput {
-	n := min(len(t.buf), deviceTermReadMax)
-	for n < len(t.buf) && n > 0 && !utf8.RuneStart(t.buf[n]) {
-		n--
+	avail := t.readableLocked()
+	n := min(avail, deviceTermReadMax)
+	if n < avail {
+		// Cut by size: do not split a character, but always make progress.
+		if c := completeUTF8(t.buf[:n]); c > 0 {
+			n = c
+		}
 	}
-	out := api.UIDeviceTerminalOutput{Output: strings.ToValidUTF8(string(t.buf[:n]), "�"), Dropped: t.dropped}
+	out := api.UIDeviceTerminalOutput{Output: strings.ToValidUTF8(string(t.buf[:n]), "\ufffd"), Dropped: t.dropped}
 	t.buf = append([]byte(nil), t.buf[n:]...)
 	t.dropped = 0
-	out.More = len(t.buf) > 0
-	if t.state == "ended" && !out.More {
+	out.More = t.readableLocked() > 0
+	if t.state == "ended" && len(t.buf) == 0 {
 		out.Ended, out.ExitCode, out.EndNote = true, t.exitCode, t.endReason
 	}
 	return out
@@ -398,7 +446,7 @@ func (s *Server) postDeviceTerminalClose(w http.ResponseWriter, r *http.Request)
 func (s *Server) closeTerminalLocked(t *deviceTerm, reason string) {
 	if t.state != "ended" {
 		if d := s.devices.devices[t.deviceID]; d != nil {
-			s.sendDeviceBestEffort(d, api.UIDeviceMessage{Type: "terminal_close", ID: t.id})
+			s.sendDeviceTerminate(d, t.id)
 		}
 		t.endLocked(reason, nil)
 	}

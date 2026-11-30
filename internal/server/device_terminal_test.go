@@ -9,17 +9,19 @@ import (
 
 	"github.com/coder/websocket/wsjson"
 	"github.com/scolastico-dev/one-man-office/internal/api"
+	"github.com/scolastico-dev/one-man-office/internal/board"
 )
 
 // termDevice is a scripted stand-in for a UI computer's shell. Its goroutine
 // owns the websocket reads: terminal_open is answered with terminal_opened
-// (cwd "refuse" is refused); a command starting with "sleep" never exits and
+// (cwd "refuse" is refused, "hang" is never answered); a command starting with "sleep" never exits and
 // any other command prints "ran:<command>" and exits with code 3; typed input
 // is echoed as "out:<line>" per Enter, and the line "exit" ends the session.
 type termDevice struct {
 	*fakeUIDevice
 	opens   atomic.Int32
 	closes  chan string
+	seq     chan string // "open:<id>" and "close:<id>" in the order they arrived
 	control chan deviceTestMessage
 }
 
@@ -36,7 +38,7 @@ type termWire struct {
 func newTermDevice(t *testing.T, s *Server, b *browser, name string, terminal bool) *termDevice {
 	t.Helper()
 	f := newFakeUIDevice(t, s, b, name, "off")
-	d := &termDevice{fakeUIDevice: f, closes: make(chan string, 16), control: make(chan deviceTestMessage, 16)}
+	d := &termDevice{fakeUIDevice: f, closes: make(chan string, 16), seq: make(chan string, 64), control: make(chan deviceTestMessage, 16)}
 	if terminal {
 		d.setTerminal(true)
 	}
@@ -76,7 +78,11 @@ func (d *termDevice) serve() {
 		switch kind {
 		case "terminal_open":
 			d.opens.Add(1)
+			d.seq <- "open:" + id
 			cwd, _ := raw["cwd"].(string)
+			if cwd == "hang" {
+				continue
+			}
 			command, _ := raw["command"].(string)
 			if cwd == "refuse" {
 				d.write(termWire{Type: "terminal_refused", ID: id, Reason: "no such folder"})
@@ -106,6 +112,7 @@ func (d *termDevice) serve() {
 				d.write(termWire{Type: "terminal_output", ID: id, Data: base64.StdEncoding.EncodeToString([]byte("out:" + line + "\r\n"))})
 			}
 		case "terminal_close":
+			d.seq <- "close:" + id
 			d.closes <- id
 		default:
 			var m deviceTestMessage
@@ -281,5 +288,113 @@ func TestDeviceTerminalOutputIsBounded(t *testing.T) {
 	out := tm.takeLocked()
 	if len(out.Output) != deviceTermReadMax || !out.More || out.Dropped != 10 {
 		t.Fatalf("read %d more %v dropped %d", len(out.Output), out.More, out.Dropped)
+	}
+}
+
+func TestDeviceTerminateNeverDroppedSilently(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	d := &uiDevice{ctx: ctx, cancel: cancel, out: make(chan api.UIDeviceMessage, 1)}
+	s := &Server{}
+	s.sendDeviceTerminate(d, "one")
+	if ctx.Err() != nil || len(d.out) != 1 {
+		t.Fatal("a close that fits must be queued and keep the channel")
+	}
+	// The queue is full now: the close cannot be delivered, so the channel ends
+	// and the UI ends its sessions with it.
+	s.sendDeviceTerminate(d, "two")
+	if ctx.Err() == nil {
+		t.Fatal("a close that could not be queued left the channel and the remote shell alive")
+	}
+}
+
+// An open that is still on its way when its agent session ends must not leave a
+// shell behind: the UI gets the close after the open.
+func TestDeviceTerminalOpenAfterAgentSessionEnded(t *testing.T) {
+	s := newTestServer(t)
+	b := newBrowser(t, s)
+	sess := liveSession(t, s, api.RoleDeveloper)
+	d := newTermDevice(t, s, b, "laptop", true)
+	if err := s.board.EndSession(context.Background(), sess.ID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	// Whether the open itself fails or the session is closed right after it
+	// opened depends on the order of the UI's answer and the reaper; either way
+	// the UI must see the close after the open and nothing must be left.
+	_, _ = s.startDeviceTerminal(context.Background(), board.Actor{Role: api.RoleDeveloper, Session: sess.ID}, "", "", "", 0, 0, false)
+	first, second := <-d.seq, <-d.seq
+	if !strings.HasPrefix(first, "open:") || second != "close:"+strings.TrimPrefix(first, "open:") {
+		t.Fatalf("the UI saw %q then %q", first, second)
+	}
+	s.devices.mu.Lock()
+	n := len(s.devices.terms)
+	s.devices.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d sessions left", n)
+	}
+}
+
+// Turning the terminal off while an open waits for the UI ends that open and
+// tells the UI to close the session it was asked to start.
+func TestDeviceTerminalOpenPendingWhenTerminalTurnedOff(t *testing.T) {
+	s := newTestServer(t)
+	b := newBrowser(t, s)
+	a := s.agent(t, liveSession(t, s, api.RoleDeveloper).ID)
+	d := newTermDevice(t, s, b, "laptop", true)
+	status := make(chan int, 1)
+	go func() {
+		st, _ := a.do("POST", "/api/devices/terminal/open", api.UIDeviceTerminalOpen{Cwd: "hang"})
+		status <- st
+	}()
+	opened := <-d.seq
+	d.announceTerminal(false)
+	if got := <-d.seq; got != "close:"+strings.TrimPrefix(opened, "open:") {
+		t.Fatalf("after %q the UI saw %q", opened, got)
+	}
+	if st := <-status; st != 503 {
+		t.Fatalf("open status %d", st)
+	}
+}
+
+func TestDeviceTerminalKeepsSplitCharacters(t *testing.T) {
+	tm := &deviceTerm{state: "running", changed: make(chan struct{})}
+	tm.appendLocked([]byte{0xE2})
+	if tm.readableLocked() != 0 {
+		t.Fatal("a partial character is readable")
+	}
+	tm.appendLocked([]byte{0x82, 0xAC})
+	if out := tm.takeLocked(); out.Output != "\u20ac" || out.More || out.Ended {
+		t.Fatalf("%+v", out)
+	}
+	// A character cut by the read size moves to the next read whole.
+	tm.appendLocked([]byte(strings.Repeat("a", deviceTermReadMax-1) + "\u20ac"))
+	if out := tm.takeLocked(); len(out.Output) != deviceTermReadMax-1 || !out.More {
+		t.Fatalf("%d bytes more %v", len(out.Output), out.More)
+	}
+	if out := tm.takeLocked(); out.Output != "\u20ac" || out.More {
+		t.Fatalf("%+v", out)
+	}
+	// A partial character is flushed once the session ended.
+	tm.appendLocked([]byte{0xE2, 0x82})
+	tm.endLocked("exited", nil)
+	if out := tm.takeLocked(); out.Output != "\ufffd" || !out.Ended {
+		t.Fatalf("%+v", out)
+	}
+}
+
+func TestDeviceTerminalMalformedOutputDrains(t *testing.T) {
+	tm := &deviceTerm{state: "running", changed: make(chan struct{})}
+	tm.appendLocked([]byte(strings.Repeat("\x80", deviceTermReadMax+1)))
+	var reads int
+	for tm.readableLocked() > 0 {
+		before := len(tm.buf)
+		tm.takeLocked()
+		if len(tm.buf) >= before {
+			t.Fatal("a read made no progress")
+		}
+		reads++
+	}
+	tm.endLocked("exited", nil)
+	if out := tm.takeLocked(); !out.Ended {
+		t.Fatalf("the end is never reported: %+v after %d reads", out, reads)
 	}
 }

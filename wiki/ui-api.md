@@ -527,6 +527,13 @@ Rules:
   user turns the terminal off. A closed or lost channel ends them in core too
   ("device disconnected"); the UI must end all its sessions when the channel
   closes.
+- Core never forgets a live session silently: when it cannot queue a
+  `terminal_close` because the control queue is full, it closes the channel
+  instead, and the UI ends all its sessions as for any closed channel. A
+  `terminal_close` always follows the `terminal_open` of its session on the
+  channel, also when the agent session ended while the open was on its way.
+- A character split across two `terminal_output` messages is delivered whole;
+  core holds a partial one back until the rest arrives or the session ended.
 - Messages for an unknown, ended or foreign session id (late output after
   a close, for example) are ignored without an error. Unknown `terminal_*` types
   from core must be ignored by the UI.
