@@ -12,6 +12,7 @@ fn main() {
             "relay_sign_in_cancel",
             "get_forwards",
             "preview_forward",
+            "open_proxy_browser",
             "expose_forward",
             "stop_forward",
             "set_link_hosts",

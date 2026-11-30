@@ -147,3 +147,29 @@ pub fn outside_target(url: &Url) -> Option<Url> {
         && url.password().is_none())
     .then(|| url.clone())
 }
+
+/// Address-bar input defaults public names to HTTPS and local development to HTTP.
+pub fn browser_address(input: &str) -> crate::Result<url::Url> {
+    let input = input.trim();
+    let local = input.split(['/', '?', '#']).next().unwrap_or("");
+    let local = local.split(':').next().unwrap_or("");
+    let address = if input.contains("://") {
+        input.to_string()
+    } else if input.starts_with("localhost:")
+        || local == "localhost"
+        || local.parse::<std::net::Ipv4Addr>().is_ok()
+        || input.starts_with('[')
+    {
+        format!("http://{input}")
+    } else {
+        format!("https://{input}")
+    };
+    let url = url::Url::parse(&address).map_err(|_| "Enter a valid HTTP or HTTPS address.")?;
+    outside_target(&url)
+        .ok_or_else(|| "Enter a valid HTTP or HTTPS address without credentials.".into())
+}
+
+/// Arbitrary origins are admitted only in the dedicated native proxy browser.
+pub fn preview_navigation_allowed(url: &url::Url, origin: &str, proxy_browser: bool) -> bool {
+    outside_target(url).is_some() && (proxy_browser || url.origin().ascii_serialization() == origin)
+}

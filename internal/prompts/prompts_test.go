@@ -265,6 +265,11 @@ func TestRolePromptsReserveSupervisorNotificationsForQuestions(t *testing.T) {
 		t.Helper()
 		for _, want := range []string{
 			"only for a clarification or a decision you cannot make yourself",
+			"ask the user directly",
+			"--to user",
+			"internal coordination",
+			"dependencies between tickets",
+			"contracts between them",
 			"Do not send status updates",
 			"progress, planning being finished, tasks released, hand-ins and what comes next",
 			"the board already shows them",
@@ -443,6 +448,11 @@ func TestCEOChangesSettingsOnTheUsersWord(t *testing.T) {
 		"not yours to change on your own initiative",
 		"When the user asks you to change one, or confirms a change you proposed, make it",
 		"omo ai ticket remove-project",
+		"omo ai project create",
+		"omo ai project add",
+		"omo ai project rescan",
+		"omo ai config reload",
+		"only when the user explicitly requested or approved",
 		"omo config set",
 		"Tell the user what you changed",
 		"Never edit omo's database, its logs or the worktrees",

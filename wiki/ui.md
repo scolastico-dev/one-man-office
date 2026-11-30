@@ -224,7 +224,7 @@ switch to the trusted view. The host WebView has no Tauri JavaScript command
 interface, and visiting a local-looking URL there never grants setup authority.
 ## Links that are not omo's
 
-The ui shows only omo's own pages itself. A link to anything else opens in the computer's normal browser, on every way a page can be reached: a click, a link that asks for a new window or tab, and a page opened by script (`window.open`). A click in the top document on a link to another origin is turned into such a window request (`outside-links.js`). Navigation callbacks cannot tell a frame's load from the top document's, so they only refuse: a redirect or a script that moves a window to a host that is not omo's and not on your list stays where it was (a third-party frame in a page never starts the browser); add the host to open it. On Android the board view tells main-frame loads apart and opens the browser for them. This holds for the board window and the windows it opens, for the app preview windows, for the Connection screen and, on Android, for the board view.
+The ui shows only omo's own pages itself. A link to anything else opens in the computer's normal browser, on every way a page can be reached: a click, a link that asks for a new window or tab, and a page opened by script (`window.open`). A click in the top document on a link to another origin is turned into such a window request (`outside-links.js`). Navigation callbacks cannot tell a frame's load from the top document's, so they only refuse: a redirect or a script that moves a window to a host that is not omo's and not on your list stays where it was (a third-party frame in a page never starts the browser); add the host to open it. On Android the board view tells main-frame loads apart and opens the browser for them. This holds for the board window and the windows it opens, for the app preview windows, for the Connection screen and, on Android, for the board view. The dedicated desktop proxy browser below keeps HTTP/HTTPS destinations inside its own proxied windows.
 
 What the ui shows itself:
 
@@ -286,6 +286,41 @@ listener accepts only its selected virtual hostname at HTTP port 80; it never
 resolves or dials app targets. Each accepted connection uses the authenticated
 omo WebSocket transport. Windows profile deletion waits for WebView2's
 `BrowserProcessExited` event, after every related view releases its resources.
+
+## Proxy browser
+
+Under **Connection… → Proxy browser**, enter an address and choose
+**Open proxy browser**. It uses the same Address, Back, Forward, Reload and Go
+controls as an app preview. Enter `http://localhost:3000` to reach port 3000
+on the computer running the connected omo core. A public address such as
+`google.com` opens through that core too. Bare public hostnames default to
+HTTPS; localhost and IP addresses default to HTTP.
+
+All page connections, assets, redirects, streams and HTTP/HTTPS popups use the
+core tunnel. The core resolves destination DNS and opens TCP connections;
+HTTPS is encrypted and its certificate checked by the native WebView.
+There is no direct target connection or direct fallback on the UI computer.
+Windows disables WebView2's implicit loopback proxy bypass for these windows.
+The browser has no board credentials or native command permissions.
+
+This requires `ui.browser.tunnel.v1`, independently of notifications. It works
+with local, direct and relay connections on desktop, and direct/relay on Android. Closing the last related
+window, disconnecting, reconfiguring or exiting releases the listener and its
+active tunnels, using the same lifecycle as app previews. The web board does
+not offer the proxy browser.
+
+On Android, the browser opens in a separate native Activity/process with its own
+WebView data directory. This keeps its all-address proxy separate from the
+board's registered-app proxy and credentials. It binds a private main-process
+service so Android keeps its Rust listener owner important while browsing.
+Binder death retires the listener if the browser process dies; owner-service
+loss closes the browser without reconnecting to a dead local port.
+Update Android System WebView if
+its proxy or separate-directory support is unavailable. Related windows use
+browser pages within that Activity. Back, Forward, Reload and Go remain native
+controls. Returning to Connection keeps the browser until it is closed;
+opening another proxy browser replaces the previous one. Disconnecting or
+reconfiguring retires its listener and closes the Activity.
 
 ## Apps on Android over the relay
 
@@ -659,7 +694,8 @@ all warnings. Never upload the private keystore to either console.
 - `ui/src-tauri/src/lib.rs`: the bundled setup's commands are `get_setup`,
   `connect({settings})`, `disconnect`, `recover({replay})` and `local_connect`.
   Desktop-only setup commands are `get_forwards`, `preview_forward({id})`,
-  `expose_forward({id,port})` and `stop_forward({id})`. They use the active
+  `expose_forward({id,port})` and `stop_forward({id})`.
+  `open_proxy_browser({address})` is available on desktop and Android. They use the active
   connection; remote pages cannot invoke them.
   Settings have `mode`, `origin`, `auth`, `username`, `secret`, `notifications`,
   `notification_mode` (`background` or `foreground`), `remember`, `reset_identity`

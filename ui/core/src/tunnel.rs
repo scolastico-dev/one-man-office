@@ -1,4 +1,4 @@
-//! Desktop root-HTTP byte stream over the board's authenticated WebSocket.
+//! Native byte streams over the board's authenticated WebSocket.
 use crate::{Config, Result};
 use futures_util::{Sink, Stream};
 use std::{
@@ -24,7 +24,7 @@ const PROTOCOL: &str = "ui.forwards.tunnel.v1";
 const MESSAGE_LIMIT: usize = 64 * 1024;
 
 /// Validated connection settings and native-only handshake credentials.
-/// Clone for independent HTTP connections; no target address is accepted.
+/// Clone for independent registered-forward or proxy-browser connections.
 #[derive(Clone)]
 pub struct ForwardConnector {
     origin: url::Url,
@@ -62,13 +62,23 @@ impl ForwardConnector {
         }
         let mut url = self.origin.clone();
         url.set_path(&format!("/api/ui/forwards/{forward_id}/tunnel"));
+        self.open(url, PROTOCOL).await
+    }
+    /// Connect an arbitrary destination through the core; name resolution stays there.
+    pub async fn connect_browser(&self, target: &str) -> Result<ForwardTunnel> {
+        let mut url = self.origin.clone();
+        url.set_path("/api/ui/browser/tunnel");
+        url.query_pairs_mut().append_pair("target", target);
+        self.open(url, "ui.browser.tunnel.v1").await
+    }
+    async fn open(&self, url: url::Url, protocol: &str) -> Result<ForwardTunnel> {
         let mut request = url
             .as_str()
             .into_client_request()
             .map_err(|_| "Invalid tunnel request.")?;
         request
             .headers_mut()
-            .insert("Sec-WebSocket-Protocol", PROTOCOL.parse().unwrap());
+            .insert("Sec-WebSocket-Protocol", protocol.parse().unwrap());
         if let Some(auth) = &self.authorization {
             request.headers_mut().insert(
                 "Authorization",
@@ -92,9 +102,9 @@ impl ForwardConnector {
             .headers()
             .get("Sec-WebSocket-Protocol")
             .and_then(|h| h.to_str().ok())
-            != Some(PROTOCOL)
+            != Some(protocol)
         {
-            return Err("Server did not negotiate ui.forwards.tunnel.v1.".into());
+            return Err(format!("Server did not negotiate {protocol}."));
         }
         Ok(ForwardTunnel {
             socket: Some(socket),

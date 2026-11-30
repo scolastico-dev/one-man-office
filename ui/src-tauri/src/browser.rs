@@ -102,7 +102,7 @@ pub fn attach(
                     Some("navigate") => {
                         if let Some(target) = pairs
                             .get("url")
-                            .and_then(|v| tauri::Url::parse(v).ok())
+                            .and_then(|v| omo_ui_core::links::browser_address(v).ok())
                             .filter(|u| omo_ui_core::links::outside_target(u).is_some())
                         {
                             if allowed(&target) {

@@ -25,10 +25,14 @@ const (
 	agentWrite
 	// localHumanOnly additionally requires socket provenance, absent on TCP/relay.
 	localHumanOnly
+	// ceoMaintenance admits only the user and CEO to maintenance operations.
+	ceoMaintenance
 )
 
 func (a routeAccess) String() string {
 	switch a {
+	case ceoMaintenance:
+		return "user or CEO maintenance"
 	case userOnly:
 		return "user only"
 	case localHumanOnly:
@@ -84,6 +88,16 @@ func (s *Server) registerRoutes(mux *http.ServeMux, rows []apiRoute) {
 				local, _ := r.Context().Value(relayHumanKey{}).(bool)
 				if !local {
 					writeError(w, r, api.Errorf(api.CodeForbidden, "relay administration requires a human on the local socket"))
+					return
+				}
+				next(w, r)
+			}
+		case ceoMaintenance:
+			next := row.handler
+			h = func(w http.ResponseWriter, r *http.Request) {
+				role := actorFrom(r).Role
+				if role != api.RoleUser && role != api.RoleCEO {
+					writeError(w, r, api.Errorf(api.CodeForbidden, "maintenance requires the user or CEO"))
 					return
 				}
 				next(w, r)

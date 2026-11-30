@@ -1,6 +1,8 @@
 #[cfg(target_os = "android")]
 mod android_auth;
 #[cfg(target_os = "android")]
+mod android_browser;
+#[cfg(target_os = "android")]
 mod android_notifications;
 #[cfg(not(target_os = "android"))]
 mod browser;
@@ -40,6 +42,9 @@ use tauri_plugin_notification::NotificationExt;
 struct Connection {
     client: BoardClient,
     secret: String,
+    browser_tunnel: bool,
+    #[cfg(target_os = "android")]
+    browser: Option<android_browser::Resources>,
     #[cfg(not(target_os = "android"))]
     delivery: Delivery,
     polling: bool,
@@ -84,6 +89,7 @@ struct Setup {
     connected: bool,
     polling: bool,
     forward_tunnel: bool,
+    browser_tunnel: bool,
     forward_generation: String,
     error: String,
     recovery: Option<Recovery>,
@@ -161,6 +167,8 @@ fn snapshot(state: &Shell, _app: &AppHandle) -> Result<Setup> {
         polling: s.active.as_ref().is_some_and(|c| c.polling)
             || native["polling"].as_bool().unwrap_or(false),
         forward_tunnel: false,
+        browser_tunnel: s.active.as_ref().is_some_and(|c| c.browser_tunnel)
+            && native["proxy_browser_supported"].as_bool().unwrap_or(false),
         forward_generation: String::new(),
         error: if s.error.is_empty() {
             native["error"].as_str().unwrap_or("").into()
@@ -186,6 +194,7 @@ fn snapshot(state: &Shell, _app: &AppHandle) -> Result<Setup> {
             || s.relay_notifications.is_some()
                 && s.config.as_ref().is_some_and(|c| c.notifications),
         forward_tunnel: s.active.as_ref().is_some_and(|c| c.forwards.is_some()),
+        browser_tunnel: s.active.as_ref().is_some_and(|c| c.browser_tunnel),
         forward_generation: s
             .active
             .as_ref()
@@ -309,9 +318,14 @@ fn open_connection(
     }
     let client = BoardClient::new(config.clone(), secret.clone())?;
     let polling = client.connect(cfg!(target_os = "android"))?;
+    let capabilities = client.capabilities(cfg!(target_os = "android"))?;
     #[cfg(not(target_os = "android"))]
-    let forward_resources = if client.capabilities(false)?.forward_tunnel {
-        Some(forwards::Resources::new(&client, &secret)?)
+    let forward_resources = if capabilities.forward_tunnel || capabilities.browser_tunnel {
+        Some(forwards::Resources::new(
+            &client,
+            &secret,
+            capabilities.browser_tunnel,
+        )?)
     } else {
         None
     };
@@ -358,6 +372,10 @@ fn open_connection(
     if let Some(old) = s.active.as_mut() {
         forwards::close_connection(app, old)?;
     }
+    #[cfg(target_os = "android")]
+    if let Some(old) = s.active.as_mut() {
+        android_browser::close(app, old)?;
+    }
     windows::close_boards(&app);
     let board = windows::open_board(&app, &config, &secret, polling, None)?;
     #[cfg(not(target_os = "android"))]
@@ -369,6 +387,9 @@ fn open_connection(
     s.active = Some(Connection {
         client,
         secret,
+        browser_tunnel: capabilities.browser_tunnel,
+        #[cfg(target_os = "android")]
+        browser: None,
         #[cfg(not(target_os = "android"))]
         delivery,
         polling,
@@ -418,6 +439,10 @@ async fn disconnect(window: WebviewWindow, app: AppHandle) -> Result<Setup> {
         #[cfg(not(target_os = "android"))]
         if let Some(old) = s.active.as_mut() {
             forwards::close_connection(&app, old)?;
+        }
+        #[cfg(target_os = "android")]
+        if let Some(old) = s.active.as_mut() {
+            android_browser::close(&app, old)?;
         }
         s.active = None;
         s.recovery = None;
@@ -522,6 +547,35 @@ async fn preview_forward(
         forward_action(window, app, move |app| {
             serde_json::to_value(forwards::open(app, &id, None)?)
                 .map_err(|_| "Cannot open preview.".into())
+        })
+        .await
+    }
+}
+#[tauri::command]
+async fn open_proxy_browser(
+    window: WebviewWindow,
+    app: AppHandle,
+    address: String,
+) -> Result<serde_json::Value> {
+    require_setup(&window)?;
+    #[cfg(target_os = "android")]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            let state = app.state::<Shell>();
+            let _operation = state
+                .operation
+                .lock()
+                .map_err(|_| "Connection operation state is unavailable.")?;
+            android_browser::open(&app, &address)
+        })
+        .await
+        .map_err(|_| "Cannot open proxy browser.")?
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        forward_action(window, app, move |app| {
+            serde_json::to_value(forwards::open_browser(app, &address)?)
+                .map_err(|_| "Cannot open proxy browser.".into())
         })
         .await
     }
@@ -850,6 +904,7 @@ pub fn run() {
             relay_auth::relay_sign_in_cancel,
             get_forwards,
             preview_forward,
+            open_proxy_browser,
             expose_forward,
             stop_forward,
             set_link_hosts
@@ -892,6 +947,13 @@ pub fn run() {
             #[cfg(target_os = "android")]
             {
                 let handle = app.handle().clone();
+                let browser_handle = handle.clone();
+                android_worker(app.handle()).on_browser_closed(move |id| {
+                    let app = browser_handle.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        android_browser::retired(&app, &id)
+                    });
+                })?;
                 android_worker(app.handle()).on_activation(move |id, path| {
                     let handle = handle.clone();
                     tauri::async_runtime::spawn_blocking(move || {
@@ -1039,10 +1101,18 @@ fn activate_android(app: &AppHandle, id: &str, path: &str) {
     } else {
         config.notifications
     };
+    if let Some(active) = s.active.as_mut() {
+        if let Err(error) = android_browser::close(app, active) {
+            s.error = error;
+            return;
+        }
+    }
     if windows::open_board(app, &config, &secret, polling, None).is_ok() {
         let _ = android_worker(app)
             .call::<serde_json::Value>("navigateBoard", serde_json::json!({"url":url.as_str()}));
         s.active = Some(Connection {
+            browser_tunnel: client.capabilities(true).is_ok_and(|c| c.browser_tunnel),
+            browser: None,
             client,
             secret,
             polling,

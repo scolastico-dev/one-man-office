@@ -661,6 +661,7 @@ async fn registered_app_is_reached_through_the_relay_by_the_apps_listener() {
             remember: false,
             stop_with_window: false,
             auto_connect: true,
+            device_name: String::new(),
         },
         &endpoint.password,
     )
@@ -695,4 +696,76 @@ async fn registered_app_is_reached_through_the_relay_by_the_apps_listener() {
     );
     app.await.unwrap();
     listener.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn proxy_browser_reaches_core_localhost_through_the_encrypted_relay() {
+    use omo_ui_core::{Auth, Config, ForwardConnector, ForwardListener, Mode, NotificationMode};
+    let mut f = Fixture::start();
+    let (_client, board) = paired(&mut f, Arc::new(Secrets::default())).await;
+    let endpoint = board.endpoint();
+    let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = upstream.local_addr().unwrap().port();
+    let app = tokio::spawn(async move {
+        let (mut tcp, _) = upstream.accept().await.unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            request.push(tcp.read_u8().await.unwrap());
+        }
+        assert_eq!(
+            request,
+            b"GET /asset?q=%2F HTTP/1.1\r\nHost: core-only.test\r\nConnection: close\r\n\r\n"
+        );
+        tcp.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\ncore target",
+        )
+        .await
+        .unwrap();
+    });
+    let connector = ForwardConnector::new(
+        &Config {
+            id: Config::new_id(),
+            mode: Mode::Direct,
+            origin: endpoint.origin.clone(),
+            host_id: String::new(),
+            relay_allow_loopback_http: false,
+            auth: Auth::Basic,
+            username: endpoint.username.clone(),
+            notifications: false,
+            notification_mode: NotificationMode::Background,
+            remember: false,
+            stop_with_window: false,
+            auto_connect: true,
+            device_name: String::new(),
+        },
+        &endpoint.password,
+    )
+    .unwrap();
+    let listener = ForwardListener::browser(connector).await.unwrap();
+    let mut socks = TcpStream::connect(listener.address()).await.unwrap();
+    socks.write_all(&[5, 1, 0]).await.unwrap();
+    let mut method = [0; 2];
+    socks.read_exact(&mut method).await.unwrap();
+    assert_eq!(method, [5, 0]);
+    let mut connect = vec![5, 1, 0, 3, 9];
+    connect.extend(b"localhost");
+    connect.extend(port.to_be_bytes());
+    socks.write_all(&connect).await.unwrap();
+    let mut reply = [0; 10];
+    socks.read_exact(&mut reply).await.unwrap();
+    assert_eq!(reply[1], 0);
+    socks
+        .write_all(
+            b"GET /asset?q=%2F HTTP/1.1\r\nHost: core-only.test\r\nConnection: close\r\n\r\n",
+        )
+        .await
+        .unwrap();
+    let mut response = Vec::new();
+    socks.read_to_end(&mut response).await.unwrap();
+    assert_eq!(
+        response,
+        b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\ncore target"
+    );
+    listener.stop().await.unwrap();
+    app.await.unwrap();
 }

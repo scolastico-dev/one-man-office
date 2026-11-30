@@ -185,6 +185,7 @@ func Commands() []Command {
 	out = append(out, ticketCommands()...)
 	out = append(out, commentCommands()...)
 	out = append(out, miscCommands()...)
+	out = append(out, maintenanceCommands()...)
 	out = append(out, imageCommands()...)
 	out = append(out, proxyCommands()...)
 	out = append(out, memoryCommands()...)
@@ -197,7 +198,8 @@ func Groups() []Group {
 	return []Group{
 		{Use: "ai", Short: "Commands for agents working on the board", Long: aiLong, Example: aiExample},
 		{Path: []string{"ticket"}, Use: "ticket", Short: "Read, create, update and move tickets", Example: "  omo ai ticket show 12"},
-		{Path: []string{"project"}, Use: "project", Short: "List and search the registered projects", Example: "  omo ai project list"},
+		{Path: []string{"project"}, Use: "project", Short: "List, search and maintain projects", Example: "  omo ai project list"},
+		{Path: []string{"config"}, Use: "config", Short: "Maintain omo settings", Example: "  omo ai config reload"},
 		{Path: []string{"model"}, Use: "model", Short: "List the models you may choose for tickets", Example: "  omo ai model list"},
 		{Path: []string{"image"}, Use: "image", Short: "Images on tickets: add one, then write its reference into a comment or description", Example: "  omo ai image add 12 ./screenshot.png"},
 		{Path: []string{"lsp"}, Use: "lsp", Short: "Language-server issues omo reports in your worktree", Example: "  omo ai lsp confirm TOKEN"},

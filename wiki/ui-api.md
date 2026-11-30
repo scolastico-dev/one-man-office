@@ -43,13 +43,14 @@ poll and display system notifications sends:
 The server returns its own list:
 
 ```json
-{"features":["ui.capabilities.v1","ui.notifications.poll.v1","ui.forwards.tunnel.v1"]}
+{"features":["ui.capabilities.v1","ui.notifications.poll.v1","ui.forwards.tunnel.v1","ui.browser.tunnel.v1"]}
 ```
 
 | Flag | Meaning |
 |---|---|
 | `ui.capabilities.v1` | This capability exchange contract is supported. |
 | `ui.notifications.poll.v1` | The incremental GET feed below is supported. |
+| `ui.browser.tunnel.v1` | Arbitrary TCP destinations for the native proxy browser; DNS and target connections belong to the core. |
 | `ui.forwards.tunnel.v1` | Root HTTP byte-stream tunnel to an existing registered forward. Advertised by the server and desktop native clients; never by Android. |
 | `ui.notifications.system.v1` | A client can display native system notifications; this is a client flag, not a server promise. |
 
@@ -62,6 +63,29 @@ sides support the required feature. On older servers, `404 not_found` for
 this endpoint means discovery is unavailable; the client may still open
 the board and disable notification polling and forward tunnels. Request fields
 other than `features` are rejected by the API's usual strict JSON decoder.
+
+## Proxy-browser tunnel
+
+`GET /api/ui/browser/tunnel?target=<host:port>` opens an authenticated WebSocket
+with required subprotocol `ui.browser.tunnel.v1`. The target is one hostname,
+IPv4 address or bracketed IPv6 address and a decimal TCP port from 1 to 65535.
+Duplicate/missing targets and malformed authorities return 400. The normal
+user-only authentication and Host gates apply; agent sessions and requests
+with an Origin header are refused. This endpoint has no web-board control.
+
+Core resolves the hostname and dials TCP before accepting the upgrade. A failed
+connection returns 503. Each WebSocket carries one opaque bidirectional TCP
+stream as binary messages of at most 64 KiB. Backpressure is bounded; TLS,
+HTTP, application WebSockets and streaming bodies stay opaque. Outer credentials
+never enter target traffic. Closing the tunnel or shutting down core closes the
+target connection; no reconnect/replay or TCP half-close is provided.
+
+Native `ForwardListener::browser` exposes a private loopback SOCKS5 listener.
+It accepts CONNECT with domain, IPv4 and IPv6 destinations, sends the destination
+to `ForwardConnector::connect_browser`, and reports success only after the core
+connection succeeds. UDP and other SOCKS commands are refused. The native
+WebView uses this proxy for HTTP and HTTPS, including localhost. Browser TLS
+validation belongs to the native WebView, independently of the board's TLS.
 
 ## Registered-forward tunnel (desktop)
 
@@ -138,7 +162,7 @@ metadata. Board CSP/cache headers are not added to app responses.
 
 | Entry point | Contract |
 |---|---|
-| `BoardClient::capabilities(&self, android: bool) -> Result<ServerCapabilities>` | Blocking native capability exchange, independent of notification preferences. `notification_polling` and `forward_tunnel` are optional booleans; Android always reports tunnel support as false. |
+| `BoardClient::capabilities(&self, android: bool) -> Result<ServerCapabilities>` | Blocking native capability exchange, independent of notification preferences. `notification_polling`, `forward_tunnel` and `browser_tunnel` are optional booleans; Android always reports tunnel support as false. |
 | `tunnel_supported(status: u16, body: &[u8]) -> Result<bool>` | Parse the server tunnel flag, ignoring unknown flags/fields. Missing flags or HTTP 404 return false; other HTTP errors or invalid JSON are errors. Enable only alongside the client's own supported flags. |
 | `ForwardConnector::new(config: &Config, secret: &str) -> Result<ForwardConnector>` | Validate the configured board origin/auth and retain handshake credentials only in native memory. Clone for independent connections. Available only on desktop. |
 | `ForwardConnector::connect(&self, forward_id: &str) -> Result<ForwardTunnel>` (async) | Connect through the configured board's ws/wss endpoint, require negotiated v1 and validate the lowercase 32-hex registry ID. Requires a Tokio runtime with I/O/time enabled. A 20-second handshake budget does not limit the established stream. |

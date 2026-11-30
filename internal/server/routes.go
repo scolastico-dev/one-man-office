@@ -20,6 +20,7 @@ func (s *Server) routes() *http.ServeMux {
 	s.registerSettings(mux)
 	s.registerBackup(mux)
 	s.registerDiscovery(mux)
+	s.registerMaintenance(mux)
 	s.registerSetup(mux)
 	s.registerEvents(mux)
 	s.registerEngine(mux)

@@ -36,26 +36,32 @@ type ticketCreateIn struct {
 }
 
 type ticketUpdateIn struct {
-	Ticket      int       `json:"ticket" arg:"0" jsonschema:"the ticket number"`
-	Title       *string   `json:"title,omitempty" flag:"title" help:"new title" jsonschema:"the new title"`
-	Description *string   `json:"description,omitempty" text:"description-file,empty" help:"read the new description from FILE, or from standard input with -" jsonschema:"the new description (Markdown)"`
-	BaseVersion *int      `json:"base_version,omitempty" flag:"base-version" help:"the description version you last read; a newer one refuses the change" jsonschema:"the description version you last read; a newer one refuses the change"`
-	Model       *string   `json:"model,omitempty" flag:"model" help:"model id for its agent (\"\": the role's configured models); set it only on request or for a reason you state on the ticket" jsonschema:"model id for its agent (empty: the role's configured models); set it only on request or for a reason you state on the ticket"`
-	Projects    *[]string `json:"projects,omitempty" flag:"project" help:"replace the projects; repeat for several" jsonschema:"replace the projects"`
-	NoProject   bool      `json:"no_project,omitempty" flag:"no-project" help:"make the task one without a project" jsonschema:"make the task one without a project"`
+	Ticket       int       `json:"ticket" arg:"0" jsonschema:"the ticket number"`
+	Title        *string   `json:"title,omitempty" flag:"title" help:"new title" jsonschema:"the new title"`
+	Description  *string   `json:"description,omitempty" text:"description-file,empty" help:"read the new description from FILE, or from standard input with -" jsonschema:"the new description (Markdown)"`
+	BaseVersion  *int      `json:"base_version,omitempty" flag:"base-version" help:"the description version you last read; a newer one refuses the change" jsonschema:"the description version you last read; a newer one refuses the change"`
+	Model        *string   `json:"model,omitempty" flag:"model" help:"model id for its agent (\"\": the role's configured models); set it only on request or for a reason you state on the ticket" jsonschema:"model id for its agent (empty: the role's configured models); set it only on request or for a reason you state on the ticket"`
+	Projects     *[]string `json:"projects,omitempty" flag:"project" help:"replace the projects; repeat for several" jsonschema:"replace the projects"`
+	NoProject    bool      `json:"no_project,omitempty" flag:"no-project" help:"make the task one without a project" jsonschema:"make the task one without a project"`
+	BaseBranches []string  `json:"base_branches,omitempty" flag:"base-branch" help:"set PROJECT=BRANCH before work starts; repeat for several projects" jsonschema:"base branches as PROJECT=BRANCH strings; only local branches, before work starts; omitted projects keep their bases"`
 }
 
 // check refuses what needs no server: conflicting or missing changes.
 func (in ticketUpdateIn) check() error {
-	changed := in.Title != nil || in.Model != nil
+	if _, err := in.baseBranches(); err != nil {
+		return err
+	}
+	changed := in.Title != nil || in.Model != nil || len(in.BaseBranches) > 0
 	switch {
+	case in.NoProject && len(in.BaseBranches) > 0:
+		return fmt.Errorf("--no-project and --base-branch exclude each other")
 	case in.NoProject && in.Projects != nil:
 		return fmt.Errorf("--no-project and --project exclude each other")
 	case in.NoProject, in.Projects != nil:
 		changed = true
 	}
 	if !changed && in.Description == nil {
-		return fmt.Errorf("nothing to update: give --title, --description-file, --model, --project or --no-project")
+		return fmt.Errorf("nothing to update: give --title, --description-file, --model, --project, --no-project or --base-branch")
 	}
 	if in.BaseVersion != nil {
 		if in.Description == nil {
@@ -66,6 +72,23 @@ func (in ticketUpdateIn) check() error {
 		}
 	}
 	return nil
+}
+
+// baseBranches parses the shared CLI and MCP input before any writes occur.
+func (in ticketUpdateIn) baseBranches() (map[string]string, error) {
+	bases := make(map[string]string, len(in.BaseBranches))
+	for _, value := range in.BaseBranches {
+		project, branch, ok := strings.Cut(value, "=")
+		project, branch = strings.TrimSpace(project), strings.TrimSpace(branch)
+		if !ok || project == "" || branch == "" {
+			return nil, fmt.Errorf("--base-branch needs PROJECT=BRANCH with a non-empty project and branch")
+		}
+		if _, exists := bases[project]; exists {
+			return nil, fmt.Errorf("--base-branch names project %q more than once", project)
+		}
+		bases[project] = branch
+	}
+	return bases, nil
 }
 
 type ticketMoveIn struct {
@@ -135,7 +158,7 @@ project.`,
   omo ai ticket create --type task --no-project --title "Compare the upload libraries" --description-file - <<'EOF'
   Which of the two libraries retries uploads, and how? Write the findings as comments.
   EOF`),
-		Def("ticket update", "Change a ticket's title, description, model or projects", everyone, ticketUpdate).help("update N [flags]",
+		Def("ticket update", "Change a ticket's title, description, model, projects or base branches", everyone, ticketUpdate).help("update N [flags]",
 			`Change the given fields of ticket N and print it as #N type column title.
 The description comes from a file, or from standard input with
 --description-file -. --model "" returns to the models configured for the
@@ -146,8 +169,14 @@ is stored first; if the other changes are then refused, the error says so.
 --project replaces the projects only while the ticket has no branch yet; a
 project that has one is taken off with omo ai ticket remove-project.
 --no-project makes a task one without a project, under the same rule; once
-work on a task without a project started, its projects stay as they are.`,
+work on a task without a project started, its projects stay as they are.
+--base-branch PROJECT=BRANCH sets that project's base to a local branch of its
+repository. Repeat it for several projects; omitted projects keep their bases.
+Like the board's Base branch field, changes are refused while omo holds a claim
+or a ticket branch/worktree exists. A task in a story uses the story's branch
+and has no base branch of its own.`,
 			`  omo ai ticket update 12 --title "Add retry to uploads"
+  omo ai ticket update 12 --base-branch api=release/v2
   omo ai ticket update 12 --base-version 3 --description-file - <<'EOF'
   Retry failed uploads three times.
   EOF`),
@@ -322,6 +351,13 @@ func ticketUpdate(ctx context.Context, c *apiclient.Client, in ticketUpdateIn) (
 	n := in.Ticket
 	var patch api.UpdateTicket
 	changed := false
+	if len(in.BaseBranches) > 0 {
+		bases, err := in.baseBranches()
+		if err != nil {
+			return Result{}, err
+		}
+		patch.BaseBranches, changed = api.Some(bases), true
+	}
 	if in.Title != nil {
 		patch.Title, changed = api.Some(*in.Title), true
 	}
