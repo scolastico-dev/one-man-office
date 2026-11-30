@@ -21,10 +21,11 @@ async function setup(state, replies = {}) {
   const element=id=>{if(!elements.has(id)){const node=make(id==='forward-app'?'select':'div');node.addEventListener=(name,fn)=>listeners.set(id+':'+name,fn);elements.set(id,node)}return elements.get(id)};
   const form={elements:{namedItem:field},querySelectorAll(){return [button]},addEventListener(name,fn){if(name==='submit')submit=fn}};
   const document={querySelector(){return form},getElementById:element,createElement:make};
-  const window={__TAURI__:{event:{listen(name,fn){update=fn}},core:{async invoke(name,args){calls.push([name,args]);return Object.hasOwn(replies,name)?replies[name]:state}}},addEventListener(){}};
+  const handlers=new Map();
+  const window={__TAURI__:{event:{listen(name,fn){handlers.set(name,fn);if(name==='relay-state')update=fn}},core:{async invoke(name,args){calls.push([name,args]);const reply=Object.hasOwn(replies,name)?replies[name]:state;if(reply?.reject)throw reply.reject;return reply}}},addEventListener(){}};
   vm.runInNewContext(source,{document,window});
   await loaded;
-  return {field,element,local,calls,update(state){update({payload:state})},press(id){listeners.get(id+':click')()},async click(id){
+  return {field,element,local,calls,update(state){update({payload:state})},emit(name,payload){handlers.get(name)({payload})},press(id){listeners.get(id+':click')()},async click(id){
     const completed = new Promise(resolve => { finish=resolve; });
     listeners.get(id+':click')();await completed;
   },async clickNode(node){
@@ -339,4 +340,80 @@ test('proxy browser opens an arbitrary address through the native command', asyn
   ui.element('browser-address').value='http://localhost:3000';
   await ui.click('open-proxy-browser');
   assert.deepEqual(plain(ui.calls.at(-1)),['open_proxy_browser',{address:'http://localhost:3000'}]);
+});
+
+const external={mode:'direct',id:'c1',origin:'https://board.example',auth:'none',username:'',notifications:false,remember:false,notification_mode:'background',auto_connect:true};
+const sharing={android:false,connected:true,device_ports:true,error:'',config:{...external,ports:{mode:'off',targets:[]}}};
+test('the ports of this computer are offered only for a connected external host on desktop', async () => {
+  for (const state of [
+    {...sharing,connected:false},
+    {...sharing,config:{...external,mode:'local',ports:{mode:'off',targets:[]}}},
+    {...sharing,android:true},
+    {...sharing,config:null},
+  ]) assert.equal((await setup(state)).element('ports').hidden,true,JSON.stringify(state).slice(0,80));
+  for (const mode of ['direct','relay']) {
+    const ui=await setup({...sharing,config:{...sharing.config,mode}});
+    assert.equal(ui.element('ports').hidden,false);
+    assert.equal(ui.element('ports-mode').value,'off');
+    assert.match(ui.element('ports-status').textContent,/Off: nothing/);
+  }
+  const old=await setup({...sharing,device_ports:false});
+  assert.match(old.element('ports-status').textContent,/does not offer/);
+  assert.equal(old.element('save-ports').disabled,true);
+});
+test('saving the ports sends the mode and one target per line, and shows the saved state', async () => {
+  const saved={...sharing,config:{...sharing.config,ports:{mode:'manual',targets:[{host:'127.0.0.1',port:3000},{host:'nas.local',port:8080},{host:'::1',port:9}]}},device_status:{connected:true,error:''}};
+  const ui=await setup(sharing,{set_ports:saved});
+  ui.element('ports-mode').value='manual';
+  ui.element('ports-targets').value='3000\n\n nas.local:8080 \r\n[::1]:9';
+  await ui.click('save-ports');
+  const [command,{settings}]=ui.calls.at(-1);
+  assert.equal(command,'set_ports');
+  assert.equal(JSON.stringify(settings),JSON.stringify({mode:'manual',targets:['3000','nas.local:8080','[::1]:9']}));
+  assert.equal(ui.element('ports-targets').value,'3000\nnas.local:8080\n[::1]:9');
+  assert.match(ui.element('ports-status').textContent,/reaches the listed targets/);
+});
+test('a refused port setting shows its reason and keeps what the user typed', async () => {
+  const ui=await setup(sharing,{set_ports:{reject:'Enter a port, or host and port such as nas.local:8080.'}});
+  ui.element('ports-targets').value='nonsense:::';
+  await ui.click('save-ports');
+  assert.match(ui.element('ports-problem').textContent,/Enter a port/);
+  assert.equal(ui.element('ports-problem').hidden,false);
+  assert.equal(ui.element('ports-targets').value,'nonsense:::');
+});
+test('a refresh of the same saved setting never overwrites unsaved edits, a new one does', async () => {
+  const ui=await setup(sharing);
+  ui.element('ports-targets').value='typing';
+  ui.update({...sharing,device_status:{connected:false,error:'name is already connected'}});
+  assert.equal(ui.element('ports-targets').value,'typing');
+  assert.match(ui.element('ports-status').textContent,/Off: nothing/);
+  const agents={...sharing,config:{...sharing.config,ports:{mode:'agents',targets:[]}}};
+  ui.update({...agents,device_status:{connected:false,error:'name is already connected'}});
+  assert.equal(ui.element('ports-mode').value,'agents');
+  assert.match(ui.element('ports-status').textContent,/Not available: name is already connected/);
+  ui.update({...agents,device_status:{connected:true,error:''}});
+  assert.match(ui.element('ports-status').textContent,/agents can reach ports/);
+});
+test('the host\'s questions name host, asker and target, and Allow or Deny answers exactly that one', async () => {
+  const prompts=[{id:'1:a',host:'https://board.example',owner:'developer-luna',target:'nas.local:22'},{id:'2:b',host:'https://board.example',owner:'user',target:'10.0.0.5:80'}];
+  const ui=await setup({...sharing,device_approvals:[]},{answer_device_approval:{...sharing,device_approvals:[prompts[1]]}});
+  assert.equal(ui.element('device-approvals').hidden,true);
+  ui.emit('omo-device-approvals',prompts);
+  assert.equal(ui.element('device-approvals').hidden,false);
+  const items=ui.element('device-approval-list').children;
+  assert.equal(items.length,2);
+  assert.match(items[0].children[0].textContent,/developer-luna on https:\/\/board.example asks to reach nas.local:22/);
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  items[0].children[2].listeners.get('click')();await settle();
+  assert.equal(JSON.stringify(ui.calls.at(-1)),JSON.stringify(['answer_device_approval',{id:'1:a',allow:false}]));
+  assert.equal(ui.element('device-approval-list').children.length,1);
+  ui.element('device-approval-list').children[0].children[1].listeners.get('click')();await settle();
+  assert.equal(JSON.stringify(ui.calls.at(-1)),JSON.stringify(['answer_device_approval',{id:'2:b',allow:true}]));
+  ui.emit('omo-device-approvals',[]);
+  assert.equal(ui.element('device-approvals').hidden,true);
+});
+test('the ports and approvals are reachable from the setup window only', () => {
+  const capability=JSON.parse(readFileSync(new URL('../src-tauri/capabilities/setup.json',import.meta.url),'utf8'));
+  assert.deepEqual(capability.windows,['setup']);
+  for (const permission of ['allow-set-ports','allow-answer-device-approval']) assert.ok(capability.permissions.includes(permission),permission);
 });

@@ -808,6 +808,8 @@ node scripts/relay-probe.mjs
 node scripts/relay-probe.mjs --board
 # Real host mentions, GET receipts/restarts and headless JNI (JDK required):
 node scripts/relay-probe.mjs --notifications
+# This computer's ports for a real core through the relay (no board assets needed):
+node scripts/relay-probe.mjs --device
 ```
 
 The integration probe builds an isolated Go fixture and exercises PIN/full-key
@@ -1033,6 +1035,45 @@ listeners and open connections. An unanswered network approval fails after
 before approval, and the UI always checks its own policy before dialing.
 Native integration details are in the
 [device wire contract](ui-api.md#ui-device-channel-desktop).
+
+### In the desktop app
+
+**Connection… → Ports of this computer** appears for a connected direct or relay
+host (not for a local server, and never on Android). It has three states:
+
+- **Off** (the default, also for connections saved before the setting existed):
+  nothing is shared and the app does not open the channel.
+- **Manual**: only the targets listed there are reachable, one per line: a port
+  of this computer (`3000`) or a host and port in its network (`nas.local:8080`,
+  `[::1]:3000`). Agents use these addresses and cannot add others.
+- **Agents**: agents open ports of this computer as they like. A host that is
+  not a literal loopback address (`127.0.0.0/8`, `::1`) or `localhost` needs your
+  answer, unless you listed that exact host and port.
+
+The setting belongs to the saved connection and stays when the same host
+reconnects; another host starts off. Only the bundled Connection screen can change
+it (the setup-only commands `set_ports` and `answer_device_approval`); agents, the
+board and remote pages have no command for it. The app opens the channel after
+connecting to a host that advertises `ui.device.v1`, announces the device name
+(the relay device's name, otherwise this computer's host name) and the setting, and
+announces again on every change. An approval is never announced as a named target:
+it lasts for this connection only.
+
+The app is the authority on every request. Each stream request is checked against
+its own setting before the app dials, never against what the host says: manual
+mode refuses everything not listed, agents mode refuses a non-loopback target
+nobody allowed, off refuses all, and a refusal tells the host why. When the host
+asks for a network target the Connection screen opens with a question naming the
+host, who asks (an agent's name, or `user`) and the target; **Allow** adds the
+target for this connection, **Deny** refuses, and no answer within 60 seconds
+refuses. After an Allow the host asks again whenever it opens that target again (its forward was closed or the first open failed); only listed and loopback targets never ask. A new setting withdraws open questions and ends every stream that is no
+longer allowed at once; turning sharing off closes the channel.
+
+The channel and its streams also end on disconnect, on a reconnect with another
+configuration, on a switch of host and when the app exits. If the connection is lost
+(for example a relay reconnect) the app opens the channel again by itself and
+announces again; a host that refuses the announcement (for example a duplicate
+device name) shows its reason on the screen.
 
 ### Terminal on the UI computer (core side)
 

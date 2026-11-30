@@ -19,6 +19,8 @@
     "allow-stop-forward",
     "allow-set-link-hosts",
     "allow-relay-connect",
+    "allow-set-ports",
+    "allow-answer-device-approval",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

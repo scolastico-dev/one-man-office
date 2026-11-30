@@ -752,6 +752,8 @@ Focused checks: core cargo tests, Node bridge tests,
 `node ui/scripts/relay-probe.mjs` for real Go relay/host acceptance/recovery/restart,
 `node ui/scripts/relay-probe.mjs --board` for real embedded board/API, chunked
 upload, SSE/terminal streams and automatic host/relay recovery without re-pairing,
+`node ui/scripts/relay-probe.mjs --device` for this computer's ports against the real core
+through the relay (manual, agents, approval, off),
 `node ui/scripts/relay-probe.mjs --notifications` for real GET mention batches,
 receipt loss/restart/invalid_ack and headless JVM calls into the actual JNI source,
 focused Android notification JVM tests, and Android arm64/Windows GNU shell
@@ -863,6 +865,24 @@ and forward support; Android excludes the connector and tunnel advertisement.
 Shared Go/Rust wire fixture: `internal/api/testdata/forward_tunnel_v1.json`.
 Focused checks: server `TestUIForwardTunnel`, existing UI/auth/proxy tests and
 `cargo test -p omo-ui-core` from `ui/`. Wire and lifecycle details: [Native UI API](wiki/ui-api.md).
+
+Desktop side of the device channel (`ui/core/src/ports.rs`, `device.rs`, `ui/src-tauri/src/device.rs`):
+`Config.ports` (`{mode: off|manual|agents, targets}`, off by default and for configs saved
+before it; `Config::validate` resets it for local mode and Android and normalizes the
+targets) is the per-connection setting. `Policy` (setting plus per-connection approvals,
+which count in agents mode only and are never announced as named targets) decides every
+dial; `DeviceChannel` announces the name and setting, answers `connect` requests after the
+policy check (`refused` with a reason, else dial, then the stream socket), asks an `Approver`
+for `approve` (60 s, withdrawn by a new snapshot), closes streams the new setting no longer
+allows at once, closes everything while the mode is off and reconnects by itself. The shell
+opens it only for an external host on desktop whose capabilities include `ui.device.v1`
+(`Connection.device`, closed in `forwards::close_connection`, so on disconnect, reconfiguration,
+host switch and exit); the relay uses its private board endpoint like the forwards. Setup-only
+commands `set_ports` and `answer_device_approval`; the question is shown by the bundled
+Connection screen (`#device-approvals`). Android never offers, stores or opens it (the
+commands refuse). `approve` carries `owner` (the asking agent's name or `user`). Tests: core
+`ports` unit tests, `core/tests/device.rs` (scripted host), `device_live.rs` (real core through
+the relay, `relay-probe.mjs --device`), `ui/tests/setup.test.mjs`.
 
 Reverse device transport: `ui.device.v1` is advertised by capability exchange.
 `GET /api/ui/device` (subprotocol `ui.device.v1`) and

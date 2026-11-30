@@ -13,6 +13,8 @@ fn main() {
             "expose_forward",
             "stop_forward",
             "set_link_hosts",
+            "set_ports",
+            "answer_device_approval",
         ]),
     ))
     .expect("Tauri build configuration failed");

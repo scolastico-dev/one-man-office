@@ -116,6 +116,25 @@
     <p id="forward-exposure-status" role="status"></p>
     <ul id="forward-exposures"></ul>
   </section>
+  <section id="device-approvals" hidden aria-label="Questions from your omo" role="alert">
+    <h2>Waiting for your answer</h2>
+    <p>Your connected omo asks to reach a target in this computer’s network. Allow it only if you expect it.</p>
+    <ul id="device-approval-list"></ul>
+  </section>
+  <section id="ports" hidden aria-label="Ports of this computer">
+    <h2>Ports of this computer</h2>
+    <p>Let your connected omo and its agents reach ports of this computer, and with your approval other hosts reachable from it. Nothing is shared unless you choose.</p>
+    <label>Sharing<select id="ports-mode">
+      <option value="off">Off — nothing is shared</option>
+      <option value="manual">Manual — only the targets listed below</option>
+      <option value="agents">Agents — agents choose ports of this computer; other hosts ask you first</option>
+    </select></label>
+    <label>Targets<textarea id="ports-targets" rows="4" placeholder="3000&#10;nas.local:8080" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea></label>
+    <p class="hint">One per line: a port of this computer (<code>3000</code>) or a host and port in its network (<code>nas.local:8080</code>, <code>[::1]:3000</code>). In manual mode these are the only reachable targets; in agents mode they need no question.</p>
+    <button type="button" id="save-ports">Save</button>
+    <p id="ports-problem" role="alert" hidden></p>
+    <p id="ports-status" role="status"></p>
+  </section>
   <section id="links" aria-label="Links">
     <h2>Links</h2>
     <p>Pages of your omo open in this app. Every other link opens in your normal browser, unless its host is listed here. Use <code>*</code> as a wildcard, for example <code>*.example.com</code>.</p>

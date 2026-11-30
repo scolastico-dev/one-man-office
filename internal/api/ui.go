@@ -85,10 +85,12 @@ type UIDeviceMessage struct {
 	Targets  []UIDeviceTarget `json:"targets,omitempty"`
 	Terminal bool             `json:"terminal,omitempty"`
 	Target   *UIDeviceTarget  `json:"target,omitempty"`
-	Approved bool             `json:"approved,omitempty"`
-	Reason   string           `json:"reason,omitempty"`
-	Code     string           `json:"code,omitempty"`
-	Device   *UIDevice        `json:"device,omitempty"`
+	// Owner names who asks, in an approve request: the agent's display name or "user".
+	Owner    string    `json:"owner,omitempty"`
+	Approved bool      `json:"approved,omitempty"`
+	Reason   string    `json:"reason,omitempty"`
+	Code     string    `json:"code,omitempty"`
+	Device   *UIDevice `json:"device,omitempty"`
 	// Terminal session messages (terminal_*): ID is the session id, Data is
 	// base64 of raw bytes, Command is set for a one-shot command.
 	Cwd      string `json:"cwd,omitempty"`

@@ -20,6 +20,7 @@ pub struct ServerCapabilities {
     pub notification_polling: bool,
     pub forward_tunnel: bool,
     pub browser_tunnel: bool,
+    pub device: bool,
 }
 fn server_capabilities(status: u16, body: &[u8]) -> Result<ServerCapabilities> {
     if status == 404 {
@@ -39,6 +40,7 @@ fn server_capabilities(status: u16, body: &[u8]) -> Result<ServerCapabilities> {
         notification_polling: flags.iter().any(|f| f == "ui.notifications.poll.v1"),
         forward_tunnel: flags.iter().any(|f| f == "ui.forwards.tunnel.v1"),
         browser_tunnel: flags.iter().any(|f| f == "ui.browser.tunnel.v1"),
+        device: flags.iter().any(|f| f == "ui.device.v1"),
     })
 }
 pub fn polling_supported(status: u16, body: &[u8]) -> Result<bool> {
@@ -197,13 +199,20 @@ impl BoardClient {
     }
     /// Exchange additive flags independently of the notification setting.
     pub fn capabilities(&self, android: bool) -> Result<ServerCapabilities> {
+        // Only an external host on desktop is offered this computer's ports.
+        let device = !android && !cfg!(target_os = "android") && self.config.mode != crate::Mode::Local;
+        let mut offered = features(android, self.config.notifications);
+        if device {
+            offered.push("ui.device.v1".into());
+        }
         let exchange = self.request(
             "POST",
             "/api/ui/capabilities",
-            Some(serde_json::json!({"features":features(android,self.config.notifications)})),
+            Some(serde_json::json!({"features":offered})),
         )?;
         let mut supported = server_capabilities(exchange.status, &exchange.body)?;
         supported.forward_tunnel &= !android && !cfg!(target_os = "android");
+        supported.device &= device;
         Ok(supported)
     }
     pub fn poll(

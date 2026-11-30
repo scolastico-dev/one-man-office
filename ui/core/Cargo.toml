@@ -57,3 +57,7 @@ required-features = ["relay-integration"]
 [[test]]
 name = "relay_notifications_live"
 required-features = ["relay-integration"]
+
+[[test]]
+name = "device_live"
+required-features = ["relay-integration"]
