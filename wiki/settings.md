@@ -27,6 +27,7 @@ Durations are written like `45s`, `15m`, `1h30m`.
 - [Limits](#limits)
 - [Review](#review)
 - [Plugins](#plugins)
+- [Memory](#memory)
 - [General](#general)
 - [Backup](#backup)
 - [settings.yaml](#settingsyaml)
@@ -416,6 +417,29 @@ ticket's own value overrides these.
 *Plugins that react to the board.* Files: `plugins/<name>.yaml` and
 `plugins/<name>/`, `settings.yaml` `plugin_lists`. See [Plugins](plugins.md).
 
+## Memory
+
+*How agents keep memories.* Setting group `memory` in `settings.yaml`, edited
+through the settings API (`GET`, `PUT`, `PATCH /api/settings`); a refusal names
+the field (`memory.mode`, `memory.max_global`, `memory.max_per_project`).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `mode` | `provider` | `provider`: agents use the memory features of their own program, omo does nothing special (nothing changes for existing homes). `omo`: memories live in omo's memory store and are saved with `omo ai memory save`. `off`: no memories. |
+| `max_global` | 20 | How many global memories omo keeps (1 to 1000). |
+| `max_per_project` | 20 | How many memories one project may have (1 to 1000); a memory of several projects counts for each of them. |
+
+In mode `omo`, agents save, show, list and remove memories (see
+[Memories](cli.md#memories)). A save is refused while the limit of the
+global memories, or of any project it names, is reached; the refusal says that
+a memory that is no longer needed must be removed first. Lowering a limit
+deletes nothing: it only refuses new memories until the count is below it. A
+project id must name a project omo knows. Memories are stored in `omo.db`
+(tables `memories` and `memory_projects`, schema version 15) and every save and
+removal is an event (`memory.added`, `memory.removed`, with id, title and scope
+but not the text) that the browser can follow. The memory routes
+(`/api/memories`) answer 409 while the mode is not `omo`.
+
 ## General
 
 *The CEO, merge defaults, this server and the theme.*
@@ -473,3 +497,4 @@ stay in use.
 | `plugin_lists` | `[]` |
 | `mcp` | `enabled: true`, `inject: {claude: true, codex: true}` |
 | `lsp` | `servers: []`, `debounce: 500ms` |
+| `memory` | `mode: provider`, `max_global: 20`, `max_per_project: 20` |
