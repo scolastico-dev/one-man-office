@@ -12,7 +12,7 @@ import (
 	"github.com/scolastico-dev/one-man-office/internal/relayproto"
 )
 
-// Server holds transient routing only. Close also waits for upgraded sockets;
+// Server holds transient routing and admission state. Close waits for upgraded sockets;
 // net/http Shutdown alone cannot shut down hijacked WebSocket connections.
 type Server struct {
 	mu        sync.Mutex
@@ -22,18 +22,51 @@ type Server struct {
 	sockets   map[*peer]bool
 	password  [32]byte
 	protected bool
+	mode      string
+	auth      *oidcService
 }
 
 func New(cfg Config) (*Server, error) {
+	return newServer(context.Background(), cfg)
+}
+
+func newServer(ctx context.Context, cfg Config) (*Server, error) {
+	mode, err := cfg.validate()
+	if err != nil {
+		return nil, err
+	}
 	password, protected, err := passwordHash(cfg.PasswordFile)
 	if err != nil {
 		return nil, err
 	}
-	return &Server{hosts: make(map[string]*peer), sockets: make(map[*peer]bool), password: password, protected: protected}, nil
+	s := &Server{hosts: make(map[string]*peer), sockets: make(map[*peer]bool), password: password, protected: protected, mode: mode}
+	if mode == ModeOIDC {
+		s.auth, err = newOIDC(ctx, *cfg.OIDC)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	if s.serveAuth(w, r) {
+		return
+	}
+	// Identity-aware routing is deliberately unavailable until its separate
+	// integration can preserve host key ownership and accepted-device trust.
+	if s.mode == ModeOIDC {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	if s.protected {
 		username, password, ok := r.BasicAuth()
 		hash := sha256.Sum256([]byte(password))
@@ -120,7 +153,7 @@ func (s *Server) serveSocket(w http.ResponseWriter, r *http.Request) {
 	<-pingDone
 }
 
-// Close discards all registrations and pending requests, and joins socket work.
+// Close discards registrations, credentials and pending requests, and joins work.
 func (s *Server) Close() error {
 	s.mu.Lock()
 	s.closed = true
@@ -130,6 +163,9 @@ func (s *Server) Close() error {
 	}
 	s.mu.Unlock()
 	closePeers(victims)
+	if s.auth != nil {
+		s.auth.close()
+	}
 	s.wg.Wait()
 	return nil
 }
