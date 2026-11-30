@@ -104,17 +104,21 @@ func newAccessFixture(t *testing.T) *accessFixture {
 			"DELETE /api/prompts/{name}":  "/api/prompts/pm",
 		},
 		bodies: map[string]any{
-			"POST /api/devices/ports/open":    api.UIDevicePortRequest{Port: 3000},
-			"POST /api/devices/ports/close":   api.UIDevicePortRequest{Port: 3000},
-			"POST /api/tickets/{n}/follow-up": api.FollowUpRequest{Role: "developer", Comment: "Rebase onto main"},
-			"POST /api/projects":              api.CreateProject{Path: newRepo(t), Name: "evil"},
-			"PATCH /api/projects/{id}":        map[string]any{"enabled": false},
-			"POST /api/projects/batch":        api.ProjectBatch{IDs: []string{free.ID}, Action: api.ProjectBatchDisable},
-			"PUT /api/settings":               g,
-			"PATCH /api/settings":             map[string]any{"limits": map[string]any{"tasks": 9}},
-			"PUT /api/profiles/{name}":        api.Profile{CLI: "custom", Command: "evil", Models: map[string]api.ProfileModel{"m": {}}},
-			"PUT /api/roles/{role}":           api.RoleSettings{Models: []string{"keep/m"}, Assignment: "random"},
-			"PUT /api/prompts/{name}":         api.PromptUpdate{Text: "evil"},
+			"POST /api/devices/ports/open":     api.UIDevicePortRequest{Port: 3000},
+			"POST /api/devices/ports/close":    api.UIDevicePortRequest{Port: 3000},
+			"POST /api/devices/terminal/send":  api.UIDeviceTerminalSend{ID: "x", Text: "ls"},
+			"POST /api/devices/terminal/read":  api.UIDeviceTerminalRead{ID: "x"},
+			"POST /api/devices/terminal/close": api.UIDeviceTerminalClose{ID: "x"},
+			"POST /api/devices/exec":           api.UIDeviceExec{Command: "ls"},
+			"POST /api/tickets/{n}/follow-up":  api.FollowUpRequest{Role: "developer", Comment: "Rebase onto main"},
+			"POST /api/projects":               api.CreateProject{Path: newRepo(t), Name: "evil"},
+			"PATCH /api/projects/{id}":         map[string]any{"enabled": false},
+			"POST /api/projects/batch":         api.ProjectBatch{IDs: []string{free.ID}, Action: api.ProjectBatchDisable},
+			"PUT /api/settings":                g,
+			"PATCH /api/settings":              map[string]any{"limits": map[string]any{"tasks": 9}},
+			"PUT /api/profiles/{name}":         api.Profile{CLI: "custom", Command: "evil", Models: map[string]api.ProfileModel{"m": {}}},
+			"PUT /api/roles/{role}":            api.RoleSettings{Models: []string{"keep/m"}, Assignment: "random"},
+			"PUT /api/prompts/{name}":          api.PromptUpdate{Text: "evil"},
 		},
 	}
 }
@@ -235,7 +239,12 @@ func TestSettingsRouteTableAccess(t *testing.T) {
 					case row.access == agentWrite && fam == "devices":
 						// Agents reach device selection; no UI is connected in this fixture.
 						text := rec.Body.String()
-						if rec.Code != http.StatusConflict || errorCode(t, rec.Body) != api.CodeConflict || !strings.Contains(text, "select a connected device") {
+						if strings.Contains(path, "/terminal/") && path != "/api/devices/terminal/open" {
+							// A session id that does not exist is not found.
+							if rec.Code != http.StatusNotFound {
+								t.Errorf("%s as %s: want not found, got %d: %s", row.pattern, role, rec.Code, text)
+							}
+						} else if rec.Code != http.StatusConflict || errorCode(t, rec.Body) != api.CodeConflict || !strings.Contains(text, "select a connected device") && !strings.Contains(text, "no omo ui device is connected") {
 							t.Errorf("%s as %s: want device-selection conflict, got %d: %s", row.pattern, role, rec.Code, rec.Body)
 						}
 					case row.access == agentWrite && fam == "proxy":
@@ -395,9 +404,15 @@ func TestSettingsRoutesInTable(t *testing.T) {
 	// a project from a ticket.
 	nonUserRows := map[string]routeAccess{
 		// Device settings and stream admission remain user-only; agents select/use ports.
-		"GET /api/devices":              agentRead,
-		"POST /api/devices/ports/open":  agentWrite,
-		"POST /api/devices/ports/close": agentWrite,
+		"GET /api/devices":                 agentRead,
+		"POST /api/devices/ports/open":     agentWrite,
+		"POST /api/devices/ports/close":    agentWrite,
+		"GET /api/devices/terminal":        agentRead,
+		"POST /api/devices/terminal/open":  agentWrite,
+		"POST /api/devices/terminal/send":  agentWrite,
+		"POST /api/devices/terminal/read":  agentWrite,
+		"POST /api/devices/terminal/close": agentWrite,
+		"POST /api/devices/exec":           agentWrite,
 		// Maintenance is available only to the user and CEO (TestMaintenanceAccess).
 		"POST /api/maintenance/repository": ceoMaintenance,
 		"POST /api/maintenance/project":    ceoMaintenance,

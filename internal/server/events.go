@@ -30,6 +30,7 @@ func (s *Server) boardChanged() {
 	s.events.Wake()
 	s.gates.poke()
 	s.wakeMCPSessionEnds()
+	s.wakeDeviceTerminals()
 	if s.engine != nil {
 		s.engine.Wake()
 	}

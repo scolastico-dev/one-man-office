@@ -34,6 +34,9 @@ func (s *Server) deviceChannel(w http.ResponseWriter, r *http.Request) {
 	if s.devices.devices == nil {
 		s.devices.devices = map[string]*uiDevice{}
 	}
+	if s.devices.terms == nil {
+		s.devices.terms = map[string]*deviceTerm{}
+	}
 	if len(s.devices.devices) >= deviceMaxDevices || s.ctx.Err() != nil {
 		s.devices.mu.Unlock()
 		writeError(w, r, api.Errorf(api.CodeUnavailable, "device channel capacity reached or server stopping"))
@@ -137,6 +140,8 @@ func (s *Server) deviceChannel(w http.ResponseWriter, r *http.Request) {
 			if !valid {
 				reply = api.UIDeviceMessage{Type: "error", ID: m.ID, Code: string(api.CodeNotFound), Reason: "unknown, expired or already answered request"}
 			}
+		case "terminal_opened", "terminal_refused", "terminal_output", "terminal_exit":
+			reply, _ = s.handleDeviceTerminalMessage(d, m)
 		default:
 			reply = api.UIDeviceMessage{Type: "error", ID: m.ID, Code: string(api.CodeBadRequest), Reason: "unknown device message type"}
 		}

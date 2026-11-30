@@ -295,6 +295,8 @@ func newServer(o Options, logOut io.Writer) (_ *Server, err error) {
 	s.startMCPRelay()
 	s.background(s.settings.Run)
 	s.background(s.runEvents)
+	s.devices.terms, s.devices.wake = map[string]*deviceTerm{}, make(chan struct{}, 1)
+	s.background(s.runDeviceTerminalReaper)
 	// The board exists: scan the workspace roots once now, then on the
 	// timer, when the roots change and on request.
 	s.scan.request(scanStart)
