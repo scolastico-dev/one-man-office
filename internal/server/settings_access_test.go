@@ -372,6 +372,7 @@ func TestSettingsRoutesInTable(t *testing.T) {
 		// These exact administration routes additionally require local provenance.
 		"GET /api/relay/status":          localHumanOnly,
 		"POST /api/relay/connect":        localHumanOnly,
+		"POST /api/relay/login":          localHumanOnly,
 		"POST /api/relay/disconnect":     localHumanOnly,
 		"POST /api/relay/pair/begin":     localHumanOnly,
 		"GET /api/relay/pair/pending":    localHumanOnly,

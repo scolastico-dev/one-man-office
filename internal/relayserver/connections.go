@@ -24,6 +24,7 @@ type peer struct {
 	cancel context.CancelFunc
 	out    chan []byte
 	// Routing fields below are protected by Server.mu, including dead.
+	admission                *Admission
 	dead                     bool
 	boundAt                  time.Time
 	role, hostID             string
@@ -46,6 +47,9 @@ func (s *Server) bind(p *peer, m relayproto.Control) string {
 	defer func() { s.mu.Unlock(); closePeers(victims) }()
 	if p.dead || s.closed {
 		return "host_offline"
+	}
+	if s.mode == ModeOIDC && (!s.admissionAlive(p.admission) || m.HostID != p.admission.HostID) {
+		return "protocol_error"
 	}
 	p.boundAt = time.Now()
 	switch m.Type {
@@ -77,7 +81,7 @@ func (s *Server) route(p *peer, m relayproto.Control) bool {
 	s.mu.Lock()
 	var victims []*peer
 	defer func() { s.mu.Unlock(); closePeers(victims) }()
-	if p.dead {
+	if p.dead || !s.admissionAlive(p.admission) {
 		return false
 	}
 	if p.role == "ui" {
@@ -115,6 +119,9 @@ func (s *Server) route(p *peer, m relayproto.Control) bool {
 func (s *Server) enqueueLocked(p *peer, m relayproto.Control) []*peer {
 	if p.dead {
 		return nil
+	}
+	if !s.admissionAlive(p.admission) {
+		return s.dropLocked(p)
 	}
 	b, err := relayproto.EncodeControl(m)
 	if err != nil {

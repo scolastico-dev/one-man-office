@@ -2,10 +2,13 @@ package server
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/scolastico-dev/one-man-office/internal/api"
 	"github.com/scolastico-dev/one-man-office/internal/apiclient"
@@ -21,6 +24,7 @@ func TestRelayAdministrationRequiresSocketHuman(t *testing.T) {
 		method, path string
 		body         any
 	}{
+		{"POST", "/api/relay/login", map[string]any{"login_id": "unknown"}},
 		{"GET", "/api/relay/status", nil}, {"POST", "/api/relay/connect", map[string]any{"origin": "https://relay.example", "client_id": "office", "password": "secret"}},
 		{"POST", "/api/relay/disconnect", map[string]any{}}, {"POST", "/api/relay/pair/begin", map[string]any{}}, {"GET", "/api/relay/pair/pending", nil},
 		{"POST", "/api/relay/pair/accept", map[string]any{"aid": "bad", "pin": "123456"}}, {"POST", "/api/relay/pair/cancel", map[string]any{}},
@@ -56,7 +60,13 @@ func TestRelayLocalControlsPersistAndHideSecrets(t *testing.T) {
 	s := newTestServer(t)
 	ctx := context.Background()
 	client := apiclient.NewWithTransport(apiclient.HandlerTransport(s.SocketHandler()), "")
-	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/auth/providers" {
+			io.WriteString(w, `{"mode":"client-id","providers":[]}`)
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
 	defer relay.Close()
 	secret := "private-admission"
 	status, e := client.RelayConnect(ctx, api.RelayConnectRequest{Origin: relay.URL, ClientID: "office", Password: &secret})
@@ -110,5 +120,51 @@ func TestRelayEncodedAcceptanceValuesPreservePresence(t *testing.T) {
 	}
 	if got := decodeRelayBytes(""); len(got) != 0 {
 		t.Fatal("absent option became present")
+	}
+}
+
+func TestRelayLocalOIDCSignIn(t *testing.T) {
+	s := newTestServer(t)
+	var origin string
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/auth/providers":
+			io.WriteString(w, `{"mode":"oidc","providers":[{"id":"company","name":"Company"}]}`)
+		case "/v1/auth/start":
+			w.WriteHeader(201)
+			fmt.Fprintf(w, `{"sign_in_url":%q,"handoff_id":"private-handoff","handoff_secret":"private-secret","expires_at":%q}`, origin+"/v1/auth/browser/state", time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano))
+		case "/v1/auth/result":
+			w.WriteHeader(202)
+			fmt.Fprintf(w, `{"status":"pending","expires_at":%q}`, time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer remote.Close()
+	origin = remote.URL
+	c := apiclient.NewWithTransport(apiclient.HandlerTransport(s.SocketHandler()), "")
+	result, err := c.RelayConnect(t.Context(), api.RelayConnectRequest{Origin: origin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.State != "sign_in_pending" || result.SignInURL == "" || result.LoginID == "" || result.Enabled {
+		t.Fatal(result)
+	}
+
+	for _, secret := range []string{"private-handoff", "private-secret"} {
+		if strings.Contains(string(c.LastBody()), secret) {
+			t.Fatal("handoff leaked")
+		}
+	}
+	if pending, e := c.RelayStatus(t.Context()); e != nil || pending.Mode != "oidc" || pending.State != "sign_in_pending" {
+		t.Fatal("pending status lost OIDC mode", pending, e)
+	}
+	result, err = c.RelayLogin(t.Context(), api.RelayLoginRequest{LoginID: result.LoginID})
+	if err != nil || result.State != "sign_in_pending" {
+		t.Fatal(result, err)
+	}
+	result, err = c.RelayLogin(t.Context(), api.RelayLoginRequest{LoginID: result.LoginID, Cancel: true})
+	if err != nil || result.State != "sign_in_cancelled" {
+		t.Fatal(result, err)
 	}
 }

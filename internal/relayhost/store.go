@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -52,6 +53,14 @@ type Device struct {
 	Pending          *PendingReceipt     `json:"pending"`
 }
 
+// LoginCredential is private relay admission, independent of endpoint trust.
+// It never contains provider access, refresh or ID tokens.
+type LoginCredential struct {
+	Credential string               `json:"credential"`
+	Principal  relayproto.Principal `json:"principal"`
+	ExpiresAt  time.Time            `json:"expires_at"`
+}
+
 // State version 1 is private, host-global, and atomically replaced on updates.
 type State struct {
 	Version         int                 `json:"version"`
@@ -59,6 +68,7 @@ type State struct {
 	HostFP          string              `json:"host_fp"`
 	Origin          string              `json:"origin"`
 	HostID          string              `json:"host_id"`
+	OIDC            *LoginCredential    `json:"oidc,omitempty"`
 	AdmissionSecret string              `json:"admission_secret"`
 	Pair            relayproto.PairSlot `json:"pair"`
 	Devices         []Device            `json:"devices"`
@@ -100,6 +110,10 @@ func OpenStore(dir string) (*Store, error) {
 }
 
 func cloneState(v State) State {
+	if v.OIDC != nil {
+		login := *v.OIDC
+		v.OIDC = &login
+	}
 	v.Seed = slices.Clone(v.Seed)
 	v.Pair = v.Pair.Clone()
 	v.Devices = slices.Clone(v.Devices)
@@ -168,6 +182,9 @@ func (s *Store) Update(f func(*State) error) error {
 	return nil
 }
 func (v State) validate() error {
+	if v.OIDC != nil && (len(v.Seed) == 0 || v.AdmissionSecret != "" || !validLogin(*v.OIDC)) {
+		return ErrState
+	}
 	if v.Version != 1 || v.Devices == nil || len(v.Devices) > 512 {
 		return ErrState
 	}
@@ -328,22 +345,29 @@ func exactFields(raw []byte, t reflect.Type) error {
 		return nil
 	}
 	var obj map[string]json.RawMessage
-	if json.Unmarshal(raw, &obj) != nil || len(obj) != t.NumField() {
+	if json.Unmarshal(raw, &obj) != nil || obj == nil {
 		return ErrState
 	}
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
-		name := f.Tag.Get("json")
+		name, option, _ := strings.Cut(f.Tag.Get("json"), ",")
 		if name == "" {
 			name = f.Name
 		}
 		r, ok := obj[name]
 		if !ok {
+			if option == "omitempty" {
+				continue
+			}
 			return ErrState
 		}
+		delete(obj, name)
 		if e := exactFields(r, f.Type); e != nil {
 			return e
 		}
+	}
+	if len(obj) != 0 {
+		return ErrState
 	}
 	return nil
 }

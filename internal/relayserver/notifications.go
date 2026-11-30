@@ -14,10 +14,14 @@ type notification struct {
 	ctx   context.Context
 }
 
-func (s *Server) serveNotification(w http.ResponseWriter, r *http.Request) {
+func (s *Server) serveNotification(w http.ResponseWriter, r *http.Request, admission *Admission) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/notifications/"), "/")
 	if len(parts) != 2 {
 		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if admission != nil && parts[0] != admission.HostID {
+		w.WriteHeader(http.StatusForbidden)
 		return
 	}
 	m := relayproto.Control{V: 1, Type: "notification.get", HostID: parts[0], UIID: parts[1], QID: randomHandle(), RequestHeader: r.Header.Get("Omo-Notification-Request"), RequestMAC: r.Header.Get("Omo-Notification-MAC")}
@@ -34,7 +38,7 @@ func (s *Server) serveNotification(w http.ResponseWriter, r *http.Request) {
 	n := &notification{reply: make(chan []byte, 1), ctx: ctx}
 	s.mu.Lock()
 	h := s.hosts[m.HostID]
-	if s.closed || h == nil {
+	if s.closed || h == nil || !s.admissionAlive(h.admission) {
 		s.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 		return

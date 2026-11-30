@@ -45,3 +45,9 @@ func (c *Client) RelayDevices(ctx context.Context) (api.RelayDeviceList, error) 
 func (c *Client) RelayUnregister(ctx context.Context, id string) error {
 	return c.Do(ctx, http.MethodDelete, "/api/relay/devices/"+url.PathEscape(id), nil, nil)
 }
+
+func (c *Client) RelayLogin(ctx context.Context, req api.RelayLoginRequest) (api.RelayStatus, error) {
+	var out api.RelayStatus
+	err := c.Do(ctx, http.MethodPost, "/api/relay/login", req, &out)
+	return out, err
+}

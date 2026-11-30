@@ -46,6 +46,7 @@ func (s *Server) registerRelay(mux *http.ServeMux) {
 	rows := []apiRoute{
 		{"GET /api/relay/status", s.relayStatus, localHumanOnly},
 		{"POST /api/relay/connect", s.relayConnect, localHumanOnly},
+		{"POST /api/relay/login", s.relayLogin, localHumanOnly},
 		{"POST /api/relay/disconnect", s.relayDisconnect, localHumanOnly},
 		{"POST /api/relay/pair/begin", s.relayPairBegin, localHumanOnly},
 		{"GET /api/relay/pair/pending", s.relayPairPending, localHumanOnly},
@@ -70,11 +71,14 @@ func relayOperationError(err error) error {
 	if errors.Is(err, relayhost.ErrState) {
 		return api.Errorf(api.CodeUnavailable, "relay private state unavailable; repair it before restarting")
 	}
+	if errors.Is(err, relayhost.ErrLogin) || errors.Is(err, relayhost.ErrDiscovery) || errors.Is(err, relayhost.ErrProvider) {
+		return api.Errorf(api.CodeBadRequest, "%s", err.Error())
+	}
 	return api.Errorf(api.CodeBadRequest, "relay operation refused; check the local configuration or begin a new pairing ceremony")
 }
 func (s *Server) relayStatus(w http.ResponseWriter, r *http.Request) {
 	status := s.relay.Status()
-	writeJSON(w, http.StatusOK, api.RelayStatus{State: status.State, Enabled: status.Enabled, Origin: status.Origin, HostID: status.HostID, HostFP: status.HostFP, RetrySeconds: status.RetrySeconds})
+	writeJSON(w, http.StatusOK, api.RelayStatus{Mode: status.Mode, State: status.State, Enabled: status.Enabled, Origin: status.Origin, HostID: status.HostID, HostFP: status.HostFP, RetrySeconds: status.RetrySeconds})
 }
 func (s *Server) relayConnect(w http.ResponseWriter, r *http.Request) {
 	var req api.RelayConnectRequest
@@ -82,12 +86,35 @@ func (s *Server) relayConnect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, e)
 		return
 	}
-	if e := s.relay.Connect(relayhost.ConnectOptions{Origin: req.Origin, ClientID: req.ClientID, NewID: req.NewID, Password: req.Password}); e != nil {
+	result, e := s.relay.BeginConnect(r.Context(), relayhost.ConnectOptions{Origin: req.Origin, ClientID: req.ClientID, NewID: req.NewID, Password: req.Password, Provider: req.Provider})
+	if e != nil {
 		writeError(w, r, relayOperationError(e))
 		return
 	}
-	s.relayStatus(w, r)
+	writeRelayConnect(w, result)
 }
+func writeRelayConnect(w http.ResponseWriter, result relayhost.ConnectResult) {
+	status := result.Status
+	out := api.RelayStatus{Mode: result.Mode, State: status.State, Enabled: status.Enabled, Origin: status.Origin, HostID: status.HostID, HostFP: status.HostFP, RetrySeconds: status.RetrySeconds, SignInURL: result.SignInURL, LoginID: result.LoginID, ExpiresAt: result.ExpiresAt}
+	for _, p := range result.Providers {
+		out.Providers = append(out.Providers, api.RelayProvider{ID: p.ID, Name: p.Name})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+func (s *Server) relayLogin(w http.ResponseWriter, r *http.Request) {
+	var req api.RelayLoginRequest
+	if e := decode(w, r, &req); e != nil {
+		writeError(w, r, e)
+		return
+	}
+	result, e := s.relay.FinishLogin(r.Context(), req.LoginID, req.Cancel)
+	if e != nil {
+		writeError(w, r, relayOperationError(e))
+		return
+	}
+	writeRelayConnect(w, result)
+}
+
 func (s *Server) relayDisconnect(w http.ResponseWriter, r *http.Request) {
 	if !relayEmpty(w, r) {
 		return

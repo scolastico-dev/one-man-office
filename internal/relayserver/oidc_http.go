@@ -253,7 +253,8 @@ func (a *oidcService) callback(w http.ResponseWriter, r *http.Request) {
 					if verified.Expiry.Before(expires) {
 						expires = verified.Expiry
 					}
-					admission = &Admission{Principal: Principal{Provider: provider, Issuer: verified.Issuer, Subject: verified.Subject}, ExpiresAt: expires}
+					principal := Principal{Provider: provider, Issuer: verified.Issuer, Subject: verified.Subject}
+					admission = &Admission{Principal: principal, HostID: identityRoute(principal), ExpiresAt: expires}
 				}
 			}
 		}
