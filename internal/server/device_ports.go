@@ -30,6 +30,8 @@ const (
 type deviceRegistry struct {
 	mu      sync.Mutex
 	devices map[string]*uiDevice
+	terms   map[string]*deviceTerm
+	wake    chan struct{}
 }
 
 type uiDevice struct {
@@ -170,6 +172,7 @@ func (s *Server) removeDevice(d *uiDevice) {
 			p.forward.close()
 		}
 	}
+	s.endDeviceTerminalsLocked(d, "device disconnected", false)
 	d.cancel()
 	delete(s.devices.devices, d.id)
 	close(d.done)
@@ -261,6 +264,9 @@ func (s *Server) announceDevice(d *uiDevice, m api.UIDeviceMessage) (api.UIDevic
 		}
 	}
 	d.revision++
+	if d.settings.Terminal && !m.Terminal {
+		s.endDeviceTerminalsLocked(d, "terminal turned off", true)
+	}
 	d.settings = m
 	for t, f := range added {
 		d.forwards[t] = f

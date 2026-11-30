@@ -82,3 +82,45 @@ func TestDeviceTargetParsing(t *testing.T) {
 		}
 	}
 }
+
+func TestDeviceTerminalCommands(t *testing.T) {
+	for _, name := range []string{"device_terminal_open", "device_terminal_send", "device_terminal_read", "device_terminal_close", "device_terminal_list", "device_exec"} {
+		command, ok := byTool(name)
+		if !ok {
+			t.Fatalf("missing CLI/MCP command %s", name)
+		}
+		if command.CommandLineOnly {
+			t.Fatal(name)
+		}
+	}
+}
+
+func TestDeviceTerminalOutputIsEscaped(t *testing.T) {
+	var got api.UIDeviceTerminalRead
+	client := apiclient.NewWithTransport(apiclient.HandlerTransport(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		zero := 0
+		json.NewEncoder(w).Encode(api.UIDeviceTerminalOutput{Output: "ok\r\n\x1b[31mred\x1b[0m‮evil\n", Ended: true, ExitCode: &zero, EndNote: "exited\nforged: line"})
+	})), "")
+	command, _ := byTool("device_terminal_read")
+	res, err := command.Run(context.Background(), client, proxyTestInput(command, `{"id":"abc","wait":"5s"}`, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != "abc" || got.WaitMS != 5000 {
+		t.Fatalf("%+v", got)
+	}
+	for _, bad := range []string{"\x1b", "‮", "\r"} {
+		if strings.Contains(res.Text, bad) {
+			t.Fatalf("output holds %q: %q", bad, res.Text)
+		}
+	}
+	for _, line := range strings.Split(strings.TrimRight(res.Text, "\n"), "\n") {
+		if !strings.HasPrefix(line, bodyIndent) && !strings.HasPrefix(line, "session ended:") {
+			t.Fatalf("line at the left margin: %q", line)
+		}
+	}
+	if !strings.Contains(res.Text, `\u{1B}[31mred`) || !strings.Contains(res.Text, "exit code 0") {
+		t.Fatal(res.Text)
+	}
+}

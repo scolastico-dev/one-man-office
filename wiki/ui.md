@@ -1033,8 +1033,7 @@ Turning sharing off, removing a named target or disconnecting the UI closes its
 listeners and open connections. An unanswered network approval fails after
 60 seconds; a connection request fails after 20 seconds. No host access opens
 before approval, and the UI always checks its own policy before dialing.
-The channel reserves a separate terminal on/off setting; terminal execution is
-not part of the port-sharing protocol. Native integration details are in the
+Native integration details are in the
 [device wire contract](ui-api.md#ui-device-channel-desktop).
 
 ### In the desktop app
@@ -1075,3 +1074,25 @@ configuration, on a switch of host and when the app exits. If the connection is 
 (for example a relay reconnect) the app opens the channel again by itself and
 announces again; a host that refuses the announcement (for example a duplicate
 device name) shows its reason on the screen.
+
+### Terminal on the UI computer (core side)
+
+When the user turned the terminal on in the UI, agents of the core use a shell
+on that computer. The user's shell runs there with the user's rights; the UI
+alone decides whether to start it, and agents can never turn the terminal on.
+On the core host: `omo ai device terminal open [--device NAME] [--cwd DIR]`
+prints a session id; `send ID TEXT [--key enter]` types text and keys (`-`
+reads the text from standard input; keys: enter, tab, esc, backspace, space,
+arrows, home, end, delete, pageup, pagedown, ctrl-a to ctrl-z); `read ID
+[--wait 5s]` prints the output since the last read, with escape sequences and
+other hidden characters written as `\u{N}`, and says when the session ended
+with its exit code; `close ID`; `list`. `omo ai device exec [--device NAME]
+[--cwd DIR] [--timeout 1m] COMMAND` runs one command and prints output and exit
+code; after the timeout the command is ended. Without `--device` the only
+connected device with the terminal on is used. While the terminal is off the
+commands fail at once and nothing reaches the UI. Turning it off, or
+disconnecting the UI, ends all sessions; the next read says why. A session
+belongs to the agent session that opened it and ends with it. Sessions are not
+in the board's terminal list and keep at most 256 KiB of unread output
+(older output is dropped and reported). The wire contract for the UI is in
+[Terminal sessions](ui-api.md#terminal-sessions).

@@ -896,7 +896,16 @@ in `aicmd/device.go`. Manual exposes exactly named targets; agents mode also
 permits dynamic loopback targets and approval-gated network targets. Off,
 removal and disconnect synchronously revoke listeners/connections. Agent opens
 probe a stream before returning an address; approvals expire after 60 seconds,
-connect requests after 20 seconds. Terminal on/off is reserved metadata only.
+connect requests after 20 seconds. Agents also use a shell on the UI computer
+(`server/device_terminal.go`, `aicmd/device_terminal.go`; routes `GET /api/devices/terminal`
+and `POST /api/devices/terminal/open|send|read|close`, `POST /api/devices/exec`, all
+`agentRead`/`agentWrite`): sessions travel as `terminal_*` control messages on the
+device channel, the UI answers `terminal_opened` before a session counts as running,
+the server refuses while the device's terminal is off and sends nothing, turning it
+off or closing the channel ends the sessions, a session belongs to the agent session
+that opened it and ends with it, unread output is bounded, and sessions are not in
+the board's terminal list. Tests: server `TestDeviceTerminal*`, aicmd
+`TestDeviceTerminal*`.
 Wire types live in `api/ui.go`; the web board does not read them. Contract:
 [Native UI API](wiki/ui-api.md#ui-device-channel-desktop). Focused tests:
 `go test ./internal/server -run TestUIDevice` and `go test ./internal/aicmd -run TestDevice`.
