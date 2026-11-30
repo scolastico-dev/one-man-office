@@ -113,6 +113,10 @@ func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
 
+// answeredByUser is true for a mention comment c after which the user wrote a
+// comment on the same ticket: the user has dealt with it, so it counts as read.
+const answeredByUser = `EXISTS (SELECT 1 FROM comments u WHERE u.ticket_id = c.ticket_id AND u.author_role = 'user' AND u.id > c.id)`
+
 // mentionsOfUser is the shared part of the mention queries: comments that
 // mention the user, written by anyone but the user.
 const mentionsOfUser = ` FROM comments c
@@ -162,23 +166,24 @@ func notifications(q db.Queryer, limit int) (api.Notifications, error) {
 		return out, err
 	}
 	out.SeenThrough = int(seen)
-	if err := q.QueryRow(`SELECT COUNT(*)`+mentionsOfUser+` AND c.id > ?`, seen).Scan(&out.Unread); err != nil {
+	if err := q.QueryRow(`SELECT COUNT(*)`+mentionsOfUser+` AND c.id > ? AND NOT `+answeredByUser, seen).Scan(&out.Unread); err != nil {
 		return out, err
 	}
 	type hit struct {
-		id    int64
-		title string
+		id       int64
+		title    string
+		answered bool
 	}
 	var hits []hit
 	if err := func() error {
-		rows, err := q.Query(`SELECT c.id, t.title`+mentionsOfUser+` ORDER BY c.id DESC LIMIT ?`, limit)
+		rows, err := q.Query(`SELECT c.id, t.title, `+answeredByUser+mentionsOfUser+` ORDER BY c.id DESC LIMIT ?`, limit)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var h hit
-			if err := rows.Scan(&h.id, &h.title); err != nil {
+			if err := rows.Scan(&h.id, &h.title, &h.answered); err != nil {
 				return err
 			}
 			hits = append(hits, h)
@@ -192,7 +197,7 @@ func notifications(q db.Queryer, limit int) (api.Notifications, error) {
 		if err != nil {
 			return out, err
 		}
-		out.Mentions = append(out.Mentions, api.MentionNotice{Comment: c, Title: h.title, Unread: h.id > seen})
+		out.Mentions = append(out.Mentions, api.MentionNotice{Comment: c, Title: h.title, Unread: h.id > seen && !h.answered})
 	}
 	return out, nil
 }

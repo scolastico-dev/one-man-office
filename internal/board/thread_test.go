@@ -123,7 +123,9 @@ func newMentionBoard(t *testing.T) (*Board, Actor) {
 	if _, err := b.Comment(ctx, pm, 1, api.CommentRequest{Body: "@user decide <script>x</script>"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Comment(ctx, User, 1, api.CommentRequest{Body: "@user to myself"}); err != nil {
+	// On a ticket of its own, so that it answers none of the mentions of ticket 1.
+	mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "Other", Projects: []string{"api"}})
+	if _, err := b.Comment(ctx, User, 2, api.CommentRequest{Body: "@user to myself"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.Comment(ctx, pm, 1, api.CommentRequest{Body: "no mention"}); err != nil {
@@ -172,6 +174,36 @@ func TestUserMentions(t *testing.T) {
 	for _, a := range []Actor{pm, System, agent(t, b, api.RoleCEO, 0)} {
 		_, err = b.UserMentions(ctx, a, 10)
 		wantCode(t, err, api.CodeForbidden)
+	}
+}
+
+func TestUserMentionAnsweredIsRead(t *testing.T) {
+	ctx := context.Background()
+	b, pm := newMentionBoard(t)
+	n, err := b.UserMentions(ctx, User, 0)
+	if err != nil || n.Unread != 2 {
+		t.Fatalf("%+v %v", n, err)
+	}
+	// The user answers on the ticket: every earlier mention there is read.
+	if _, err := b.Comment(ctx, User, 1, api.CommentRequest{Body: "done, thanks"}); err != nil {
+		t.Fatal(err)
+	}
+	n, err = b.UserMentions(ctx, User, 0)
+	if err != nil || n.Unread != 0 {
+		t.Fatalf("unread after answer: %+v %v", n, err)
+	}
+	for _, m := range n.Mentions {
+		if m.Unread {
+			t.Fatalf("answered mention still unread: %+v", m)
+		}
+	}
+	// A mention after the answer is unread again.
+	if _, err := b.Comment(ctx, pm, 1, api.CommentRequest{Body: "@user one more"}); err != nil {
+		t.Fatal(err)
+	}
+	n, err = b.UserMentions(ctx, User, 0)
+	if err != nil || n.Unread != 1 || !n.Mentions[0].Unread || n.Mentions[1].Unread {
+		t.Fatalf("%+v %v", n, err)
 	}
 }
 

@@ -179,6 +179,10 @@ function build(deps: NotificationsDeps): NotificationsState {
   const beyond = ref(0)
   /** Mentions read on this page whose id the marker cannot reach yet. */
   const readHere = ref<ReadonlySet<number>>(new Set())
+  /** Mentions the server reported as answered: read for good. */
+  const answered = ref<ReadonlySet<number>>(new Set())
+  /** The newest comment of the user seen on each ticket: it answers every mention before it, also one a later response lists. */
+  const answeredThrough = ref<ReadonlyMap<number, number>>(new Map())
   const error = ref('')
   /** Open questions to the user seen on the stream, by ticket, oldest first. */
   const openQuestions = new Map<number, number[]>()
@@ -204,8 +208,12 @@ function build(deps: NotificationsDeps): NotificationsState {
     return out.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.ticket - b.ticket)
   })
 
+  function isAnswered(m: MentionNotice): boolean {
+    return answered.value.has(m.comment.id) || (answeredThrough.value.get(m.comment.ticket) ?? 0) > m.comment.id
+  }
+
   function isUnread(m: MentionNotice): boolean {
-    return m.comment.id > seenThrough.value && !readHere.value.has(m.comment.id)
+    return m.comment.id > seenThrough.value && !readHere.value.has(m.comment.id) && !isAnswered(m)
   }
 
   const unread = computed(() => mentions.value.filter(isUnread).length + beyond.value)
@@ -234,7 +242,9 @@ function build(deps: NotificationsDeps): NotificationsState {
 
   function install(data: Notifications): MentionNotice[] {
     const fresh = join(data.mentions)
-    const listed = data.mentions.filter((m) => m.comment.id > data.seen_through).length
+    const nowAnswered = data.mentions.filter((m) => !m.unread && m.comment.id > data.seen_through).map((m) => m.comment.id)
+    if (nowAnswered.length > 0) answered.value = new Set([...answered.value, ...nowAnswered])
+    const listed = data.mentions.filter((m) => m.comment.id > data.seen_through && m.unread).length
     const oldest = data.mentions[data.mentions.length - 1]
     beyond.value = Math.max(0, data.unread - listed)
     advance(data.seen_through)
@@ -332,9 +342,18 @@ function build(deps: NotificationsDeps): NotificationsState {
     toDesktop({ key: `${w.kind}:${w.ticket}:${store.state.lastEventId}`, title: `#${w.ticket} ${what}`, body: w.title, to: { ticket: w.ticket } })
   }
 
+  /** The user wrote c: every mention before it on its ticket is dealt with. */
+  function answer(c: Comment): void {
+    if ((answeredThrough.value.get(c.ticket) ?? 0) < c.id) answeredThrough.value = new Map(answeredThrough.value).set(c.ticket, c.id)
+    // Unread mentions older than the list cannot be told apart here: the server counts them. A response
+    // still on its way may be older than this comment, so it is read again after it.
+    if (inFlight !== null || (beyond.value > 0 && loaded)) void refresh()
+  }
+
   function onComment(ev: ApiEvent): void {
     const c = (ev.data as CommentCreatedData | null)?.comment
     if (c === undefined || c === null || typeof c.id !== 'number') return
+    if (c.author.role === 'user') answer(c)
     let notified = false
     if (isQuestionForUser(c)) {
       const list = openQuestions.get(c.ticket) ?? []
@@ -407,7 +426,7 @@ function build(deps: NotificationsDeps): NotificationsState {
     let through = seenThrough.value
     for (const m of [...mentions.value].reverse()) {
       if (m.comment.id <= seenThrough.value) continue
-      if (!readHere.value.has(m.comment.id)) break
+      if (!readHere.value.has(m.comment.id) && !isAnswered(m)) break
       through = m.comment.id
     }
     if (through > seenThrough.value) await mark(through)
