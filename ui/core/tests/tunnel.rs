@@ -32,6 +32,7 @@ fn config(address: std::net::SocketAddr, auth: Auth) -> Config {
         auto_connect: true,
         device_name: String::new(),
         ports: Default::default(),
+        terminal: false,
     }
 }
 fn fixture() -> serde_json::Value {

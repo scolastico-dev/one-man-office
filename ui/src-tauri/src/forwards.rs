@@ -356,6 +356,7 @@ mod permissions {
             "expose_forward",
             "stop_forward",
             "set_ports",
+            "set_terminal",
             "answer_device_approval",
         ] {
             assert!(

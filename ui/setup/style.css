@@ -41,3 +41,9 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; padding
 #progress li.done, #progress li.current { border-color: var(--accent); }
 #progress li.current { color: var(--text); font-weight: 600; }
 #next { color: var(--panel); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+
+#terminal-confirm { background: var(--panel); color: var(--text); width: min(520px, calc(100% - 32px)); border: 3px solid var(--error); border-radius: 8px; padding: 16px; margin: auto; font-size: 17px; }
+#terminal-warning-title { color: var(--error); margin-top: 0; }
+#terminal-allow { border: 2px solid var(--error); font-weight: 700; }
+
+#terminal-confirm::backdrop { background: rgb(0 0 0 / 65%); }

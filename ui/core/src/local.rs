@@ -320,6 +320,7 @@ impl LocalManager {
             auto_connect: true,
             device_name: String::new(),
             ports: Default::default(),
+            terminal: false,
         };
         let secret = if !token.is_empty() {
             config.auth = Auth::Token;

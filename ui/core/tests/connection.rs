@@ -15,6 +15,7 @@ fn config() -> Config {
         auto_connect: true,
         device_name: String::new(),
         ports: Default::default(),
+        terminal: false,
     }
 }
 fn notice(id: &str) -> Notice {
@@ -594,7 +595,10 @@ fn a_config_saved_before_the_ports_setting_has_it_off_and_a_saved_choice_round_t
     save_config(dir.path(), &c).unwrap();
     let loaded = load_config(dir.path(), false).unwrap().unwrap();
     assert_eq!(loaded.ports.mode, PortMode::Agents);
-    assert_eq!(loaded.ports.targets, vec![PortTarget::new("nas.local", 8080).unwrap()]);
+    assert_eq!(
+        loaded.ports.targets,
+        vec![PortTarget::new("nas.local", 8080).unwrap()]
+    );
 }
 #[test]
 fn only_an_external_host_on_desktop_keeps_a_ports_setting() {
@@ -619,6 +623,37 @@ fn only_an_external_host_on_desktop_keeps_a_ports_setting() {
     android.validate(true).unwrap();
     assert_eq!(android.ports, Ports::default());
     let mut bad = config();
-    bad.ports = Ports { mode: PortMode::Manual, targets: vec![PortTarget { host: "a b".into(), port: 1 }] };
+    bad.ports = Ports {
+        mode: PortMode::Manual,
+        targets: vec![PortTarget {
+            host: "a b".into(),
+            port: 1,
+        }],
+    };
     assert!(bad.validate(false).is_err());
+}
+
+#[test]
+fn terminal_defaults_off_and_is_reset_for_local_and_android_connections() {
+    let mut old = serde_json::to_value(config()).unwrap();
+    old.as_object_mut().unwrap().remove("terminal");
+    let mut c: Config = serde_json::from_value(old).unwrap();
+    assert_eq!(serde_json::to_value(&c).unwrap()["terminal"], false);
+    let mut enabled = serde_json::to_value(&c).unwrap();
+    enabled["terminal"] = true.into();
+    c = serde_json::from_value(enabled).unwrap();
+    c.remember = true; // Keep this authenticated profile valid on Android too.
+    let dir = tempfile::tempdir().unwrap();
+    save_config(dir.path(), &c).unwrap();
+    assert_eq!(
+        serde_json::to_value(load_config(dir.path(), false).unwrap()).unwrap()["terminal"],
+        true
+    );
+    assert_eq!(
+        serde_json::to_value(load_config(dir.path(), true).unwrap()).unwrap()["terminal"],
+        false
+    );
+    c.mode = Mode::Local;
+    c.validate(false).unwrap();
+    assert_eq!(serde_json::to_value(c).unwrap()["terminal"], false);
 }

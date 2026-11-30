@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-terminal"
+description = "Enables the set_terminal command without any pre-configured scope."
+commands.allow = ["set_terminal"]
+
+[[permission]]
+identifier = "deny-set-terminal"
+description = "Denies the set_terminal command without any pre-configured scope."
+commands.deny = ["set_terminal"]

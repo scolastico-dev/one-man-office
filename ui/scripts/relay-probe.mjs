@@ -11,6 +11,7 @@ const device = process.argv.includes('--device');
 const board = process.argv.includes('--board');
 const server = board || notifications || device;
 const work = await mkdtemp(path.join(tmpdir(), 'omo-ui-relay-probe-'));
+const cli = path.join(work, process.platform === 'win32' ? 'omo.exe' : 'omo');
 const executable = path.join(work, process.platform === 'win32' ? 'relayhost.exe' : 'relayhost');
 const env = { ...process.env, TMPDIR: work, TMP: work, TEMP: work, GOTMPDIR: work };
 let running;
@@ -56,6 +57,7 @@ try {
   await run('go', server
     ? ['test', '-c', '-o', executable, './internal/server']
     : ['build', '-o', executable, './ui/core/tests/support/relayhost'], root);
+  if (device) await run('go', ['build', '-o', cli, './cmd/omo'], root);
   if (notifications) {
     await writeFile(path.join(work, 'Cargo.toml'), `[package]
 name = "omo-ui-jni-probe"
@@ -79,7 +81,7 @@ mod android_notifications;
   const library = process.platform === 'win32' ? 'omo_ui_jni_probe.dll' : process.platform === 'darwin' ? 'libomo_ui_jni_probe.dylib' : 'libomo_ui_jni_probe.so';
   const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME,'bin',process.platform === 'win32' ? 'java.exe' : 'java') : 'java';
   await run('cargo', ['test', '-p', 'omo-ui-core', '--features', 'relay-integration', '--test', notifications ? 'relay_notifications_live' : device ? 'device_live' : board ? 'relay_board' : 'relay_native'],
-    path.join(root, 'ui'), { OMO_UI_RELAY_FIXTURE: executable, ...(notifications ? { OMO_UI_JNI_JAVA: java, OMO_UI_JNI_CLASSES: work, OMO_UI_JNI_LIBRARY: path.join(root,'ui/target/debug',library) } : {}) });
+    path.join(root, 'ui'), { OMO_UI_RELAY_FIXTURE: executable, ...(device ? { OMO_UI_RELAY_CLI: cli } : {}), ...(notifications ? { OMO_UI_JNI_JAVA: java, OMO_UI_JNI_CLASSES: work, OMO_UI_JNI_LIBRARY: path.join(root,'ui/target/debug',library) } : {}) });
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
@@ -87,5 +89,9 @@ mod android_notifications;
   if (stopping) await stopping;
   process.off('SIGINT', onInterrupt);
   process.off('SIGTERM', onInterrupt);
+  const temporaryRoot = path.resolve(tmpdir());
+  if (!work || !path.isAbsolute(work) || work === temporaryRoot || path.dirname(work) !== temporaryRoot || !path.basename(work).startsWith('omo-ui-relay-probe-')) {
+    throw new Error('Refusing to remove an unexpected probe directory.');
+  }
   await rm(work, { recursive: true, force: true });
 }

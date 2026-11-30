@@ -133,7 +133,10 @@ pub fn open(
     config: &Config,
     supported: bool,
 ) -> Result<Option<DeviceChannel>> {
-    if !supported || config.mode == Mode::Local || config.ports.mode == PortMode::Off {
+    if !supported
+        || config.mode == Mode::Local
+        || (config.ports.mode == PortMode::Off && !config.terminal)
+    {
         return Ok(None);
     }
     let connector = ForwardConnector::new(&client.config, secret)?;
@@ -143,12 +146,14 @@ pub fn open(
         host: host_label(config),
     });
     let channel = tauri::async_runtime::block_on(async {
-        DeviceChannel::start(
+        let channel = DeviceChannel::start(
             connector,
             channel_name(config),
             config.ports.clone(),
             approver,
-        )
+        );
+        channel.set_terminal(config.terminal).await;
+        channel
     });
     watch(app, &channel);
     Ok(Some(channel))
@@ -187,7 +192,12 @@ pub fn parse_targets(lines: &[String]) -> Result<Vec<PortTarget>> {
 
 /// Apply a new setting to the saved connection and to its open channel. Runs on a worker
 /// thread under `Desktop::operation`.
-pub fn set_ports(app: &AppHandle, mode: PortMode, targets: Vec<PortTarget>) -> Result<()> {
+pub fn set_ports(
+    app: &AppHandle,
+    connection: &str,
+    mode: PortMode,
+    targets: Vec<PortTarget>,
+) -> Result<()> {
     let state = app.state::<crate::Shell>();
     let mut session = state
         .session
@@ -200,6 +210,7 @@ pub fn set_ports(app: &AppHandle, mode: PortMode, targets: Vec<PortTarget>) -> R
         .ok_or(
             "Only an external omo host can reach ports of this computer. Connect to one first.",
         )?;
+    require_connection(config, connection)?;
     let mut ports = Ports { mode, targets };
     ports.normalize()?;
     let mut updated = config.clone();
@@ -207,20 +218,61 @@ pub fn set_ports(app: &AppHandle, mode: PortMode, targets: Vec<PortTarget>) -> R
     omo_ui_core::save_config(&state.root, &updated)?;
     *config = updated.clone();
     if let Some(active) = session.active.as_mut() {
-        match (active.device.as_ref(), ports.mode) {
-            (Some(_), PortMode::Off) => close(active.device.take()),
-            (Some(channel), _) => channel.update(ports),
-            (None, PortMode::Off) => {}
-            (None, _) => {
-                active.device = open(
-                    app,
-                    &active.client,
-                    &active.secret,
-                    &updated,
-                    active.device_support,
-                )?;
-            }
-        }
+        reconcile(app, active, &updated)?;
+    }
+    Ok(())
+}
+/// Apply only the explicit grant from bundled setup; connection forms never accept this field.
+pub fn set_terminal(app: &AppHandle, connection: &str, enabled: bool) -> Result<()> {
+    let state = app.state::<crate::Shell>();
+    let mut session = state
+        .session
+        .lock()
+        .map_err(|_| "Connection state is unavailable.")?;
+    if !session
+        .active
+        .as_ref()
+        .is_some_and(|active| active.device_support)
+    {
+        return Err("Connect to an external omo host with device support first.".into());
+    }
+    let config = session
+        .config
+        .as_mut()
+        .filter(|c| c.mode != Mode::Local)
+        .ok_or("Only an external omo host can use a terminal on this computer.")?;
+    require_connection(config, connection)?;
+    let mut updated = config.clone();
+    updated.terminal = enabled;
+    omo_ui_core::save_config(&state.root, &updated)?;
+    *config = updated.clone();
+    if let Some(active) = session.active.as_mut() {
+        reconcile(app, active, &updated)?;
+    }
+    Ok(())
+}
+/// Check under the native operation/session locks: a queued grant belongs to the connection
+/// the trusted setup displayed, even if another connect operation finished before this one.
+fn require_connection(config: &Config, connection: &str) -> Result<()> {
+    if config.mode == Mode::Local || connection.is_empty() || config.id != connection {
+        return Err("The connection changed. Review sharing settings for the current host.".into());
+    }
+    Ok(())
+}
+fn reconcile(app: &AppHandle, active: &mut crate::Connection, config: &Config) -> Result<()> {
+    if config.ports.mode == PortMode::Off && !config.terminal {
+        close(active.device.take());
+    } else if let Some(channel) = active.device.as_ref() {
+        channel.update(config.ports.clone());
+        tauri::async_runtime::block_on(channel.set_terminal(config.terminal));
+    } else {
+        active.device = open(
+            app,
+            &active.client,
+            &active.secret,
+            config,
+            active.device_support,
+        )?;
     }
     Ok(())
 }
@@ -232,4 +284,44 @@ pub fn answer(app: &AppHandle, id: &str, allow: bool) -> Result<()> {
     let _ = sender.send(allow);
     announce(app, &prompts);
     Ok(())
+}
+
+#[cfg(test)]
+mod connection_grants {
+    use super::*;
+    #[test]
+    fn queued_sharing_grant_refuses_the_replacement_connection() {
+        let config: Config = serde_json::from_value(serde_json::json!({
+            "id":"connection-a", "mode":"direct", "origin":"https://a.example/",
+            "auth":"none", "username":"", "notifications":false, "remember":false
+        }))
+        .unwrap();
+        let operation = Arc::new(Mutex::new(()));
+        let current = Arc::new(Mutex::new(config));
+        let held = operation.lock().unwrap();
+        let (queued, wait) = std::sync::mpsc::channel();
+        let worker_operation = operation.clone();
+        let worker_current = current.clone();
+        let grant = std::thread::spawn(move || {
+            queued.send(()).unwrap();
+            let _operation = worker_operation.lock().unwrap();
+            let config = worker_current.lock().unwrap();
+            require_connection(&config, "connection-a")
+        });
+        wait.recv().unwrap();
+        {
+            let mut config = current.lock().unwrap();
+            config.id = "connection-b".into();
+            config.origin = "https://b.example/".into();
+        }
+        drop(held);
+        assert!(grant.join().unwrap().is_err());
+        let config = current.lock().unwrap();
+        assert!(!config.terminal);
+        assert_eq!(config.ports.mode, PortMode::Off);
+        require_connection(&config, "connection-b").unwrap();
+        let mut local = config.clone();
+        local.mode = Mode::Local;
+        assert!(require_connection(&local, "connection-b").is_err());
+    }
 }

@@ -58,6 +58,7 @@ fn fixture(
         auto_connect: true,
         device_name: String::new(),
         ports: Default::default(),
+        terminal: false,
     };
     (BoardClient::new(c, String::new()).unwrap(), handle)
 }
@@ -179,6 +180,7 @@ fn direct_transport_refuses_relay_configuration() {
         auto_connect: true,
         device_name: String::new(),
         ports: Default::default(),
+        terminal: false,
     };
     assert!(BoardClient::new(config, String::new()).is_err());
 }

@@ -14,6 +14,7 @@ fn main() {
             "stop_forward",
             "set_link_hosts",
             "set_ports",
+            "set_terminal",
             "answer_device_approval",
         ]),
     ))
