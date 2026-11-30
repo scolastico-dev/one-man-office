@@ -91,6 +91,7 @@ fn connector(address: std::net::SocketAddr) -> ForwardConnector {
             stop_with_window: false,
             auto_connect: true,
             device_name: String::new(),
+            ports: Default::default(),
         },
         &"a".repeat(64),
     )
@@ -303,6 +304,7 @@ fn registry(body: &str) -> Vec<RegisteredForward> {
             stop_with_window: false,
             auto_connect: true,
             device_name: String::new(),
+            ports: Default::default(),
         },
         "a".repeat(64),
     )

@@ -102,6 +102,7 @@ function render(state, load = false) {
   showLinkHosts(state.link_hosts ?? []);
   element('forwards').hidden = state.android || !state.connected || !(state.forward_tunnel || state.browser_tunnel);
   element('proxy-browser').hidden = !state.connected || !state.browser_tunnel;
+  showPorts(state);
   show();
 }
 async function action(fn) {
@@ -251,3 +252,72 @@ async function addLinkHost() {
 }
 element('add-link-host').addEventListener('click', () => void action(addLinkHost));
 element('link-host').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void action(addLinkHost); } });
+
+// Ports of this computer: only an external host on desktop, never Android or a local server.
+let portsLoaded;
+const portText = (target) => target.host === '127.0.0.1' ? String(target.port) : target.host.includes(':') ? `[${target.host}]:${target.port}` : `${target.host}:${target.port}`;
+function showPorts(state) {
+  const external = !state.android && state.connected && !!state.config && state.config.mode !== 'local';
+  element('ports').hidden = !external;
+  showApprovals(state.device_approvals ?? []);
+  if (!external) { portsLoaded = undefined; return; }
+  const saved = state.config.ports ?? {mode:'off',targets:[]};
+  const key = state.config.id + JSON.stringify(saved);
+  if (key !== portsLoaded) {
+    portsLoaded = key;
+    element('ports-mode').value = saved.mode;
+    element('ports-targets').value = saved.targets.map(portText).join('\n');
+  }
+  const supported = !!state.device_ports;
+  const status = state.device_status;
+  element('ports-status').textContent = !supported ? 'This omo host does not offer access to ports of this computer.'
+    : saved.mode === 'off' ? 'Off: nothing of this computer is shared.'
+    : status?.error ? `Not available: ${status.error}`
+    : status?.connected ? (saved.mode === 'manual' ? 'On: your omo reaches the listed targets.' : 'On: agents can reach ports of this computer.')
+    : 'Connecting to your omo…';
+  for (const id of ['ports-mode','ports-targets','save-ports']) element(id).disabled = !supported;
+}
+let portsBusy = false;
+async function portsAction(fn) {
+  if (portsBusy || element('ports').hidden) return;
+  portsBusy = true;
+  element('ports-problem').hidden = true;
+  for (const button of element('ports').querySelectorAll('button')) button.disabled = true;
+  try { await fn(); } catch (error) {
+    element('ports-problem').textContent = typeof error === 'string' ? error : 'Cannot save the port settings.';
+    element('ports-problem').hidden = false;
+  } finally {
+    portsBusy = false;
+    for (const button of element('ports').querySelectorAll('button')) button.disabled = false;
+  }
+}
+element('save-ports').addEventListener('click', () => void portsAction(async () => {
+  const targets = element('ports-targets').value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  render(await invoke('set_ports', {settings:{mode:element('ports-mode').value, targets}}));
+}));
+function showApprovals(prompts) {
+  element('device-approvals').hidden = prompts.length === 0;
+  element('device-approval-list').replaceChildren();
+  for (const prompt of prompts) {
+    const item = document.createElement('li');
+    const text = document.createElement('p');
+    text.textContent = `${prompt.owner ? `${prompt.owner} on ` : ''}${prompt.host} asks to reach ${prompt.target} from this computer.`;
+    item.append(text);
+    for (const [label, allow] of [['Allow', true], ['Deny', false]]) {
+      const button = document.createElement('button');
+      button.type = 'button'; button.textContent = label;
+      button.setAttribute?.('aria-label', `${label} ${prompt.target}`);
+      button.addEventListener('click', () => void answerApproval(prompt.id, allow));
+      item.append(button);
+    }
+    element('device-approval-list').append(item);
+  }
+}
+async function answerApproval(id, allow) {
+  try { render(await invoke('answer_device_approval', {id, allow})); } catch (error) {
+    // The question is gone (answered elsewhere, or the host stopped waiting): read the state again.
+    void invoke('get_setup').then(state => render(state)).catch(() => {});
+  }
+}
+window.__TAURI__.event?.listen('device-state', event => render(event.payload));
+window.__TAURI__.event?.listen('omo-device-approvals', event => showApprovals(event.payload ?? []));

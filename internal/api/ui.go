@@ -86,10 +86,12 @@ type UIDeviceMessage struct {
 	Targets  []UIDeviceTarget `json:"targets,omitempty"`
 	Terminal bool             `json:"terminal,omitempty"`
 	Target   *UIDeviceTarget  `json:"target,omitempty"`
-	Approved bool             `json:"approved,omitempty"`
-	Reason   string           `json:"reason,omitempty"`
-	Code     string           `json:"code,omitempty"`
-	Device   *UIDevice        `json:"device,omitempty"`
+	// Owner names who asks, in an approve request: the agent's display name or "user".
+	Owner    string    `json:"owner,omitempty"`
+	Approved bool      `json:"approved,omitempty"`
+	Reason   string    `json:"reason,omitempty"`
+	Code     string    `json:"code,omitempty"`
+	Device   *UIDevice `json:"device,omitempty"`
 }
 
 // UIDevicePortRequest selects a target and optionally a connected device name.

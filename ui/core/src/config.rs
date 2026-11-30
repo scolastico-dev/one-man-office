@@ -64,6 +64,9 @@ pub struct Config {
     /// How this device calls itself; a relay pairing reports it to the host.
     #[serde(default)]
     pub device_name: String,
+    /// Which ports of this computer the external omo may reach; off unless the user chose.
+    #[serde(default)]
+    pub ports: crate::Ports,
 }
 /// The longest device name omo's host accepts.
 pub const MAX_DEVICE_NAME: usize = 128;
@@ -85,6 +88,12 @@ impl Config {
     pub fn validate(&mut self, android: bool) -> Result<()> {
         if android && self.mode == Mode::Local {
             return Err("Android requires an external omo host.".into());
+        }
+        // Only an external host on desktop can reach ports of this computer.
+        if android || self.mode == Mode::Local {
+            self.ports = crate::Ports::default();
+        } else {
+            self.ports.normalize()?;
         }
         if self.mode == Mode::Relay {
             Uuid::parse_str(&self.id).map_err(|_| "Invalid connection identity.")?;

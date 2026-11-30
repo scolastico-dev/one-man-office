@@ -37,6 +37,7 @@ type deviceTestMessage struct {
 	Terminal bool               `json:"terminal"`
 	Approved bool               `json:"approved"`
 	Reason   string             `json:"reason,omitempty"`
+	Owner    string             `json:"owner,omitempty"`
 	Target   deviceTestTarget   `json:"target"`
 	Device   deviceTestInfo     `json:"device"`
 }
@@ -279,6 +280,10 @@ func TestUIDeviceApprovalAndRefusal(t *testing.T) {
 	m := d.read()
 	if m.Type != "approve" || m.Target != target {
 		t.Fatal(m)
+	}
+	// The approval names who asks, so the user can tell an agent from their own request.
+	if m.Owner != "agent" {
+		t.Fatalf("approve owner = %q, want the agent's name", m.Owner)
 	}
 	list := okJSON[struct {
 		Devices []deviceTestInfo `json:"devices"`

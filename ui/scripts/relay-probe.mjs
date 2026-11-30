@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const notifications = process.argv.includes('--notifications');
+const device = process.argv.includes('--device');
 const board = process.argv.includes('--board');
-const server = board || notifications;
+const server = board || notifications || device;
 const work = await mkdtemp(path.join(tmpdir(), 'omo-ui-relay-probe-'));
 const executable = path.join(work, process.platform === 'win32' ? 'relayhost.exe' : 'relayhost');
 const env = { ...process.env, TMPDIR: work, TMP: work, TEMP: work, GOTMPDIR: work };
@@ -77,7 +78,7 @@ mod android_notifications;
   }
   const library = process.platform === 'win32' ? 'omo_ui_jni_probe.dll' : process.platform === 'darwin' ? 'libomo_ui_jni_probe.dylib' : 'libomo_ui_jni_probe.so';
   const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME,'bin',process.platform === 'win32' ? 'java.exe' : 'java') : 'java';
-  await run('cargo', ['test', '-p', 'omo-ui-core', '--features', 'relay-integration', '--test', notifications ? 'relay_notifications_live' : board ? 'relay_board' : 'relay_native'],
+  await run('cargo', ['test', '-p', 'omo-ui-core', '--features', 'relay-integration', '--test', notifications ? 'relay_notifications_live' : device ? 'device_live' : board ? 'relay_board' : 'relay_native'],
     path.join(root, 'ui'), { OMO_UI_RELAY_FIXTURE: executable, ...(notifications ? { OMO_UI_JNI_JAVA: java, OMO_UI_JNI_CLASSES: work, OMO_UI_JNI_LIBRARY: path.join(root,'ui/target/debug',library) } : {}) });
 } catch (error) {
   console.error(error.message);

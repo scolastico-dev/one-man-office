@@ -31,6 +31,7 @@ import (
 
 var nativeRelayFixture = flag.Bool("native-relay-fixture", false, "serve isolated native relay board test control on stdin/stdout")
 
+var nativeRelayDeviceFixture = flag.Bool("native-relay-device-fixture", false, "exercise the device channel without board assets")
 var nativeRelayNotificationsFixture = flag.Bool("native-relay-notifications-fixture", false, "exercise headless notification polling without board assets")
 
 func TestNativeRelayBoardFixture(t *testing.T) {
@@ -41,7 +42,7 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 	oldGitVersion := gitVersion
 	gitVersion = func() (int, int, error) { return 2, 47, nil }
 	t.Cleanup(func() { gitVersion = oldGitVersion })
-	if !*nativeRelayNotificationsFixture && !uiBuilt() {
+	if !*nativeRelayNotificationsFixture && !*nativeRelayDeviceFixture && !uiBuilt() {
 		t.Fatal("build web assets before running the native board probe")
 	}
 	layout := testHome(t)
@@ -223,6 +224,7 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 		}
 	}
 	reply(info(), nil)
+	deviceResults := make(chan map[string]any, 16)
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
 		var command struct {
@@ -232,6 +234,11 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 			UIID  string `json:"ui_id"`
 			Count int    `json:"count"`
 			Mode  string `json:"mode"`
+			// The device port commands act as the CEO agent session, or as the user.
+			Host   string `json:"host"`
+			Port   int    `json:"port"`
+			Device string `json:"device"`
+			Agent  bool   `json:"agent"`
 		}
 		if err := json.Unmarshal(scanner.Bytes(), &command); err != nil {
 			t.Fatal(err)
@@ -276,6 +283,27 @@ func TestNativeRelayBoardFixture(t *testing.T) {
 			if err == nil {
 				data = map[string]any{"ui_id": device.UIID}
 			}
+		case "device-open", "device-close":
+			// An open may wait for the user's answer in the ui: it runs on its own and
+			// "device-result" collects the answer, so the fixture keeps reading commands.
+			session := ""
+			if command.Agent {
+				session = ceo.Session
+			}
+			body := map[string]any{"host": command.Host, "port": command.Port}
+			if command.Device != "" {
+				body["device"] = command.Device
+			}
+			path := "/api/devices/ports/" + strings.TrimPrefix(command.Op, "device-")
+			go func() {
+				rec := socketDo(t, s, "POST", path, body, session)
+				deviceResults <- map[string]any{"status": rec.Code, "body": rec.Body.String()}
+			}()
+		case "device-result":
+			data = <-deviceResults
+		case "device-list":
+			rec := socketDo(t, s, "GET", "/api/devices", nil, "")
+			data = map[string]any{"status": rec.Code, "body": rec.Body.String()}
 		case "stop-host":
 			stopHost()
 		case "start-host":

@@ -661,6 +661,7 @@ async fn registered_app_is_reached_through_the_relay_by_the_apps_listener() {
             stop_with_window: false,
             auto_connect: true,
             device_name: String::new(),
+            ports: Default::default(),
         },
         &endpoint.password,
     )
@@ -736,6 +737,7 @@ async fn proxy_browser_reaches_core_localhost_through_the_encrypted_relay() {
             stop_with_window: false,
             auto_connect: true,
             device_name: String::new(),
+            ports: Default::default(),
         },
         &endpoint.password,
     )

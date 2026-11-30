@@ -382,8 +382,11 @@ forward. No DNS resolution is used to infer loopback; other spellings/aliases
 need approval. Core sends:
 
 ```json
-{"type":"approve","id":"<request-id>","target":{"host":"nas.local","port":8080}}
+{"type":"approve","id":"<request-id>","target":{"host":"nas.local","port":8080},"owner":"developer-luna"}
 ```
+
+`owner` is the display name of the agent that asked, or `user`; show it in the prompt.
+It is informational and may be missing in an older core.
 
 UI asks its user, then sends one answer:
 

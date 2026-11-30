@@ -327,6 +327,12 @@ func (s *Server) requestDevice(ctx context.Context, d *uiDevice, f *deviceForwar
 		s.devices.mu.Unlock()
 	}()
 	m := api.UIDeviceMessage{Type: kind, ID: id, Target: &f.target}
+	if kind == "approve" {
+		m.Owner = f.ownerName
+		if m.Owner == "" {
+			m.Owner = "user"
+		}
+	}
 	select {
 	case d.out <- m:
 	case <-wait.Done():
