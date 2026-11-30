@@ -306,8 +306,8 @@ client or its desktop notification setting.
 `ui.device.v1` lets a desktop UI give an external core access to TCP targets
 reachable **from that UI computer**. Core does not resolve or dial these targets.
 Android must not offer or advertise it. Port sharing and terminal access default
-to off in the client. This contract only reserves the terminal setting; it does
-not implement a terminal transport or execute terminal commands.
+to off in the client. Terminal sessions use the same control channel; see
+[Terminal sessions](#terminal-sessions).
 
 ### Control connection and settings
 
@@ -333,7 +333,7 @@ complete snapshot whenever settings change:
 | `targets` | Complete user-named/approved allowlist, at most 128 distinct host/port pairs; omitted/null means empty. |
 | `targets[].host` | Omitted/empty means `127.0.0.1` on the UI computer. DNS name, IPv4 or unbracketed IPv6 literal, without a zone, scheme, path or port. Names are lowercased and one trailing dot is removed; IPs use canonical spelling, with IPv4-mapped IPv6 unmapped. |
 | `targets[].port` | Integer 1–65535. |
-| `terminal` | Boolean, false if omitted. Reserved for the separate terminal protocol; no terminal capability is advertised here. |
+| `terminal` | Boolean, false if omitted. True only when the user turned the terminal on; see [Terminal sessions](#terminal-sessions). |
 
 Core replies **after** applying the complete snapshot and closing revoked
 listeners/connections:
@@ -488,3 +488,85 @@ this string. CLI/MCP output prints the local core address. Local programs on the
 core host can use that address without additional authentication; enabling
 sharing grants that host access. This is TCP forwarding, independent of the
 HTTP Web UI proxy and its cookies, URLs and grants.
+
+### Terminal sessions
+
+With `terminal:true` in its last announcement, a device accepts shell sessions
+from agents of the core. Session messages are ordinary text JSON control
+messages (same limits as above; **no extra WebSocket or binary stream**: terminal
+data is small and must stay ordered with the session's lifecycle). Terminal
+data is base64 in `data`. The `id` is a core-made session id (a UUID, at most
+128 bytes); it is never an agent session id.
+
+Core to device:
+
+| Message | Fields | Meaning |
+|---|---|---|
+| `terminal_open` | `id`, optional `cwd`, `cols`, `rows`, `command` | Start a session: a PTY running the **user's shell** (login shell, or the platform default) on the UI computer. `cwd` is a folder on that computer (at most 4096 bytes; empty means the shell's default). `cols`/`rows` (1 to 1000, default 120 and 30) are the initial size. When `command` is set (at most 64 KiB) the shell runs that one command line (`-c` or the platform's equivalent) in the PTY and the session ends with the command's exit code; otherwise the shell is interactive. |
+| `terminal_input` | `id`, `data` | Bytes to write to the PTY, in order. At most 32768 raw bytes per message. Keys such as Enter (`\r`) or Ctrl+C (`\x03`) arrive as their bytes. |
+| `terminal_close` | `id` | End the session now: terminate the shell and its process group, release the PTY. Sent when the agent closes it, an exec times out, the agent session ended or the setting was turned off. No reply is needed. |
+
+Device to core:
+
+| Message | Fields | Meaning |
+|---|---|---|
+| `terminal_opened` | `id` | The session runs. Send it **before** any output. Core waits at most 20 seconds for it (or for `terminal_refused`) and fails the agent's request with 503 otherwise; a session never counts as running because it was asked for. |
+| `terminal_refused` | `id`, `reason` | The session did not start: terminal off, folder missing, shell not found, policy. Fails the agent's open with 503 and the reason. |
+| `terminal_output` | `id`, `data` | PTY output bytes in order, any boundaries, at most 32768 raw bytes per message. UTF-8 splitting across messages is fine. Core keeps at most 256 KiB unread per session and drops the oldest output beyond that; it never slows the UI. |
+| `terminal_exit` | `id`, optional `exit_code`, optional `reason` | The session ended (shell or command exited, or the UI ended it). Send all output first. `exit_code` is the process exit code; omit it when there is none (killed by a signal, closed by the user). |
+
+Rules:
+
+- **The terminal setting is the gate.** While the last announcement has
+  `terminal:false`, core refuses every terminal request with 403 and sends
+  **nothing**. The UI must refuse a `terminal_open` it receives while its own
+  setting is off (`terminal_refused`), whatever core believes.
+- A new announcement with `terminal:false` ends every running session of the
+  device in core at once (the agent's next read says "terminal turned off"); core
+  sends `terminal_close` for each, and the UI must also end them itself when the
+  user turns the terminal off. A closed or lost channel ends them in core too
+  ("device disconnected"); the UI must end all its sessions when the channel
+  closes.
+- Messages for an unknown, ended or foreign session id (late output after
+  a close, for example) are ignored without an error. Unknown `terminal_*` types
+  from core must be ignored by the UI.
+- Core allows at most 8 sessions per agent session and 128 in all; `command`
+  sessions of `exec` count too.
+- Hidden characters, escape sequences and control bytes are in the raw data;
+  core hands them to agents through the API and the `omo ai` commands write them
+  as `\u{N}`.
+
+#### Agent API, CLI and MCP
+
+All routes admit the user and authenticated agent sessions (`agentRead` /
+`agentWrite`); none can change device settings, and the device channel stays
+user-only (agents get 403). JSON bodies:
+
+| Route | Request / response |
+|---|---|
+| `POST /api/devices/terminal/open` | `{device?, cwd?, cols?, rows?}` → `{id, device, cwd?, state, unread}` after `terminal_opened`. |
+| `POST /api/devices/terminal/send` | `{id, text?, keys?}` → `{}`. `text` is typed first (at most 64 KiB), then each key of `keys` in order: `enter`, `tab`, `esc`, `backspace`, `space`, `up`, `down`, `left`, `right`, `home`, `end`, `delete`, `pageup`, `pagedown`, `ctrl-a` to `ctrl-z`. |
+| `POST /api/devices/terminal/read` | `{id, wait_ms?}` (0 to 120000) → `{output, more, dropped, ended, exit_code?, end_note?}`. Returns at once when output or the end is there, else after `wait_ms` at the latest. At most 64 KiB per call (`more` says to read again); `dropped` counts bytes lost to the 256 KiB bound since the last read; `ended` is true only once all output was read. |
+| `POST /api/devices/terminal/close` | `{id}` → `{}`; tells the UI and forgets the session. |
+| `GET /api/devices/terminal` | `{terminals: [{id, device, cwd?, state: running\|ended, exit_code?, end_note?, unread}]}`, the caller's own sessions (the user sees all). |
+| `POST /api/devices/exec` | `{device?, cwd?, command, timeout_ms?}` (default 60000, at most 3600000) → `{output, truncated, exit_code?, timed_out, end_note?}`; opens a `command` session, waits for its end or the timeout, then closes it. `truncated` means only the last 256 KiB of output is shown. |
+
+Device selection is as for ports with the terminal setting as the criterion: a
+named device whose terminal is off gives 403; without `device`, the only
+connected device with the terminal on is used; none connected gives 409; the
+terminal off everywhere gives 403 naming the devices; several candidates give 409
+naming them. A session id of another agent session is answered 404, as an
+unknown id. Sessions of an agent session are closed when it ends. A session
+that has ended stays readable until it is closed.
+
+```sh
+omo ai device terminal open --device "work laptop" --cwd ~/project
+omo ai device terminal send ID 'npm test' --key enter
+omo ai device terminal read ID --wait 10s
+omo ai device terminal send ID --key ctrl-c
+omo ai device terminal close ID
+omo ai device exec --device "work laptop" --timeout 30s 'git status'
+```
+
+MCP tools: `device_terminal_open`, `device_terminal_send`, `device_terminal_read`,
+`device_terminal_close`, `device_terminal_list` and `device_exec`.
