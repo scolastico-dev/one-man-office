@@ -87,6 +87,8 @@ export function actionWords(t: Target): string {
       return 'stops the agent'
     case 'reject':
       return 'rejects'
+    case 'copy':
+      return 'makes a copy in Planning'
     default:
       return ''
   }
@@ -107,6 +109,8 @@ export function dropHint(t: Target): string {
       return 'Drop to stop the agent. You confirm first.'
     case 'reject':
       return 'Drop to reject. You write a comment first.'
+    case 'copy':
+      return 'Drop to make a copy in Planning. This ticket stays cancelled.'
     default:
       return ''
   }
@@ -114,6 +118,8 @@ export function dropHint(t: Target): string {
 
 /** Whether a drop on `t` takes a place among the column's cards. */
 export function placesCard(t: Target): boolean {
+  // A copy takes its place among the cards of the column it is made in, while the original stays in Done.
+  if (t.allowed && t.action === 'copy') return true
   return t.allowed && t.action !== 'reject' && t.resultColumn === t.column && t.column !== 'done'
 }
 
@@ -249,6 +255,7 @@ export function createMoves(deps: MovesDeps): Moves {
 
   function movedText(t: TicketSummary, target: Target): string {
     if (target.action === 'reorder') return `#${t.number} moved within ${COLUMN_TITLES[target.column]}.`
+    if (target.action === 'copy') return `#${t.number} copied to Planning. It stays cancelled.`
     if (target.action === 'approve' && target.resultColumn === 'review') {
       return `#${t.number} approved. omo is ${target.resultStage === 'exporting' ? 'exporting' : 'merging'} it.`
     }

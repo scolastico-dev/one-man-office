@@ -34,6 +34,8 @@ function hint(t: Target): string {
       return 'Stops the agent. You confirm first.'
     case 'reject':
       return 'Rejects. You write a comment first.'
+    case 'copy':
+      return 'Makes a copy in Planning. This ticket stays cancelled.'
     default:
       return 'Changes the priority.'
   }

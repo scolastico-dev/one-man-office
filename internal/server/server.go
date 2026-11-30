@@ -265,7 +265,7 @@ func newServer(o Options, logOut io.Writer) (_ *Server, err error) {
 	s.diffSem = make(chan struct{}, diffSlots)
 	s.readBranches = s.branches
 	s.gates = newGateRunner()
-	s.board = board.New(s.db, boardEnv{st: s.settings, git: s.git, refs: &s.refs}, board.Options{Notify: s.boardChanged, RefsLock: &s.refs})
+	s.board = board.New(s.db, boardEnv{st: s.settings, git: s.git, refs: &s.refs}, board.Options{Notify: s.boardChanged, RefsLock: &s.refs, ImageFiles: s.imageStore})
 	s.engineReady = make(chan struct{})
 	s.terminals = webterm.NewConnectionLimit(terminalConnections)
 	s.startUsage(ctx)

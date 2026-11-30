@@ -20,6 +20,22 @@ const StoryTemplate = "## Goal\n\n\n## Do\n\n\n## Don't\n\n\n## Done when\n\n"
 
 // Create creates a story or task in Planning.
 func (b *Board) Create(ctx context.Context, a Actor, req api.CreateTicket) (api.Ticket, error) {
+	return b.create(ctx, a, req, createExtras{})
+}
+
+// createExtras is what a copy of a ticket adds to a create: the base branch
+// of each project (project id to branch; a project without an entry gets the
+// repository's current branch) and the images to record on the new ticket,
+// whose files already exist.
+type createExtras struct {
+	bases  map[string]string
+	images []NewImage
+	// before is the Planning ticket the new one is placed directly above;
+	// nil places it at the end.
+	before *int
+}
+
+func (b *Board) create(ctx context.Context, a Actor, req api.CreateTicket, x createExtras) (api.Ticket, error) {
 	// From the model and project checks to the commit: a settings removal
 	// cannot slip in between (see Options.RefsLock).
 	b.refs.Lock()
@@ -29,7 +45,7 @@ func (b *Board) Create(ctx context.Context, a Actor, req api.CreateTicket) (api.
 	if err != nil {
 		return api.Ticket{}, err
 	}
-	projects, err := b.resolveProjects(req)
+	projects, err := b.resolveProjects(req, x.bases)
 	if err != nil {
 		return api.Ticket{}, createFieldError(err, "projects")
 	}
@@ -52,8 +68,12 @@ func (b *Board) Create(ctx context.Context, a Actor, req api.CreateTicket) (api.
 		}
 
 		now := b.stamp()
-		rank, err := endRank(tx, api.ColumnPlanning)
-		if err != nil {
+		var rank float64
+		if x.before != nil {
+			if rank, _, err = b.placeRank(tx, a, api.ColumnPlanning, x.before, 0); err != nil {
+				return err
+			}
+		} else if rank, err = endRank(tx, api.ColumnPlanning); err != nil {
 			return err
 		}
 		var storyID, maxParallel any
@@ -110,6 +130,22 @@ func (b *Board) Create(ctx context.Context, a Actor, req api.CreateTicket) (api.
 		}
 		if err := emit(tx, api.KindTicketCreated, id, a, api.TicketCreatedData{Ticket: out.TicketSummary}); err != nil {
 			return err
+		}
+		for _, img := range x.images {
+			if err := mayAddImage(tx, a, id, img.Size); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO images (id, ticket_id, author_role, author_session, name, content_type, size, created_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, img.ID, id, a.Role, a.sessionArg(), img.Name, img.ContentType, img.Size, now); err != nil {
+				return err
+			}
+			rec, err := loadImage(tx, img.ID)
+			if err != nil {
+				return err
+			}
+			if err := emit(tx, api.KindImageAdded, id, a, imageEvent(rec)); err != nil {
+				return err
+			}
 		}
 		// The story's progress and the dependencies' blocks changed.
 		if err := b.touch(tx, a, append([]int64{story.ID}, deps...)...); err != nil {
@@ -280,7 +316,7 @@ type newProject struct {
 
 // resolveProjects checks that every requested project exists and is
 // available, and reads the base branch for stories and standalone tasks.
-func (b *Board) resolveProjects(req api.CreateTicket) ([]newProject, error) {
+func (b *Board) resolveProjects(req api.CreateTicket, bases map[string]string) ([]newProject, error) {
 	out := make([]newProject, 0, len(req.Projects))
 	for i, id := range req.Projects {
 		if slices.Contains(req.Projects[:i], id) {
@@ -291,7 +327,12 @@ func (b *Board) resolveProjects(req api.CreateTicket) ([]newProject, error) {
 			return nil, err
 		}
 		np := newProject{id: id}
-		if req.Story == nil {
+		if base := bases[id]; base != "" && req.Story == nil {
+			if err := b.checkBaseBranch(id, base); err != nil {
+				return nil, err
+			}
+			np.baseBranch = base
+		} else if req.Story == nil {
 			branch, err := b.env.CurrentBranch(info.Path)
 			if err != nil {
 				return nil, api.Errorf(api.CodeProjectUnavailable, "cannot read the current branch of project %q: %v", id, err)

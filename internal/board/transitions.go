@@ -3,11 +3,15 @@ package board
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
+	"strings"
 
 	"github.com/scolastico-dev/one-man-office/internal/api"
 	"github.com/scolastico-dev/one-man-office/internal/db"
+	"github.com/scolastico-dev/one-man-office/internal/images"
 )
 
 // Actions recorded in ticket.moved events.
@@ -50,6 +54,11 @@ func (b *Board) Move(ctx context.Context, a Actor, n int64, req api.MoveRequest)
 	if !slices.Contains([]api.Column{api.ColumnPlanning, api.ColumnReady, api.ColumnInProgress, api.ColumnReview, api.ColumnDone}, req.Column) {
 		return api.Ticket{}, api.Errorf(api.CodeValidation,
 			"unknown column %q; use planning, ready, in_progress, review or done", req.Column)
+	}
+	if req.Column == api.ColumnPlanning {
+		if t, err := b.Get(ctx, a, n); err == nil && t.Column == api.ColumnDone && t.Resolution == api.ResolutionCancelled {
+			return b.copyCancelled(ctx, a, t, req.Before)
+		}
 	}
 	var out api.Ticket
 	err := b.write(ctx, func(tx *sql.Tx) error {
@@ -94,6 +103,123 @@ func (b *Board) Move(ctx context.Context, a Actor, n int64, req api.MoveRequest)
 		return err
 	})
 	return forActor(a, out, err)
+}
+
+// copyCancelled answers moving a cancelled ticket back to Planning: the
+// cancelled ticket stays cancelled and a copy of it is created in Planning,
+// by the same rules as any new ticket. The copy keeps the type, title,
+// description, projects, model, supervisor and review settings; it keeps the
+// story only while the story still takes tasks (Planning, Ready For Dev or In Progress), and the dependencies that are not done.
+func (b *Board) copyCancelled(ctx context.Context, a Actor, t api.Ticket, before *int) (api.Ticket, error) {
+	if a.Role != api.RoleUser {
+		return api.Ticket{}, api.Errorf(api.CodeForbidden, "only the user moves a cancelled ticket back to Planning")
+	}
+	req := api.CreateTicket{
+		Type:        t.Type,
+		Title:       t.Title,
+		Description: t.Description,
+		Projects:    make([]string, 0, len(t.Projects)),
+		Supervisor:  t.Supervisor,
+		Model:       t.Model,
+		MaxParallel: t.MaxParallel,
+	}
+	for _, p := range t.Projects {
+		req.Projects = append(req.Projects, p.Project)
+	}
+	if t.Review != nil {
+		req.Review = *t.Review
+	}
+	if t.WhenApproved != nil {
+		req.WhenApproved = *t.WhenApproved
+	}
+	if t.TaskRelease != nil {
+		req.TaskRelease = *t.TaskRelease
+	}
+	if t.Story != nil {
+		if s, err := b.Get(ctx, a, int64(*t.Story)); err == nil && slices.Contains([]api.Column{api.ColumnPlanning, api.ColumnReady, api.ColumnInProgress}, s.Column) {
+			req.Story = t.Story
+		}
+	}
+	if req.Story == nil && req.Supervisor == api.RolePM {
+		req.Supervisor = ""
+	}
+	for _, n := range t.DependsOn {
+		if d, err := b.Get(ctx, a, int64(n)); err == nil && d.Column != api.ColumnDone {
+			req.DependsOn = append(req.DependsOn, n)
+		}
+	}
+	x := createExtras{bases: map[string]string{}, before: before}
+	if req.Story == nil {
+		for _, p := range t.Projects {
+			x.bases[p.Project] = p.BaseBranch
+		}
+	}
+	if err := b.copyImageFiles(ctx, a, &req, &x); err != nil {
+		return api.Ticket{}, err
+	}
+	out, err := b.create(ctx, a, req, x)
+	if err != nil {
+		b.removeImageFiles(x.images)
+		return api.Ticket{}, err
+	}
+	return out, nil
+}
+
+// removeImageFiles removes the files of images that were copied for a copy
+// that was not made.
+func (b *Board) removeImageFiles(imgs []NewImage) {
+	for _, img := range imgs {
+		_ = b.imageFiles.Remove(img.ID, img.ContentType)
+	}
+}
+
+// copyImageFiles gives the copy images of its own: the images its
+// description shows are copied to new files, the references in req are
+// rewritten to them and the new images are put in x, to be recorded with the
+// copy, because an image belongs to one ticket (its read scope and its
+// expiry follow that ticket). An image that is expired, or whose record or
+// file is gone, is left as written: it shows as such on the original too.
+// Any other failure refuses the copy, so no copy refers to an image it
+// cannot read.
+func (b *Board) copyImageFiles(ctx context.Context, a Actor, req *api.CreateTicket, x *createExtras) error {
+	if b.imageFiles == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	text := req.Description
+	for _, ref := range images.Refs(req.Description) {
+		if seen[ref.ID] {
+			continue
+		}
+		seen[ref.ID] = true
+		old, err := b.Image(ctx, a, ref.ID)
+		if err != nil {
+			if errCode(err) == api.CodeNotFound {
+				continue
+			}
+			b.removeImageFiles(x.images)
+			return err
+		}
+		if old.State != api.ImageStored {
+			continue
+		}
+		data, err := b.imageFiles.Read(old.ID, old.ContentType)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		id := images.NewID()
+		if err == nil {
+			err = b.imageFiles.Write(id, old.ContentType, data)
+		}
+		if err != nil {
+			b.removeImageFiles(x.images)
+			return api.Errorf(api.CodeConflict, "cannot copy the image %q of this ticket: %v", old.Name, err)
+		}
+		x.images = append(x.images, NewImage{ID: id, Name: old.Name, ContentType: old.ContentType, Size: int64(len(data))})
+		text = strings.ReplaceAll(text, "omo-image:"+ref.ID, "omo-image:"+id)
+	}
+	req.Description = text
+	return nil
 }
 
 // invalidMove explains why a drag from t's column to col is not possible.

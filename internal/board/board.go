@@ -79,6 +79,17 @@ type Options struct {
 	// holds a transaction or a lock of the Environment. nil means a lock of
 	// the board's own.
 	RefsLock sync.Locker
+	// ImageFiles holds the files of uploaded images. A copy of a ticket
+	// copies the files of the images its description shows; nil copies
+	// none and leaves the references as they are.
+	ImageFiles ImageFiles
+}
+
+// ImageFiles is the store of the image files (images.Store).
+type ImageFiles interface {
+	Read(id, contentType string) ([]byte, error)
+	Write(id, contentType string, data []byte) error
+	Remove(id, contentType string) error
 }
 
 // Board applies the board rules to the database.
@@ -88,6 +99,8 @@ type Board struct {
 	now    func() time.Time
 	notify func()
 	refs   sync.Locker
+	// imageFiles is Options.ImageFiles.
+	imageFiles ImageFiles
 
 	gatesMu sync.RWMutex
 	gates   Gates
@@ -95,7 +108,7 @@ type Board struct {
 
 // New returns a Board on an opened omo database.
 func New(d *sql.DB, env Environment, o Options) *Board {
-	b := &Board{db: d, env: env, now: o.Now, notify: o.Notify, refs: o.RefsLock}
+	b := &Board{db: d, env: env, now: o.Now, notify: o.Notify, refs: o.RefsLock, imageFiles: o.ImageFiles}
 	if b.now == nil {
 		b.now = time.Now
 	}

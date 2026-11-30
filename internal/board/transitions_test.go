@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/scolastico-dev/one-man-office/internal/api"
 	"github.com/scolastico-dev/one-man-office/internal/db"
+	"github.com/scolastico-dev/one-man-office/internal/images"
 )
 
 // force puts a ticket into a column directly in the database, bypassing the
@@ -652,5 +656,235 @@ func TestTransitionTouchesStoryAndDependents(t *testing.T) {
 	}
 	if w := get(t, b, second.Number).WaitingFor; len(w) != 0 {
 		t.Fatalf("waiting for %v", w)
+	}
+}
+
+func TestMoveCancelledToPlanningCopiesTheTicket(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	dep := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "Dep", Projects: []string{"api"}})
+	orig := mustCreate(t, b, User, api.CreateTicket{
+		Type: api.TypeTask, Title: "Original", Description: "## Goal\n\ndo it",
+		Projects: []string{"api"}, Review: api.ReviewAgent, DependsOn: []int{dep.Number},
+	})
+	if _, err := b.Cancel(ctx, User, int64(orig.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := b.Move(ctx, User, int64(orig.Number), api.MoveRequest{Column: api.ColumnPlanning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Number == orig.Number {
+		t.Fatalf("the copy has the number of the original")
+	}
+	if got.Column != api.ColumnPlanning || got.Resolution != "" {
+		t.Errorf("copy is %s %q", got.Column, got.Resolution)
+	}
+	if got.Title != orig.Title || got.Description != "## Goal\n\ndo it" || got.Type != api.TypeTask {
+		t.Errorf("copy differs: %q %q %s", got.Title, got.Description, got.Type)
+	}
+	if len(got.Projects) != 1 || got.Projects[0].Project != "api" {
+		t.Errorf("projects %+v", got.Projects)
+	}
+	if got.Review == nil || *got.Review != api.ReviewAgent {
+		t.Errorf("review %v", got.Review)
+	}
+	if !slices.Equal(got.DependsOn, []int{dep.Number}) {
+		t.Errorf("depends on %v", got.DependsOn)
+	}
+	if o := get(t, b, orig.Number); o.Column != api.ColumnDone || o.Resolution != api.ResolutionCancelled {
+		t.Errorf("original is %s %q, want done/cancelled", o.Column, o.Resolution)
+	}
+}
+
+func TestMoveCancelledToPlanningRules(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	cancelled := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "C", Projects: []string{"api"}})
+	if _, err := b.Cancel(ctx, User, int64(cancelled.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	completed := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "D", Projects: []string{"api"}})
+	force(t, b, completed.Number, api.ColumnDone, "")
+
+	if _, err := b.Move(ctx, User, int64(completed.Number), api.MoveRequest{Column: api.ColumnPlanning}); err == nil {
+		t.Error("a completed ticket was moved to Planning")
+	}
+	if _, err := b.Move(ctx, agent(t, b, api.RoleCEO, 0), int64(cancelled.Number), api.MoveRequest{Column: api.ColumnPlanning}); err == nil {
+		t.Error("the CEO moved a cancelled ticket to Planning")
+	}
+	if _, err := b.Move(ctx, User, int64(cancelled.Number), api.MoveRequest{Column: api.ColumnReady}); err == nil {
+		t.Error("a cancelled ticket was moved to Ready")
+	}
+}
+
+func TestMoveCancelledTaskOfDoneStoryCopiesWithoutStory(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	s := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeStory, Title: "S", Projects: []string{"api"}})
+	task := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "T", Projects: []string{"api"}, Story: intPtr(s.Number)})
+	if _, err := b.Cancel(ctx, User, int64(s.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := b.Move(ctx, User, int64(task.Number), api.MoveRequest{Column: api.ColumnPlanning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Story != nil || got.Column != api.ColumnPlanning {
+		t.Errorf("story %v column %s", got.Story, got.Column)
+	}
+}
+
+func TestMoveCancelledToPlanningCopiesTheImages(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	store := images.NewStore(t.TempDir())
+	b.imageFiles = store
+	png := []byte("not really a png, the board never looks")
+
+	oldID := images.NewID()
+	if err := store.Write(oldID, images.TypePNG, png); err != nil {
+		t.Fatal(err)
+	}
+	orig := mustCreate(t, b, User, api.CreateTicket{
+		Type: api.TypeTask, Title: "Pic", Projects: []string{"api"},
+		Description: "see " + images.Markdown("shot.png", oldID) + " and " + images.Markdown("shot.png", oldID),
+	})
+	if _, err := b.AddImage(ctx, User, int64(orig.Number), NewImage{ID: oldID, Name: "shot.png", ContentType: images.TypePNG, Size: int64(len(png))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Cancel(ctx, User, int64(orig.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := b.Move(ctx, User, int64(orig.Number), api.MoveRequest{Column: api.ColumnPlanning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got.Description, oldID) {
+		t.Fatalf("the copy still refers to the original's image: %q", got.Description)
+	}
+	refs := images.Refs(got.Description)
+	if len(refs) != 2 || refs[0].ID != refs[1].ID || refs[0].Alt != "shot.png" {
+		t.Fatalf("refs %+v", refs)
+	}
+	own, err := b.TicketImages(ctx, User, int64(got.Number))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(own) != 1 || own[0].ID != refs[0].ID || own[0].Name != "shot.png" || own[0].Size != int64(len(png)) {
+		t.Fatalf("copy's images %+v", own)
+	}
+	data, err := store.Read(own[0].ID, images.TypePNG)
+	if err != nil || string(data) != string(png) {
+		t.Fatalf("copy's file: %q, %v", data, err)
+	}
+	kept, err := b.TicketImages(ctx, User, int64(orig.Number))
+	if err != nil || len(kept) != 1 || kept[0].ID != oldID || !store.Present(oldID, images.TypePNG) {
+		t.Fatalf("the original lost its image: %+v %v", kept, err)
+	}
+}
+
+func TestMoveCancelledToPlanningKeepsTheBaseBranch(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	orig := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "Rel", Projects: []string{"api"}})
+	if _, err := b.Update(ctx, User, int64(orig.Number), api.UpdateTicket{BaseBranches: api.Some(map[string]string{"api": "release"})}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Cancel(ctx, User, int64(orig.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := b.Move(ctx, User, int64(orig.Number), api.MoveRequest{Column: api.ColumnPlanning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Projects) != 1 || got.Projects[0].BaseBranch != "release" {
+		t.Errorf("projects %+v, want base branch release", got.Projects)
+	}
+}
+
+func TestMoveCancelledToPlanningFailsWhenTheImagesCannotBeCopied(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	store := images.NewStore(t.TempDir())
+	b.imageFiles = store
+	png := []byte("png bytes")
+	oldID := images.NewID()
+	if err := store.Write(oldID, images.TypePNG, png); err != nil {
+		t.Fatal(err)
+	}
+	orig := mustCreate(t, b, User, api.CreateTicket{
+		Type: api.TypeTask, Title: "Pic", Projects: []string{"api"}, Description: images.Markdown("a.png", oldID),
+	})
+	if _, err := b.AddImage(ctx, User, int64(orig.Number), NewImage{ID: oldID, Name: "a.png", ContentType: images.TypePNG, Size: int64(len(png))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Cancel(ctx, User, int64(orig.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	// The stored images already take all the room omo keeps.
+	if _, err := b.db.Exec(`INSERT INTO images (id, ticket_id, author_role, name, content_type, size, created_at) VALUES (?, ?, 'user', 'x', 'image/png', ?, ?)`,
+		images.NewID(), orig.Number, images.MaxTotalBytes-int64(len(png))+1, b.stamp()); err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		l, err := b.List(ctx, User, api.TicketFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(l.Tickets)
+	}
+	before := count()
+
+	_, err := b.Move(ctx, User, int64(orig.Number), api.MoveRequest{Column: api.ColumnPlanning})
+	wantCode(t, err, api.CodeConflict)
+	if n := count(); n != before {
+		t.Errorf("%d tickets after the refused copy, want %d", n, before)
+	}
+	files, err := os.ReadDir(store.Dir())
+	if err != nil || len(files) != 1 {
+		t.Errorf("image files after the refused copy: %v %v, want only the original's", files, err)
+	}
+}
+
+func TestMoveCancelledChildOfStoryInReviewCopiesWithoutStory(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	s := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeStory, Title: "S", Projects: []string{"api"}})
+	task := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "T", Projects: []string{"api"}, Story: intPtr(s.Number)})
+	if _, err := b.Cancel(ctx, User, int64(task.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	force(t, b, s.Number, api.ColumnReview, api.ReviewStageAgent)
+	got, err := b.Move(ctx, User, int64(task.Number), api.MoveRequest{Column: api.ColumnPlanning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Story != nil || got.Column != api.ColumnPlanning {
+		t.Errorf("story %v column %s", got.Story, got.Column)
+	}
+}
+
+func TestMoveCancelledToPlanningHonoursBefore(t *testing.T) {
+	b, _ := newTestBoard(t)
+	ctx := context.Background()
+	first := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "First", Projects: []string{"api"}})
+	second := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "Second", Projects: []string{"api"}})
+	orig := mustCreate(t, b, User, api.CreateTicket{Type: api.TypeTask, Title: "Orig", Projects: []string{"api"}})
+	if _, err := b.Cancel(ctx, User, int64(orig.Number), api.CancelRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := b.Move(ctx, User, int64(orig.Number), api.MoveRequest{Column: api.ColumnPlanning, Before: intPtr(second.Number)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, s := get(t, b, first.Number), get(t, b, second.Number)
+	if !(f.Rank < got.Rank && got.Rank < s.Rank) {
+		t.Errorf("ranks first %v, copy %v, second %v: the copy belongs directly above the second", f.Rank, got.Rank, s.Rank)
+	}
+	if o := get(t, b, orig.Number); o.Column != api.ColumnDone || o.Resolution != api.ResolutionCancelled {
+		t.Errorf("original is %s %q", o.Column, o.Resolution)
 	}
 }
