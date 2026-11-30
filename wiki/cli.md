@@ -1095,27 +1095,34 @@ is stored first; if the other changes are then refused, the error says so.
 project that has one is taken off with omo ai ticket remove-project.
 --no-project makes a task one without a project, under the same rule; once
 work on a task without a project started, its projects stay as they are.
+--base-branch PROJECT=BRANCH sets that project's base to a local branch of its
+repository. Repeat it for several projects; omitted projects keep their bases.
+Like the board's Base branch field, changes are refused while omo holds a claim
+or a ticket branch/worktree exists. A task in a story uses the story's branch
+and has no base branch of its own.
 
 Usage:
   omo ai ticket update N [flags]
 
 Examples:
   omo ai ticket update 12 --title "Add retry to uploads"
+  omo ai ticket update 12 --base-branch api=release/v2
   omo ai ticket update 12 --base-version 3 --description-file - <<'EOF'
   Retry failed uploads three times.
   EOF
 
 Flags:
+      --base-branch stringArray   set PROJECT=BRANCH before work starts; repeat for several projects
       --base-version int          the description version you last read; a newer one refuses the change
       --description-file string   read the new description from FILE, or from standard input with -
-  -h, --help                      help for update
+  -h, --help[=true|false]         help for update
       --model string              model id for its agent ("": the role's configured models); set it only on request or for a reason you state on the ticket
-      --no-project                make the task one without a project
+      --no-project[=true|false]   make the task one without a project
       --project stringArray       replace the projects; repeat for several
       --title string              new title
 
 Global Flags:
-      --json   print the server's JSON answer instead of text
+      --json[=true|false]   print the server's JSON answer instead of text
 ```
 
 ### `omo ai wait`

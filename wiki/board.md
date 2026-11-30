@@ -111,6 +111,14 @@ another branch of the repository (a commit, tag or expression such as
 `main~3` is refused). Images
 can be added once the ticket exists.
 
+Agents can make the same change with `omo ai ticket update N --base-branch
+PROJECT=BRANCH` or the MCP tool `ticket_update` with
+`base_branches: ["PROJECT=BRANCH"]`. Repeat the flag or add array entries for
+several projects; other projects keep their bases. Changes follow the same
+rules as **Base branch** in the ticket details: before work starts (including
+Ready For Dev), with no ticket branch/worktree or active omo claim. A task in
+a story builds on the story's branch and has no base branch of its own.
+
 ## The ticket panel and page
 
 A click on a card opens the ticket's panel over the board (`/<number>`). **Open
