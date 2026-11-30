@@ -398,3 +398,33 @@ func TestDeviceTerminalMalformedOutputDrains(t *testing.T) {
 		t.Fatalf("the end is never reported: %+v after %d reads", out, reads)
 	}
 }
+
+// Ended sessions that were not closed yet do not count against the limits.
+func TestDeviceTerminalLimitCountsRunningSessionsOnly(t *testing.T) {
+	s := newTestServer(t)
+	b := newBrowser(t, s)
+	session := liveSession(t, s, api.RoleDeveloper)
+	a := s.agent(t, session.ID)
+	d := newTermDevice(t, s, b, "laptop", true)
+	ids := make([]string, 0, deviceTermMaxPerUser)
+	for range deviceTermMaxPerUser {
+		ids = append(ids, termCall[api.UIDeviceTerminal](t, a, 200, "/api/devices/terminal/open", api.UIDeviceTerminalOpen{}).ID)
+	}
+	a.fails(503, api.CodeUnavailable, "POST", "/api/devices/terminal/open", api.UIDeviceTerminalOpen{})
+	// The UI reports the first session as exited; it stays listed until closed.
+	d.write(termWire{Type: "terminal_exit", ID: ids[0]})
+	s.devices.mu.Lock()
+	ended := s.devices.terms[ids[0]]
+	s.devices.mu.Unlock()
+	for {
+		s.devices.mu.Lock()
+		state := ended.state
+		changed := ended.changed
+		s.devices.mu.Unlock()
+		if state == "ended" {
+			break
+		}
+		<-changed
+	}
+	termCall[api.UIDeviceTerminal](t, a, 200, "/api/devices/terminal/open", api.UIDeviceTerminalOpen{})
+}
