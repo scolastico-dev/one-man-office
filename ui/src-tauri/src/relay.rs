@@ -111,6 +111,10 @@ pub(crate) fn stop(app: &AppHandle) -> Result<()> {
             .session
             .lock()
             .map_err(|_| "Connection state is unavailable.")?;
+        #[cfg(not(target_os = "android"))]
+        if let Some(active) = session.active.as_mut() {
+            crate::forwards::close_connection(app, active)?;
+        }
         session.active = None;
         session.relay_view = Some(old.view());
     }
@@ -225,7 +229,15 @@ pub(crate) fn start(
                 } else if matches!(phase, RelayPhase::Failed | RelayPhase::Cancelled | RelayPhase::SignInRequired) {
                     state.session.lock().map_err(|_| "Connection state is unavailable.")?.error =
                         if phase == RelayPhase::SignInRequired { omo_ui_core::relay::auth::SIGN_IN_REQUIRED.into() } else { "Relay pairing ended. Reconnect saved trust or explicitly start a new ceremony on the host and here.".into() };
-                    if phase == RelayPhase::SignInRequired { windows::close_boards(&app); state.session.lock().map_err(|_| "Connection state is unavailable.")?.active = None; }
+                    if phase == RelayPhase::SignInRequired {
+                        windows::close_boards(&app);
+                        let mut session = state.session.lock().map_err(|_| "Connection state is unavailable.")?;
+                        #[cfg(not(target_os = "android"))]
+                        if let Some(active) = session.active.as_mut() {
+                            crate::forwards::close_connection(&app, active)?;
+                        }
+                        session.active = None;
+                    }
                     windows::show_setup(&app);
                 }
                 if let Ok(setup) = snapshot(&state, &app) {
