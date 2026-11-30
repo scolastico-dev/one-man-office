@@ -118,6 +118,8 @@ export function dropHint(t: Target): string {
 
 /** Whether a drop on `t` takes a place among the column's cards. */
 export function placesCard(t: Target): boolean {
+  // A copy takes its place among the cards of the column it is made in, while the original stays in Done.
+  if (t.allowed && t.action === 'copy') return true
   return t.allowed && t.action !== 'reject' && t.resultColumn === t.column && t.column !== 'done'
 }
 
