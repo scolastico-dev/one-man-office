@@ -18,6 +18,7 @@ enum Target {
     Local(String),
     Preview(String, String),
     Apps,
+    Browser,
 }
 pub struct ForwardListener {
     address: SocketAddr,
@@ -37,6 +38,10 @@ impl ForwardListener {
     /// its virtual host (`<name>-<id>.omo` at port 80), and the server checks that host again.
     pub async fn apps(connector: ForwardConnector) -> Result<Self> {
         Self::start(connector, 0, Target::Apps).await
+    }
+    /// Private all-destination SOCKS listener for a native proxy browser.
+    pub async fn browser(connector: ForwardConnector) -> Result<Self> {
+        Self::start(connector, 0, Target::Browser).await
     }
     async fn start(connector: ForwardConnector, port: u16, target: Target) -> Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
@@ -114,20 +119,41 @@ async fn serve(
         Target::Local(id) => id.clone(),
         Target::Preview(id, host) => tokio::time::timeout(
             std::time::Duration::from_secs(20),
-            socks_request(&mut tcp, |name| {
-                name.eq_ignore_ascii_case(host).then(|| id.clone())
+            socks_request(&mut tcp, |name, port| {
+                (port == 80 && name.eq_ignore_ascii_case(host)).then(|| id.clone())
             }),
         )
         .await
         .map_err(|_| "Preview connection setup expired.")??,
         Target::Apps => tokio::time::timeout(
             std::time::Duration::from_secs(20),
-            socks_request(&mut tcp, app_id),
+            socks_request(&mut tcp, |name, port| {
+                (port == 80).then(|| app_id(name)).flatten()
+            }),
         )
         .await
         .map_err(|_| "Preview connection setup expired.")??,
+        Target::Browser => tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            socks_request(&mut tcp, |host, port| {
+                (port != 0 && !host.is_empty()).then(|| {
+                    if host.contains(':') {
+                        format!("[{host}]:{port}")
+                    } else {
+                        format!("{host}:{port}")
+                    }
+                })
+            }),
+        )
+        .await
+        .map_err(|_| "Browser connection setup expired.")??,
     };
-    let mut tunnel = match connector.connect(&id).await {
+    let opened = if matches!(target, Target::Browser) {
+        connector.connect_browser(&id).await
+    } else {
+        connector.connect(&id).await
+    };
+    let mut tunnel = match opened {
         Ok(tunnel) => tunnel,
         Err(error) => {
             *errors.lock().expect("error lock") = error.clone();
@@ -175,11 +201,11 @@ fn app_id(host: &str) -> Option<String> {
 }
 async fn socks_request(
     tcp: &mut TcpStream,
-    accept: impl Fn(&str) -> Option<String>,
+    accept: impl Fn(&str, u16) -> Option<String>,
 ) -> Result<String> {
     async fn request(
         tcp: &mut TcpStream,
-        accept: &impl Fn(&str) -> Option<String>,
+        accept: &impl Fn(&str, u16) -> Option<String>,
     ) -> std::io::Result<Option<String>> {
         let mut greeting = [0; 2];
         tcp.read_exact(&mut greeting).await?;
@@ -195,15 +221,33 @@ async fn socks_request(
         tcp.write_all(&[5, 0]).await?;
         let mut header = [0; 4];
         tcp.read_exact(&mut header).await?;
-        if header != [5, 1, 0, 3] {
+        if header[..3] != [5, 1, 0] {
             return Ok(None);
         }
-        let len = tcp.read_u8().await? as usize;
-        let mut name = vec![0; len];
-        tcp.read_exact(&mut name).await?;
+        let name = match header[3] {
+            3 => {
+                let len = tcp.read_u8().await? as usize;
+                let mut name = vec![0; len];
+                tcp.read_exact(&mut name).await?;
+                match String::from_utf8(name) {
+                    Ok(name) => name,
+                    Err(_) => return Ok(None),
+                }
+            }
+            1 => {
+                let mut ip = [0; 4];
+                tcp.read_exact(&mut ip).await?;
+                std::net::Ipv4Addr::from(ip).to_string()
+            }
+            4 => {
+                let mut ip = [0; 16];
+                tcp.read_exact(&mut ip).await?;
+                std::net::Ipv6Addr::from(ip).to_string()
+            }
+            _ => return Ok(None),
+        };
         let port = tcp.read_u16().await?;
-        let name = String::from_utf8_lossy(&name);
-        Ok(if port == 80 { accept(&name) } else { None })
+        Ok(accept(&name, port))
     }
     if let Some(id) = request(tcp, &accept).await.unwrap_or(None) {
         return Ok(id);

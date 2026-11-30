@@ -192,6 +192,7 @@ func TestSettingsRouteTableAccess(t *testing.T) {
 	before := settingsSnapshot(t, s)
 	start := lastEventID(t, s)
 	scansBefore := s.scan.started()
+	ceoScans := 0
 
 	families := map[string][]apiRoute{}
 	for _, row := range s.routeTable {
@@ -248,6 +249,17 @@ func TestSettingsRouteTableAccess(t *testing.T) {
 						if rec.Code != http.StatusConflict || !strings.Contains(text, `"code":"conflict"`) || !strings.Contains(text, "memory module is not set to omo") {
 							t.Errorf("%s as %s: status %d, want the 409 of the memory mode: %s", row.pattern, role, rec.Code, text)
 						}
+					case row.access == ceoMaintenance && role == api.RoleCEO:
+						want := http.StatusUnprocessableEntity
+						if strings.HasSuffix(path, "/reload") || strings.HasSuffix(path, "/rescan") {
+							want = http.StatusOK
+						}
+						if rec.Code != want {
+							t.Errorf("%s as CEO: status %d, want %d: %s", row.pattern, rec.Code, want, rec.Body)
+						}
+						if strings.HasSuffix(path, "/rescan") && rec.Code == http.StatusOK {
+							ceoScans++
+						}
 					case row.access == agentRead:
 						if rec.Code != http.StatusOK {
 							t.Errorf("%s as %s: status %d, want 200: %s", row.pattern, role, rec.Code, rec.Body)
@@ -279,8 +291,8 @@ func TestSettingsRouteTableAccess(t *testing.T) {
 	for _, kind := range []string{api.KindSettingsChanged, api.KindProjectChanged, api.KindProjectRemoved} {
 		wantEvents(t, s, kind, start, 0)
 	}
-	if s.scan.started() != scansBefore {
-		t.Fatal("an agent started a scan")
+	if s.scan.started() != scansBefore+ceoScans {
+		t.Fatal("a scan was started outside the CEO maintenance route")
 	}
 
 	// User routes admit browser callers; localHumanOnly routes require the
@@ -324,6 +336,11 @@ func TestSettingsRoutesInTable(t *testing.T) {
 		got[row.pattern] = row.access
 	}
 	want := map[string]routeAccess{
+		"POST /api/maintenance/repository": ceoMaintenance,
+		"POST /api/maintenance/project":    ceoMaintenance,
+		"POST /api/maintenance/reload":     ceoMaintenance,
+		"POST /api/maintenance/rescan":     ceoMaintenance,
+
 		"GET /api/projects":           agentRead,
 		"POST /api/projects":          userOnly,
 		"PATCH /api/projects/{id}":    userOnly,
@@ -369,6 +386,12 @@ func TestSettingsRoutesInTable(t *testing.T) {
 	// board's rule for comments (TestImageRoutesInTable), and the removal of
 	// a project from a ticket.
 	nonUserRows := map[string]routeAccess{
+		// Maintenance is available only to the user and CEO (TestMaintenanceAccess).
+		"POST /api/maintenance/repository": ceoMaintenance,
+		"POST /api/maintenance/project":    ceoMaintenance,
+		"POST /api/maintenance/reload":     ceoMaintenance,
+		"POST /api/maintenance/rescan":     ceoMaintenance,
+
 		// These exact administration routes additionally require local provenance.
 		"GET /api/relay/status":          localHumanOnly,
 		"POST /api/relay/connect":        localHumanOnly,

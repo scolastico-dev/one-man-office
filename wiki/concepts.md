@@ -118,9 +118,14 @@ shows as "question for you" on the card and in the bell. An unanswered
 question is flagged after **Question unanswered after** (Settings → Limits);
 a question to an agent first gets a reminder.
 
-The default role prompts tell agents to mention or ask their supervisor only
-for a clarification or a decision they cannot make themselves. This also
-applies to the CEO mentioning you on tickets you supervise. Progress, finished
+The default role prompts tell agents to ask you directly when only you can
+answer: `omo ai ask N --to user "question"` (or a comment mentioning `@user`).
+They do not ask the CEO or product manager to forward these questions. The
+CEO resolves internal coordination, such as dependencies between tickets and
+contracts between them; the product manager coordinates within its story.
+Agents mention or ask their supervisor only for a clarification or a decision
+they cannot make themselves. This also applies to the CEO mentioning you on
+tickets you supervise. Progress, finished
 planning, released tasks, hand-ins and what comes next need no message to the
 supervisor: the board already shows them. Agents may leave useful notes in a
 comment without a mention. When only you can release tasks, the product

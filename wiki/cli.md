@@ -51,6 +51,35 @@ omo ai comment 12 "@developer the retry count should be configurable"
   browser; `omo ai` has no command for it (see
   [Approval and release](concepts.md#approval-and-release)).
 
+## omo maintenance
+
+The user and CEO can maintain omo through `omo ai`. Other agent roles cannot
+call these operations. The CEO uses them only when the user explicitly
+requested or approved the operation.
+
+```bash
+omo ai project create /workspace/example --name Example
+omo ai project add /workspace/existing --name Existing
+omo ai project rescan
+omo ai config reload
+```
+
+`project create` creates a **local** Git repository on `main` and registers it
+as an enabled project. Use an absolute path (a leading `~` is expanded) with
+an existing parent. The destination must be new, outside any repository and
+omo's home. It creates no remote and no initial commit; make the first commit
+before starting code work on a ticket. On failure, any created files stay in
+place. If only registration failed, use `project add` to register it.
+
+`project add` registers an existing repository using the same rules as the
+Projects settings page. `project rescan` runs the existing scanner over the
+configured workspace roots and waits for its report, including scan failures
+and limits. `config reload` reloads live settings, lists ignored files, and
+keeps their last valid content. It does not reload `server.yaml`; changing
+server start options still requires a restart. `--json` returns each operation's
+structured answer. MCP tools are `project_create`, `project_add`,
+`project_rescan` and `config_reload`, offered to the CEO.
+
 ## Web UI forwards
 
 `omo ai proxy add --port 5173 --name "dev server"` registers a forward and
@@ -145,13 +174,15 @@ Available Commands:
   ask         Ask a question on ticket N; the answer arrives as a reply
   comment     Comment on ticket N; @pm, @developer, @reviewer, @supervisor, @ceo or @user notify someone
   comments    Read the comment thread of ticket N, oldest first
+  config      Maintain omo settings
   done        Hand in your work on your ticket (reviewers give a verdict)
   export-text Export jobs: have omo check title.txt and body.md for the pull request
   image       Images on tickets: add one, then write its reference into a comment or description
   link        Make ticket N depend on ticket M (or remove that dependency)
+  lsp         Language-server issues omo reports in your worktree
   memory      omo's memory store: save, show, list and remove memories
   model       List the models you may choose for tickets
-  project     List and search the registered projects
+  project     List, search and maintain projects
   proxy       Register, list and remove web UI forwards
   ready       Tell omo this agent is up and print the instructions for its work
   ticket      Read, create, update and move tickets
@@ -159,8 +190,8 @@ Available Commands:
   whoami      Print who you are on the board and which ticket you work on
 
 Flags:
-  -h, --help   help for ai
-      --json   print the server's JSON answer instead of text
+  -h, --help[=true|false]   help for ai
+      --json[=true|false]   print the server's JSON answer instead of text
 
 Use "omo ai [command] --help" for more information about a command.
 ```
@@ -169,7 +200,10 @@ Use "omo ai [command] --help" for more information about a command.
 
 ```text
 Post a question on ticket N to your supervisor (default), the pm, the ceo or
-the user. The text is the words after N, or a file, or standard input with a
+the user. When only the user can answer, ask them directly with --to user; do
+not ask the CEO to forward it. Ask the CEO for internal coordination, such as
+dependencies between tickets and contracts between them.
+The text is the words after N, or a file, or standard input with a
 lone - or --body-file -. The question stays open until the addressed role or
 the user replies to it; read the answer with "omo ai comments N".
 
@@ -565,10 +599,55 @@ Global Flags:
       --json   print the server's JSON answer instead of text
 ```
 
+### `omo ai config`
+
+```text
+Maintain omo settings
+
+Usage:
+  omo ai config [flags]
+  omo ai config [command]
+
+Examples:
+  omo ai config reload
+
+Available Commands:
+  reload      Reload omo's live settings and report ignored files
+
+Flags:
+  -h, --help[=true|false]   help for config
+
+Global Flags:
+      --json[=true|false]   print the server's JSON answer instead of text
+
+Use "omo ai config [command] --help" for more information about a command.
+```
+
+### `omo ai config reload`
+
+```text
+Reload settings.yaml and the settings folders now. Broken files keep their last
+valid content and are listed in the answer. This does not reload server.yaml;
+server start options need a restart.
+Use only when the user explicitly requested or approved this maintenance operation.
+
+Usage:
+  omo ai config reload [flags]
+
+Examples:
+  omo ai config reload
+
+Flags:
+  -h, --help[=true|false]   help for reload
+
+Global Flags:
+      --json[=true|false]   print the server's JSON answer instead of text
+```
+
 ### `omo ai project`
 
 ```text
-List and search the registered projects
+List, search and maintain projects
 
 Usage:
   omo ai project [flags]
@@ -578,16 +657,83 @@ Examples:
   omo ai project list
 
 Available Commands:
+  add         Register an existing local repository as a project
+  create      Create a local repository and register it as a project
   list        List projects, one per line: id name path and branches
+  rescan      Rescan configured workspace directories and wait for the report
   search      Find projects whose name or path contains Q
 
 Flags:
-  -h, --help   help for project
+  -h, --help[=true|false]   help for project
 
 Global Flags:
-      --json   print the server's JSON answer instead of text
+      --json[=true|false]   print the server's JSON answer instead of text
 
 Use "omo ai project [command] --help" for more information about a command.
+```
+
+### `omo ai project create`
+
+```text
+Create a local Git repository on main in a new folder and add it to omo's project
+list. PATH must be absolute (a leading ~ is expanded), its parent must exist,
+and the destination must not exist or lie inside a repository or omo's home.
+No remote or initial commit is created. Make the first commit before starting
+code work on a ticket. Files created on failure are kept; if only registration
+failed, use project add to register the repository.
+Use only when the user explicitly requested or approved this maintenance operation.
+
+Usage:
+  omo ai project create PATH [--name NAME] [flags]
+
+Examples:
+  omo ai project create /workspace/example --name Example
+
+Flags:
+  -h, --help[=true|false]   help for create
+      --name string         project name (defaults to folder name)
+
+Global Flags:
+      --json[=true|false]   print the server's JSON answer instead of text
+```
+
+### `omo ai project add`
+
+```text
+Add the existing repository at absolute PATH (a leading ~ is expanded) to omo's project list.
+Use only when the user explicitly requested or approved this maintenance operation.
+
+Usage:
+  omo ai project add PATH [--name NAME] [flags]
+
+Examples:
+  omo ai project add /workspace/example
+
+Flags:
+  -h, --help[=true|false]   help for add
+      --name string         project name (defaults to folder name)
+
+Global Flags:
+      --json[=true|false]   print the server's JSON answer instead of text
+```
+
+### `omo ai project rescan`
+
+```text
+Run omo's workspace scanner and wait for its report, including limits and failures.
+Use only when the user explicitly requested or approved this maintenance operation.
+
+Usage:
+  omo ai project rescan [flags]
+
+Examples:
+  omo ai project rescan
+
+Flags:
+  -h, --help[=true|false]   help for rescan
+
+Global Flags:
+      --json[=true|false]   print the server's JSON answer instead of text
 ```
 
 ### `omo ai project list`
@@ -1095,27 +1241,34 @@ is stored first; if the other changes are then refused, the error says so.
 project that has one is taken off with omo ai ticket remove-project.
 --no-project makes a task one without a project, under the same rule; once
 work on a task without a project started, its projects stay as they are.
+--base-branch PROJECT=BRANCH sets that project's base to a local branch of its
+repository. Repeat it for several projects; omitted projects keep their bases.
+Like the board's Base branch field, changes are refused while omo holds a claim
+or a ticket branch/worktree exists. A task in a story uses the story's branch
+and has no base branch of its own.
 
 Usage:
   omo ai ticket update N [flags]
 
 Examples:
   omo ai ticket update 12 --title "Add retry to uploads"
+  omo ai ticket update 12 --base-branch api=release/v2
   omo ai ticket update 12 --base-version 3 --description-file - <<'EOF'
   Retry failed uploads three times.
   EOF
 
 Flags:
+      --base-branch stringArray   set PROJECT=BRANCH before work starts; repeat for several projects
       --base-version int          the description version you last read; a newer one refuses the change
       --description-file string   read the new description from FILE, or from standard input with -
-  -h, --help                      help for update
+  -h, --help[=true|false]         help for update
       --model string              model id for its agent ("": the role's configured models); set it only on request or for a reason you state on the ticket
-      --no-project                make the task one without a project
+      --no-project[=true|false]   make the task one without a project
       --project stringArray       replace the projects; repeat for several
       --title string              new title
 
 Global Flags:
-      --json   print the server's JSON answer instead of text
+      --json[=true|false]   print the server's JSON answer instead of text
 ```
 
 ### `omo ai wait`

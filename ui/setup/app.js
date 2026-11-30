@@ -108,7 +108,8 @@ function render(state, load = false) {
   element('problem').textContent = state.error;
   element('problem').hidden = !state.error;
   showLinkHosts(state.link_hosts ?? []);
-  element('forwards').hidden = state.android || !state.connected || !state.forward_tunnel;
+  element('forwards').hidden = state.android || !state.connected || !(state.forward_tunnel || state.browser_tunnel);
+  element('proxy-browser').hidden = !state.connected || !state.browser_tunnel;
   show();
 }
 async function action(fn) {
@@ -264,6 +265,13 @@ async function refreshForwards() {
   }
 }
 element('refresh-forwards').addEventListener('click', () => void forwardAction(refreshForwards));
+element('open-proxy-browser').addEventListener('click', () => {
+  if (element('proxy-browser').hidden) return;
+  void action(async () => {
+    const exposures = await invoke('open_proxy_browser', {address:element('browser-address').value});
+    if (!current.android) showExposures(exposures);
+  });
+});
 element('preview-forward').addEventListener('click', () => void forwardAction(async () => showExposures(await invoke('preview_forward', {id:element('forward-app').value}))));
 element('expose-forward').addEventListener('click', () => void forwardAction(async () => showExposures(await invoke('expose_forward', {id:element('forward-app').value,port:element('forward-port').value}))));
 
