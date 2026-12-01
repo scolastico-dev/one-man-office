@@ -523,7 +523,7 @@ stay in use.
 | `rescan_interval` | `10m` |
 | `agent_env` | the five `GIT_*` variables above |
 | `usage` | `soft_percent: 90`, `hard_percent: 98`, `refresh_interval: 5m`, `windows: {}` |
-| `ui` | `open_tickets_as_page: false`, `screen_reader_mode: false`, `terminal_shell: ""`, `terminal_multiple_locations: false`, `terminal_remove_on_exit: true` |
+| `ui` | `open_tickets_as_page: false`, `screen_reader_mode: false`, `terminal_shell: ""`, `terminal_multiple_locations: false`, `terminal_remove_on_exit: true`, `terminal_right_click_paste: false` |
 | `branches` | `template: omo/{slug}` |
 | `plugin_lists` | `[]` |
 | `mcp` | `enabled: true`, `inject: {claude: true, codex: true}` |

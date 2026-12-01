@@ -988,3 +988,78 @@ test('clicking a Writable agent screen leaves focus with the terminal', async ()
   await screen.trigger('click', { button: 0, detail: 1 })
   expect(document.activeElement).toBe(term().textarea)
 })
+
+describe('right click pastes (ui.terminal_right_click_paste)', () => {
+  const AGENT = '/api/agents/a1/terminal'
+  const withSetting = (on: boolean, session: Session = sessionWith()) => {
+    ;(session.store.state as { general: unknown }).general = { ...FAKE_GENERAL, ui: { ...FAKE_GENERAL.ui, terminal_right_click_paste: on } }
+    return session
+  }
+  const clipboard = (text: string) => {
+    const readText = vi.fn(async () => text)
+    Object.defineProperty(navigator, 'clipboard', { value: { readText }, configurable: true })
+    return readText
+  }
+  const menu = () => new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'clipboard')
+  })
+
+  test('on: a right click in a normal terminal pastes and opens no menu', async () => {
+    clipboard('echo hi')
+    view({}, withSetting(true))
+    const ev = menu()
+    term().textarea.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+    await vi.waitFor(() => expect(term().pasted).toEqual(['echo hi']))
+  })
+
+  test('on: a right click in a writable agent terminal pastes', async () => {
+    clipboard('hello')
+    const w = view({ src: AGENT }, withSetting(true))
+    await w.find('[data-terminal-mode]').trigger('click')
+    const ev = menu()
+    term().textarea.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+    await vi.waitFor(() => expect(term().pasted).toEqual(['hello']))
+  })
+
+  test('on: a read-only agent terminal pastes nothing and keeps the context menu', async () => {
+    const read = clipboard('hello')
+    view({ src: AGENT }, withSetting(true))
+    const ev = menu()
+    term().textarea.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(false)
+    expect(read).not.toHaveBeenCalled()
+    expect(term().pasted).toEqual([])
+  })
+
+  test('on: a view the page holds read-only (readonly prop) keeps the context menu', () => {
+    const read = clipboard('hello')
+    view({ readonly: true }, withSetting(true))
+    const ev = menu()
+    term().textarea.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(false)
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  test('off (the default): the context menu opens as before', () => {
+    const read = clipboard('hello')
+    view({}, withSetting(false))
+    const ev = menu()
+    term().textarea.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(false)
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  test('the setting is read at every click, so a change applies to an open terminal', async () => {
+    clipboard('x')
+    const session = withSetting(false)
+    view({}, session)
+    withSetting(true, session)
+    const ev = menu()
+    term().textarea.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+    await vi.waitFor(() => expect(term().pasted).toEqual(['x']))
+  })
+})

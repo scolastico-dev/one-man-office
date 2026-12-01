@@ -583,6 +583,7 @@ export interface UISettings {
   /** A terminal may be open in several locations at once; off: it is live in one and the others offer to take over. */
   terminal_multiple_locations: boolean
   terminal_remove_on_exit: boolean
+  terminal_right_click_paste: boolean
 }
 
 export interface BranchSettings {
