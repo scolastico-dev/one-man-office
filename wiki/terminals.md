@@ -208,3 +208,12 @@ The setting **Remove a terminal automatically when its shell exits**
 removes a terminal from the list as soon as its shell exits (for example after
 `exit`), so no click on **Remove** is needed. With it off, an exited terminal
 stays listed, with its history, until you remove it.
+
+The setting **Paste with a right click instead of opening the context menu**
+(Settings, General, Terminals; `ui.terminal_right_click_paste`, off by default)
+makes a right click into a terminal paste the clipboard at once, in agent
+terminals and normal terminals alike, with no context menu. The browser may ask
+once for permission to read the clipboard, and a browser that cannot read it
+(an address that is not a secure context) keeps the context menu. A terminal
+that is read-only (an agent's terminal in its default mode) pastes nothing and
+opens the normal context menu.

@@ -128,6 +128,11 @@ type UISettings struct {
 	// soon as its shell exits, so no click on "Remove" is needed. On by
 	// default; off keeps an exited terminal listed until it is removed.
 	TerminalRemoveOnExit bool `yaml:"terminal_remove_on_exit" json:"terminal_remove_on_exit"`
+	// TerminalRightClickPaste makes a right click into a terminal of the web
+	// app paste the clipboard at once instead of opening the context menu.
+	// Off by default. A terminal that is read-only (an agent's terminal in its
+	// default mode) never pastes and keeps the context menu.
+	TerminalRightClickPaste bool `yaml:"terminal_right_click_paste" json:"terminal_right_click_paste"`
 }
 
 // CEOSettings switches the CEO agent and its powers.

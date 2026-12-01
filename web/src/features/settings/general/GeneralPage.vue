@@ -28,7 +28,7 @@ const def = sectionDef('general')
 const form = useGeneralForm(['ceo', 'merge_defaults', 'ui', 'branches'])
 const draft = form.draft
 const err = (field: string) => form.fieldErrors.value[field]
-const unplaced = computed(() => unplacedErrors(form.fieldErrors.value, ['ceo.enabled', 'ceo.may_approve_stories', 'ceo.tickets_need_user_approval', 'ui.open_tickets_as_page', 'ui.screen_reader_mode', 'ui.terminal_shell', 'ui.terminal_multiple_locations', 'ui.terminal_remove_on_exit', 'branches.template', ...MERGE_KINDS.map((k) => `merge_defaults.${k.kind}`)]))
+const unplaced = computed(() => unplacedErrors(form.fieldErrors.value, ['ceo.enabled', 'ceo.may_approve_stories', 'ceo.tickets_need_user_approval', 'ui.open_tickets_as_page', 'ui.screen_reader_mode', 'ui.terminal_shell', 'ui.terminal_multiple_locations', 'ui.terminal_remove_on_exit', 'ui.terminal_right_click_paste', 'branches.template', ...MERGE_KINDS.map((k) => `merge_defaults.${k.kind}`)]))
 const { client } = useSession()
 
 // The example name of the branch template, asked from the server while the user types, so it follows
@@ -167,6 +167,10 @@ function chooseTheme(choice: string) {
         <Toggle v-model="draft.ui.terminal_remove_on_exit" label="Remove a terminal automatically when its shell exits" data-field="ui.terminal_remove_on_exit" />
         <p v-if="err('ui.terminal_remove_on_exit')" class="omo-field__error" data-field-error>
           {{ err('ui.terminal_remove_on_exit') }}
+        </p>
+        <Toggle v-model="draft.ui.terminal_right_click_paste" label="Paste with a right click instead of opening the context menu" data-field="ui.terminal_right_click_paste" />
+        <p v-if="err('ui.terminal_right_click_paste')" class="omo-field__error" data-field-error>
+          {{ err('ui.terminal_right_click_paste') }}
         </p>
       </FormSection>
       <FormSection legend="Accessibility" description="For every terminal in every browser. Screen reader software gets a text copy of the terminal output; nothing changes visibly." data-accessibility-section>

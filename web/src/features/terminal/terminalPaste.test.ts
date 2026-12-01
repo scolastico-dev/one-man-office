@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { cleanPaste, guardPaste } from './terminalPaste'
+import { cleanPaste, guardContextPaste, guardPaste } from './terminalPaste'
 
 const C0 = Array.from({ length: 0x20 }, (_, i) => String.fromCharCode(i))
 const C1 = Array.from({ length: 0x20 }, (_, i) => String.fromCharCode(0x80 + i))
@@ -105,5 +105,78 @@ describe('guardPaste', () => {
     inner.dispatchEvent(withFiles('paste', [png], 'some text', 'clipboardData'))
     expect(pasted).toEqual(['some text'])
     expect(files).toHaveLength(1)
+  })
+})
+
+describe('guardContextPaste', () => {
+  let el: HTMLElement
+  let inner: HTMLElement
+  afterEach(() => {
+    el?.remove()
+  })
+
+  function setup(opts: { allowed?: () => boolean; read?: (() => Promise<string>) | undefined } = {}) {
+    el = document.createElement('div')
+    inner = document.createElement('span')
+    el.appendChild(inner)
+    document.body.appendChild(el)
+    const pasted: string[] = []
+    const menu = vi.fn()
+    inner.addEventListener('contextmenu', menu)
+    const read = 'read' in opts ? opts.read : async () => 'from clipboard'
+    const stop = guardContextPaste(el, { allowed: opts.allowed ?? (() => true), read: () => read, paste: (t) => pasted.push(t) })
+    return { pasted, menu, stop }
+  }
+  const click = () => new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
+
+  test('a right click pastes the clipboard, cleaned, and opens no menu', async () => {
+    const { pasted, menu } = setup({ read: async () => 'a\x1b[201~b' })
+    const ev = click()
+    inner.dispatchEvent(ev)
+    await vi.waitFor(() => expect(pasted).toEqual(['a[201~b']))
+    expect(ev.defaultPrevented).toBe(true)
+    expect(menu).not.toHaveBeenCalled()
+  })
+
+  test('when it is not allowed nothing is pasted and the menu opens as ever', async () => {
+    const read = vi.fn(async () => 'x')
+    const { pasted, menu } = setup({ allowed: () => false, read })
+    const ev = click()
+    inner.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(false)
+    expect(menu).toHaveBeenCalledTimes(1)
+    expect(read).not.toHaveBeenCalled()
+    expect(pasted).toEqual([])
+  })
+
+  test('a browser that cannot read the clipboard keeps its menu', () => {
+    const { menu } = setup({ read: undefined })
+    const ev = click()
+    inner.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(false)
+    expect(menu).toHaveBeenCalledTimes(1)
+  })
+
+  test('a refused read pastes nothing and an empty clipboard sends nothing', async () => {
+    const refused = setup({ read: () => Promise.reject(new DOMException('denied', 'NotAllowedError')) })
+    inner.dispatchEvent(click())
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(refused.pasted).toEqual([])
+    el.remove()
+    const empty = setup({ read: async () => '' })
+    inner.dispatchEvent(click())
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(empty.pasted).toEqual([])
+  })
+
+  test('the returned function removes the guard', () => {
+    const { menu, stop } = setup()
+    stop()
+    const ev = click()
+    inner.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(false)
+    expect(menu).toHaveBeenCalledTimes(1)
   })
 })

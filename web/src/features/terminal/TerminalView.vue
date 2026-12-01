@@ -12,7 +12,7 @@ import { useAnnouncer } from '../../components/ui/useAnnouncer'
 import { useSession } from '../../session'
 import { logError } from '../../api/log'
 import { createLinkHandler, openLink } from './terminalLinks'
-import { cleanPaste, guardPaste } from './terminalPaste'
+import { browserClipboardReader, cleanPaste, guardContextPaste, guardPaste } from './terminalPaste'
 import { clipboardKey, execCopy, parseOsc52, writeClipboard } from './terminalClipboard'
 import { lineBreakKey } from './terminalKeys'
 import { pastedPaths } from './terminalImages'
@@ -154,6 +154,7 @@ let visibleObserver: IntersectionObserver | null = null
 let resizeTimer: ReturnType<typeof setTimeout> | undefined
 let stopTheme: (() => void) | null = null
 let stopPaste: (() => void) | null = null
+let stopContextPaste: (() => void) | null = null
 let stopPointer: (() => void) | null = null
 let dropped = false
 /** When the user last pressed a key or a pointer in this terminal (ms). */
@@ -354,6 +355,9 @@ watch(screenReader, (on) => {
   if (term) term.options.screenReaderMode = on
 })
 
+/** The global setting: a right click pastes instead of opening the context menu (settings, General). */
+const rightClickPaste = computed(() => session.store.state.general?.ui.terminal_right_click_paste === true)
+
 const stateText = (): string => {
   switch (state.value) {
     case 'connecting':
@@ -518,6 +522,11 @@ function start(el: HTMLElement): void {
     },
     (list) => void takeFiles(list),
   )
+  stopContextPaste = guardContextPaste(box, {
+    allowed: () => rightClickPaste.value && !locked.value && state.value !== 'ended',
+    read: browserClipboardReader,
+    paste: (text) => asUser(() => t.paste(text)),
+  })
   const onPointer = () => {
     lastInput = performance.now()
     copyPendingNow()
@@ -645,6 +654,8 @@ onBeforeUnmount(() => {
   stopTheme = null
   stopPaste?.()
   stopPaste = null
+  stopContextPaste?.()
+  stopContextPaste = null
   connection?.dispose()
   connection = null
   try {
